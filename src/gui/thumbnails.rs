@@ -14,6 +14,8 @@ const BUSY_INTERVAL: f64 = 0.25;
 pub struct Thumbnails {
     pub tab: Option<TextureHandle>,
     pub layers: Vec<Option<TextureHandle>>,
+    /// The state of the layer each of `layers` was drawn from.
+    drawn: Vec<Option<u64>>,
     /// The tab thumbnail's pixels, taken from the composites on display.
     samples: Vec<Pixel>,
     grid: Option<ThumbnailGrid>,
@@ -57,6 +59,8 @@ impl Thumbnails {
 
     /// Redraws what changed, immediately when idle and at intervals when busy.
     pub fn refresh(&mut self, ctx: &egui::Context, document: &Document, busy: bool) {
+        // At once: waiting would show other layers' thumbnails beside the names.
+        self.follow_layers(document);
         if !self.tab_changed && self.changed_layers.is_empty() {
             return;
         }
@@ -76,16 +80,37 @@ impl Thumbnails {
         let changes = std::mem::take(&mut self.changed_layers);
         let count = document.layer_count();
         self.layers.resize_with(count, || None);
+        self.drawn.resize(count, None);
         for (index, texture) in self.layers.iter_mut().enumerate() {
             if (changes.contains(index) || texture.is_none())
                 && let Some((width, height, pixels)) = document.layer_thumbnail(index, LAYER_SIDE)
             {
                 let name = format!("layer_thumb_{index}");
                 update(ctx, texture, &name, (width, height), &pixels);
+                self.drawn[index] = document.layer_revision(index);
             }
         }
         // Panels drawn earlier in this frame show the new thumbnails next time.
         ctx.request_repaint();
+    }
+}
+
+impl Thumbnails {
+    /// Keeps each texture with its layer when layers change places. Moving
+    /// textures instead of redrawing them leaves what this frame has already
+    /// painted as it was.
+    fn follow_layers(&mut self, document: &Document) {
+        for index in 0..self.layers.len().min(document.layer_count()) {
+            let wanted = document.layer_revision(index);
+            if self.drawn[index] == wanted {
+                continue;
+            }
+            if let Some(from) = (index + 1..self.layers.len()).find(|&at| self.drawn[at] == wanted)
+            {
+                self.layers.swap(index, from);
+                self.drawn.swap(index, from);
+            }
+        }
     }
 }
 

@@ -277,6 +277,54 @@ struct PanGesture {
     last_position: Option<egui::Pos2>,
 }
 
+/// A layer card being dragged to another place in the list.
+#[derive(Clone, Copy)]
+struct LayerDrag {
+    tab: usize,
+    /// How many layers the document had.
+    count: usize,
+    layer: usize,
+    /// How far below the card's top the pointer holds it.
+    grab: f32,
+    height: f32,
+}
+
+/// Where a dragged card is, and the place it would take, counted from the top.
+#[derive(Clone, Copy)]
+struct LayerPlace {
+    top: f32,
+    index: usize,
+}
+
+impl LayerDrag {
+    /// Follows the pointer down a list starting at `list_top`. Beside the list,
+    /// or without a pointer, the card goes back to where it came from.
+    fn place(
+        self,
+        pointer: Option<egui::Pos2>,
+        list_top: f32,
+        spacing: f32,
+        list: Rect,
+    ) -> LayerPlace {
+        let step = self.height + spacing;
+        let last = (self.count - 1) as f32 * step;
+        let origin = self.count - 1 - self.layer;
+        match pointer.filter(|pointer| list.x_range().contains(pointer.x)) {
+            Some(pointer) => {
+                let top = (pointer.y - self.grab - list_top).clamp(0.0, last);
+                LayerPlace {
+                    top: list_top + top,
+                    index: ((top / step).round() as usize).min(self.count - 1),
+                }
+            }
+            None => LayerPlace {
+                top: list_top + origin as f32 * step,
+                index: origin,
+            },
+        }
+    }
+}
+
 struct DocumentTab {
     editor: Editor,
     name: String,
@@ -405,6 +453,7 @@ struct App {
     observed_fullscreen: Option<bool>,
     color_popup_rect: Option<Rect>,
     layers_clicked: bool,
+    layer_drag: Option<LayerDrag>,
 }
 
 impl App {
@@ -477,6 +526,7 @@ impl App {
             observed_fullscreen: None,
             color_popup_rect: None,
             layers_clicked: false,
+            layer_drag: None,
         }
     }
 
@@ -1323,74 +1373,65 @@ impl App {
                                     .corner_radius(6)
                                     .inner_margin(egui::Margin::symmetric(8, 3))
                             };
-                            let (_, dropped) = reorderable_item(
-                                ui,
-                                ("tab_dnd", index),
-                                index,
-                                egui::Sense::drag(),
-                                |ui| {
-                                    frame.show(ui, |ui| {
-                                        ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing.x = 5.0;
-                                            if let Some(tid) = thumb_id {
-                                                let aspect = (thumb_size.x / thumb_size.y.max(1.0))
-                                                    .clamp(0.5, 1.5);
-                                                let sz = vec2(15.0 * aspect, 15.0);
-                                                let (r, _) = ui
-                                                    .allocate_exact_size(sz, egui::Sense::hover());
-                                                ui.painter().image(
-                                                    tid,
-                                                    r,
-                                                    Rect::from_min_max(
-                                                        pos2(0.0, 0.0),
-                                                        pos2(1.0, 1.0),
-                                                    ),
-                                                    Color32::WHITE,
-                                                );
-                                                ui.painter().rect_stroke(
-                                                    r,
-                                                    2.0,
-                                                    egui::Stroke::new(
-                                                        0.8_f32,
-                                                        self.settings.theme.border_color(),
-                                                    ),
-                                                    egui::StrokeKind::Outside,
-                                                );
-                                            }
-                                            let label =
-                                                RichText::new(title).size(12.5).color(if active {
-                                                    self.settings.theme.text_primary()
-                                                } else {
-                                                    self.settings.theme.text_muted()
-                                                });
-                                            let label_resp = ui
-                                                .add(egui::Button::new(label).frame(false))
-                                                .on_hover_text(if dirty {
-                                                    tr("unsaved-drag-reorder")
-                                                } else {
-                                                    tr("drag-reorder")
-                                                });
-                                            if label_resp.clicked() {
-                                                chosen = Some(index);
-                                            }
-                                            if ui
-                                                .add(
-                                                    egui::Button::new(
-                                                        RichText::new("×").size(13.0).color(
-                                                            self.settings.theme.text_muted(),
-                                                        ),
-                                                    )
-                                                    .frame(false),
+                            let dropped = reorderable_item(ui, ("tab_dnd", index), index, |ui| {
+                                frame.show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                        if let Some(tid) = thumb_id {
+                                            let aspect = (thumb_size.x / thumb_size.y.max(1.0))
+                                                .clamp(0.5, 1.5);
+                                            let sz = vec2(15.0 * aspect, 15.0);
+                                            let (r, _) =
+                                                ui.allocate_exact_size(sz, egui::Sense::hover());
+                                            ui.painter().image(
+                                                tid,
+                                                r,
+                                                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                                                Color32::WHITE,
+                                            );
+                                            ui.painter().rect_stroke(
+                                                r,
+                                                2.0,
+                                                egui::Stroke::new(
+                                                    0.8_f32,
+                                                    self.settings.theme.border_color(),
+                                                ),
+                                                egui::StrokeKind::Outside,
+                                            );
+                                        }
+                                        let label =
+                                            RichText::new(title).size(12.5).color(if active {
+                                                self.settings.theme.text_primary()
+                                            } else {
+                                                self.settings.theme.text_muted()
+                                            });
+                                        let label_resp = ui
+                                            .add(egui::Button::new(label).frame(false))
+                                            .on_hover_text(if dirty {
+                                                tr("unsaved-drag-reorder")
+                                            } else {
+                                                tr("drag-reorder")
+                                            });
+                                        if label_resp.clicked() {
+                                            chosen = Some(index);
+                                        }
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    RichText::new("×")
+                                                        .size(13.0)
+                                                        .color(self.settings.theme.text_muted()),
                                                 )
-                                                .on_hover_text(tr("close-document"))
-                                                .clicked()
-                                            {
-                                                close_idx = Some(index);
-                                            }
-                                        });
+                                                .frame(false),
+                                            )
+                                            .on_hover_text(tr("close-document"))
+                                            .clicked()
+                                        {
+                                            close_idx = Some(index);
+                                        }
                                     });
-                                },
-                            );
+                                });
+                            });
                             if let Some(pair) = dropped {
                                 reorder = Some(pair);
                             }
@@ -1589,6 +1630,112 @@ impl App {
         self.history(ui);
     }
 
+    /// One layer of the list: a small card with its visibility button,
+    /// thumbnail, and name. It senses clicks and drags wherever its buttons
+    /// don't.
+    fn layer_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        layer: usize,
+        salt: &'static str,
+    ) -> egui::Response {
+        use tool_icons::{ActionIcon, icon_button};
+        let theme = self.settings.theme;
+        let selected = self.tab().editor.selected;
+        let (visible, opacity) = self.tab().editor.document.layer_properties(layer).unwrap();
+        let name = self
+            .tab()
+            .editor
+            .document
+            .layer_name(layer)
+            .unwrap()
+            .to_owned();
+        let blend_id = self
+            .tab()
+            .editor
+            .document
+            .layer_blend_id(layer)
+            .unwrap_or(0);
+        let mode = i18n::blend_name_logical(blend_id);
+        let thumb = self
+            .tab()
+            .thumbnails
+            .layers
+            .get(layer)
+            .and_then(|t| t.as_ref())
+            .map(|t| (t.id(), t.size_vec2()));
+        let active = layer == selected;
+        let pill = theme.pill_frame(active, 6, egui::Margin::symmetric(5, 3));
+        let card = egui::UiBuilder::new()
+            .id_salt((salt, layer))
+            .sense(egui::Sense::click_and_drag());
+        ui.scope_builder(card, |ui| {
+            pill.show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    let eye_icon = if visible {
+                        ActionIcon::EyeOpen
+                    } else {
+                        ActionIcon::EyeClosed
+                    };
+                    if icon_button(
+                        ui,
+                        theme,
+                        eye_icon,
+                        true,
+                        false,
+                        vec2(20.0, 20.0),
+                        tr("layer-visibility"),
+                    )
+                    .clicked()
+                    {
+                        self.toggle_layer_visibility(layer);
+                    }
+                    if let Some((tid, tsz)) = thumb {
+                        let aspect = (tsz.x / tsz.y.max(1.0)).clamp(0.5, 1.5);
+                        let sz = vec2(22.0 * aspect, 22.0);
+                        let (rect, _) = ui.allocate_exact_size(sz, egui::Sense::hover());
+                        let p = ui.painter_at(rect);
+                        paint_thumbnail(
+                            &p,
+                            &self.checker,
+                            tid,
+                            rect,
+                            2.0,
+                            Some(egui::Stroke::new(0.8_f32, theme.border_color())),
+                            10.0,
+                        );
+                    }
+                    let display = if blend_id != 0 || opacity < 255 {
+                        format!(
+                            "{name} ({mode}, {:.0}%)",
+                            f32::from(opacity) * 100.0 / 255.0
+                        )
+                    } else {
+                        name
+                    };
+                    let label_text = RichText::new(i18n::display(&display).into_owned())
+                        .size(12.5)
+                        .color(if active {
+                            theme.pill_active_fg()
+                        } else {
+                            theme.text_primary()
+                        });
+                    ui.add(
+                        egui::Button::new(label_text)
+                            .frame(false)
+                            .truncate()
+                            // Clicks go to the row.
+                            .sense(egui::Sense::hover()),
+                    )
+                    .on_hover_text(i18n::format("layer-drag-hint", &[&mode]));
+                });
+            });
+        })
+        .response
+    }
+
     fn layers(&mut self, ui: &mut egui::Ui, height: f32) {
         use tool_icons::{ActionIcon, icon_button};
         let theme = self.settings.theme;
@@ -1664,118 +1811,36 @@ impl App {
                 });
 
                 let count = self.tab().editor.document.layer_count();
-                let selected = self.tab().editor.selected;
+                // A drag ends if the list it started in changes under it.
+                self.layer_drag = self
+                    .layer_drag
+                    .filter(|drag| drag.tab == self.active_tab && drag.count == count);
+                let drag = self.layer_drag;
                 egui::ScrollArea::vertical()
                     .id_salt("layers")
                     .max_height(list_max)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 3.0;
-                        for layer in (0..count).rev() {
-                            let (visible, opacity) =
-                                self.tab().editor.document.layer_properties(layer).unwrap();
-                            let name = self
-                                .tab()
-                                .editor
-                                .document
-                                .layer_name(layer)
-                                .unwrap()
-                                .to_owned();
-                            let blend_id = self
-                                .tab()
-                                .editor
-                                .document
-                                .layer_blend_id(layer)
-                                .unwrap_or(0);
-                            let mode = i18n::blend_name_logical(blend_id);
-                            let thumb = self
-                                .tab()
-                                .thumbnails
-                                .layers
-                                .get(layer)
-                                .and_then(|t| t.as_ref())
-                                .map(|t| (t.id(), t.size_vec2()));
-                            let active = layer == selected;
-                            let pill = theme.pill_frame(active, 6, egui::Margin::symmetric(5, 3));
-                            let (row, dropped) = reorderable_item(
-                                ui,
-                                ("layer_dnd", layer),
-                                layer,
-                                egui::Sense::click_and_drag(),
-                                |ui| {
-                                    pill.show(ui, |ui| {
-                                        ui.set_min_width(ui.available_width());
-                                        ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing.x = 5.0;
-                                            let eye_icon = if visible {
-                                                ActionIcon::EyeOpen
-                                            } else {
-                                                ActionIcon::EyeClosed
-                                            };
-                                            if icon_button(
-                                                ui,
-                                                theme,
-                                                eye_icon,
-                                                true,
-                                                false,
-                                                vec2(20.0, 20.0),
-                                                tr("layer-visibility"),
-                                            )
-                                            .clicked()
-                                            {
-                                                self.toggle_layer_visibility(layer);
-                                            }
-                                            if let Some((tid, tsz)) = thumb {
-                                                let aspect =
-                                                    (tsz.x / tsz.y.max(1.0)).clamp(0.5, 1.5);
-                                                let sz = vec2(22.0 * aspect, 22.0);
-                                                let (rect, _) = ui
-                                                    .allocate_exact_size(sz, egui::Sense::hover());
-                                                let p = ui.painter_at(rect);
-                                                paint_thumbnail(
-                                                    &p,
-                                                    &self.checker,
-                                                    tid,
-                                                    rect,
-                                                    2.0,
-                                                    Some(egui::Stroke::new(
-                                                        0.8_f32,
-                                                        theme.border_color(),
-                                                    )),
-                                                    10.0,
-                                                );
-                                            }
-                                            let display = if blend_id != 0 || opacity < 255 {
-                                                format!(
-                                                    "{name} ({mode}, {:.0}%)",
-                                                    f32::from(opacity) * 100.0 / 255.0
-                                                )
-                                            } else {
-                                                name
-                                            };
-                                            let label_text =
-                                                RichText::new(i18n::display(&display).into_owned())
-                                                    .size(12.5)
-                                                    .color(if active {
-                                                        theme.pill_active_fg()
-                                                    } else {
-                                                        theme.text_primary()
-                                                    });
-                                            ui.add(
-                                                egui::Button::new(label_text)
-                                                    .frame(false)
-                                                    .truncate()
-                                                    // Clicks go to the row.
-                                                    .sense(egui::Sense::hover()),
-                                            )
-                                            .on_hover_text(i18n::format(
-                                                "layer-drag-hint",
-                                                &[&mode],
-                                            ));
-                                        });
-                                    });
-                                },
-                            );
+                        let spacing = ui.spacing().item_spacing.y;
+                        let list_top = ui.cursor().top();
+                        // Top first. A dragged layer leaves a gap where it
+                        // would land.
+                        let mut places: Vec<Option<usize>> = (0..count).rev().map(Some).collect();
+                        let floating = drag.map(|drag| {
+                            let pointer = ui.input(|input| input.pointer.latest_pos());
+                            let place = drag.place(pointer, list_top, spacing, ui.clip_rect());
+                            places.remove(count - 1 - drag.layer);
+                            places.insert(place.index, None);
+                            (drag, place)
+                        });
+                        for place in places {
+                            let Some(layer) = place else {
+                                let height = drag.map_or(0.0, |drag| drag.height);
+                                ui.allocate_space(vec2(ui.available_width(), height));
+                                continue;
+                            };
+                            let row = self.layer_card(ui, layer, "layer_row");
                             if self.shortcuts.mouse.click(&row, Scope::LayerRow, true)
                                 == Some(MouseAction::LayerProperties)
                             {
@@ -1784,12 +1849,54 @@ impl App {
                                 self.finish_opacity();
                                 self.tab_mut().editor.selected = layer;
                             }
-                            // The active row stands out already.
-                            if !active && row.dragged_by(PointerButton::Primary) {
-                                paint_drag_outline(ui.painter(), row.rect, theme.text_muted());
+                            if row.drag_started_by(PointerButton::Primary)
+                                && let Some(pressed) =
+                                    ui.input(|input| input.pointer.press_origin())
+                            {
+                                self.layer_drag = Some(LayerDrag {
+                                    tab: self.active_tab,
+                                    count,
+                                    layer,
+                                    grab: pressed.y - row.rect.top(),
+                                    height: row.rect.height(),
+                                });
+                                ui.ctx().request_repaint();
                             }
-                            if let Some(pair) = dropped {
-                                move_pair = Some(pair);
+                        }
+                        // The dragged card follows the pointer, above the others.
+                        if let Some((drag, place)) = floating {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                            let rect = Rect::from_min_size(
+                                pos2(ui.min_rect().left(), place.top),
+                                vec2(ui.available_width(), drag.height),
+                            );
+                            let theme = self.settings.theme;
+                            let shadow = egui::Shadow {
+                                offset: [0, 3],
+                                blur: 10,
+                                spread: 0,
+                                color: Color32::from_black_alpha(70),
+                            };
+                            ui.painter().add(shadow.as_shape(rect, 6));
+                            ui.painter().rect_filled(rect, 6, theme.card_fill());
+                            let mut above = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                            self.layer_card(&mut above, drag.layer, "dragged_layer");
+                            paint_drag_outline(ui.painter(), rect, theme.text_muted());
+                            // A long list scrolls along.
+                            ui.scroll_to_rect(rect, None);
+                            let (released, down) = ui.input(|input| {
+                                (
+                                    input.pointer.primary_released(),
+                                    input.pointer.primary_down(),
+                                )
+                            });
+                            if released || !down {
+                                // A release this frame drops the card; one
+                                // that went unseen cancels the drag.
+                                let (from, to) = (drag.layer, count - 1 - place.index);
+                                move_pair = (released && from != to).then_some((from, to));
+                                self.layer_drag = None;
+                                ui.ctx().request_repaint();
                             }
                         }
                     });
@@ -4132,24 +4239,23 @@ fn pick_image_file(title: &str) -> Option<PathBuf> {
 }
 
 /// Shows an item that can be dragged onto another one to reorder them, and
-/// returns its response and the move when one is dropped here. The item senses
-/// the pointer beneath its contents, so the buttons inside it keep their
-/// clicks and everything else in it belongs to the item.
+/// returns the move when one is dropped here. The item senses drags beneath its
+/// contents, so the buttons inside it keep their clicks.
 fn reorderable_item(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash,
     index: usize,
-    sense: egui::Sense,
     contents: impl FnOnce(&mut egui::Ui),
-) -> (egui::Response, Option<(usize, usize)>) {
-    let item = egui::UiBuilder::new().id_salt(id).sense(sense);
+) -> Option<(usize, usize)> {
+    let item = egui::UiBuilder::new()
+        .id_salt(id)
+        .sense(egui::Sense::drag());
     let response = ui.scope_builder(item, contents).response;
     response.dnd_set_drag_payload(index);
-    let dropped = response
+    response
         .dnd_release_payload::<usize>()
         .map(|from| (*from, index))
-        .filter(|(from, to)| from != to);
-    (response, dropped)
+        .filter(|(from, to)| from != to)
 }
 
 /// A soft dashed border, rounded like a layer row, around an item being
@@ -4980,44 +5086,63 @@ mod tests {
     }
 
     #[test]
-    fn a_dragged_inactive_layer_is_outlined_until_released() -> io::Result<()> {
-        fn dashes(shape: &egui::Shape, color: Color32, found: &mut Vec<Rect>) {
-            match shape {
-                egui::Shape::Path(path)
-                    if path.stroke.color == egui::epaint::ColorMode::Solid(color) =>
-                {
-                    found.push(Rect::from_points(&path.points));
+    fn a_dragged_layer_card_follows_the_pointer() -> io::Result<()> {
+        /// The pieces of dashed outline within the card centered at `center`.
+        fn outline(output: &egui::FullOutput, color: Color32, center: egui::Pos2) -> usize {
+            fn count(shape: &egui::Shape, color: Color32, card: Rect) -> usize {
+                let piece = |points: &[egui::Pos2]| {
+                    let dash = Rect::from_points(points);
+                    usize::from(card.contains_rect(dash) && dash.size().max_elem() <= 5.0)
+                };
+                match shape {
+                    egui::Shape::Path(path)
+                        if path.stroke.color == egui::epaint::ColorMode::Solid(color) =>
+                    {
+                        piece(&path.points)
+                    }
+                    egui::Shape::LineSegment { points, stroke } if stroke.color == color => {
+                        piece(points)
+                    }
+                    egui::Shape::Vec(shapes) => {
+                        shapes.iter().map(|shape| count(shape, color, card)).sum()
+                    }
+                    _ => 0,
                 }
-                egui::Shape::LineSegment { points, stroke } if stroke.color == color => {
-                    found.push(Rect::from_points(points));
-                }
-                egui::Shape::Vec(shapes) => {
-                    shapes.iter().for_each(|shape| dashes(shape, color, found));
-                }
-                _ => {}
             }
+            let card = Rect::from_center_size(center, vec2(320.0, 36.0));
+            output
+                .shapes
+                .iter()
+                .map(|clipped| count(&clipped.shape, color, card))
+                .sum()
         }
         let mut driver = TestDriver::new(Document::new(64, 48)?);
         let editor = &mut driver.app.tab_mut().editor;
         editor.document.set_layer_name(0, "Bottom")?;
-        editor.add_layer()?;
-        editor.document.set_layer_name(1, "Top")?;
+        for (index, name) in [(1, "Middle"), (2, "Top")] {
+            editor.add_layer()?;
+            editor.document.set_layer_name(index, name)?;
+        }
         let color = driver.app.settings.theme.text_muted();
-        driver.step();
-        let output = driver.step();
-        let top = text_rects(&output, "Top")[0].center();
-        let bottom = text_rects(&output, "Bottom")[0].center();
-        // The outline pieces that surround the row at `center`.
-        let outline = |output: &egui::FullOutput, center: egui::Pos2| {
-            let mut found = Vec::new();
-            for clipped in &output.shapes {
-                dashes(&clipped.shape, color, &mut found);
-            }
-            let row = Rect::from_center_size(center, vec2(320.0, 36.0));
-            found
-                .into_iter()
-                .filter(|dash| row.contains_rect(*dash) && dash.size().max_elem() <= 5.0)
-                .count()
+        for _ in 0..3 {
+            driver.step();
+        }
+        let idle = driver.step();
+        let at = |output: &egui::FullOutput, name: &str| text_rects(output, name)[0].center();
+        let (top, middle, bottom) = (at(&idle, "Top"), at(&idle, "Middle"), at(&idle, "Bottom"));
+        let step = middle.y - top.y;
+        let names = |driver: &TestDriver| -> Vec<String> {
+            let document = &driver.app.tab().editor.document;
+            (0..document.layer_count())
+                .map(|layer| document.layer_name(layer).unwrap().to_owned())
+                .collect()
+        };
+        let textures = |driver: &TestDriver| -> Vec<egui::TextureId> {
+            let layers = &driver.app.tab().thumbnails.layers;
+            layers
+                .iter()
+                .map(|texture| texture.as_ref().unwrap().id())
+                .collect()
         };
         let button = |pos, pressed| egui::Event::PointerButton {
             pos,
@@ -5026,28 +5151,76 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         };
         let none = egui::Modifiers::NONE;
+        let moved = |pos| vec![egui::Event::PointerMoved(pos)];
 
-        // Dragging the inactive row, then the active one.
-        for (from, to, active, outlined) in [(bottom, top, 1, true), (top, bottom, 1, false)] {
-            driver.app.tab_mut().editor.selected = active;
+        // The bottom card dragged to the top, then the top one, which is the
+        // active layer, to the bottom. Positions name layers 2 down to 0.
+        for (origin, target) in [(0, 2), (2, 0)] {
             for _ in 0..12 {
                 driver.step();
             }
+            driver.app.tab_mut().editor.selected = 2;
             let idle = driver.step();
-            assert_eq!(outline(&idle, from), 0);
+            let places = [bottom, middle, top];
+            let (from, to) = (places[origin], places[target]);
+            let dragged = &names(&driver)[origin];
+            let neighbor = &names(&driver)[1];
+            let before = (
+                names(&driver),
+                textures(&driver),
+                driver.app.tab().editor.undo_len(),
+            );
+            assert_eq!(outline(&idle, color, from), 0);
             driver.run(
                 none,
                 vec![egui::Event::PointerMoved(from), button(from, true)],
             );
-            driver.run(none, vec![egui::Event::PointerMoved(from.lerp(to, 0.5))]);
-            let dragging = driver.run(none, vec![egui::Event::PointerMoved(to)]);
-            assert_eq!(outline(&dragging, from) > 10, outlined, "{from:?}");
-            // Only the dragged row is outlined, not the one under the pointer.
-            assert_eq!(outline(&dragging, to), 0);
+            driver.run(none, moved(from.lerp(to, 0.2)));
+            // Halfway, the card is under the pointer and has made room: the
+            // middle card moved into the place it left.
+            let halfway = from.lerp(to, 0.8);
+            driver.run(none, moved(halfway));
+            let output = driver.run(none, moved(halfway));
+            assert!(
+                (at(&output, dragged).y - halfway.y).abs() < 1.0,
+                "{dragged}"
+            );
+            assert!((at(&output, neighbor).y - from.y).abs() < 1.0, "{dragged}");
+            assert!(outline(&output, color, halfway) > 10);
+            assert_eq!(names(&driver), before.0, "moved before the release");
+            driver.run(none, moved(to));
             driver.run(none, vec![button(to, false)]);
             let released = driver.step();
-            assert_eq!(outline(&released, from) + outline(&released, to), 0);
+            let mut expected = before.0.clone();
+            let name = expected.remove(origin);
+            expected.insert(target, name);
+            assert_eq!(names(&driver), expected);
+            assert_eq!(driver.app.tab().editor.undo_len(), before.2 + 1);
+            assert!((at(&released, dragged).y - to.y).abs() < 1.0);
+            assert_eq!(outline(&released, color, to), 0);
+            // Each thumbnail stayed with its layer.
+            let mut moved_textures = before.1.clone();
+            let texture = moved_textures.remove(origin);
+            moved_textures.insert(target, texture);
+            assert_eq!(textures(&driver), moved_textures);
         }
+
+        // Released beside the list, a card goes back.
+        for _ in 0..12 {
+            driver.step();
+        }
+        let before = (names(&driver), driver.app.tab().editor.undo_len());
+        let beside = pos2(200.0, top.y + step * 2.0);
+        driver.run(
+            none,
+            vec![egui::Event::PointerMoved(top), button(top, true)],
+        );
+        driver.run(none, moved(top + vec2(0.0, step)));
+        driver.run(none, moved(beside));
+        driver.run(none, vec![button(beside, false)]);
+        driver.step();
+        assert_eq!((names(&driver), driver.app.tab().editor.undo_len()), before);
+        assert!(driver.app.layer_drag.is_none());
         Ok(())
     }
 
