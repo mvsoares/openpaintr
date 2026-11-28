@@ -445,6 +445,67 @@ fn every_tool_answers_the_pointer_as_before() -> io::Result<()> {
     Ok(())
 }
 
+/// The toolbar shows the same labels, in order, for every tool, at a wide and a
+/// narrow window.
+#[test]
+fn every_tool_shows_its_options_as_before() -> io::Result<()> {
+    fn texts(shape: &egui::Shape, found: &mut Vec<(i64, i64, String)>) {
+        match shape {
+            egui::Shape::Text(text) => found.push((
+                text.pos.y.round() as i64,
+                text.pos.x.round() as i64,
+                text.galley.text().to_owned(),
+            )),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, found)),
+            _ => {}
+        }
+    }
+    let mut table = String::new();
+    for tool in TOOLS {
+        let mut hash = Hash(0xcbf2_9ce4_8422_2325);
+        for (width, height) in [(1600.0, 900.0), (1000.0, 700.0), (780.0, 600.0)] {
+            let mut driver = TestDriver::with_screen(Document::new(SIZE.0, SIZE.1)?, width, height);
+            driver.app.activate_tool(tool);
+            driver.step();
+            let output = driver.step();
+            let mut found = Vec::new();
+            for clipped in &output.shapes {
+                texts(&clipped.shape, &mut found);
+            }
+            // The command bar and its second row, below the menu bar.
+            found.retain(|(y, _, _)| (30..110).contains(y));
+            found.sort();
+            for (_, _, text) in found {
+                hash.text(&text);
+            }
+            hash.bytes([0xff]);
+        }
+        table.push_str(&format!("{tool:?} {:016x}\n", hash.0));
+    }
+    assert_eq!(table, OPTIONS, "behavior changed; actual:\n{table}");
+    Ok(())
+}
+
+const OPTIONS: &str = "\
+Brush fe6afa76450dc904\n\
+Pencil 65a6faf3803179a2\n\
+Bucket 2ad87bbcb3353f10\n\
+Eraser 5db8737cc52a98fe\n\
+Eyedropper 5ffdaa209a4af71b\n\
+CloneStamp cf898d781589fa96\n\
+Recolor 4628fe8a0d7005d8\n\
+Gradient 01041d759c4d944a\n\
+LineCurve 3b2a9f0850537f96\n\
+DrawShape 95f89929360fc8ad\n\
+Text 6bdb38771d87e259\n\
+Select(Rectangle) c6933b3fd71071fa\n\
+Select(Ellipse) 70671476a333600f\n\
+Lasso 12f70876792905f9\n\
+Wand 09253b101cb58ac1\n\
+Pan 75ad9e561448a44d\n\
+Zoom 8663923128bc959b\n\
+";
+
 const GOLDEN: &[(&str, u64)] = &[
     ("Brush", 0xa612_2716_d165_d42a),
     ("Pencil", 0xb670_66a2_d7a2_35a4),
