@@ -7,7 +7,7 @@ use gfx::gradient::{
 use openpaintr::{Pixel, for_each_row_with};
 
 use super::{
-    paint_dashed_line,
+    canvas::overlays::paint_dashed_line,
     selection::{Point, Selection},
     session::{HandleDrag, SessionOutcome, handle_response, set_grab_cursor, track_handle_drag},
     tolerance::{self, StrokeBlend},

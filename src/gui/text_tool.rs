@@ -14,8 +14,9 @@ use openpaintr::Pixel;
 
 use super::{
     app_settings::{AaMode, TextStyle},
+    canvas::overlays::paint_dashed_line,
     glyph_outlines::OutlineFonts,
-    i18n, paint_dashed_line,
+    i18n,
     preview::{self, Paint},
     selection::{Point, Selection},
     session::{

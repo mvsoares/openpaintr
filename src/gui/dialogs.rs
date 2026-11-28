@@ -1,30 +1,24 @@
+use super::editor::LayerMeta;
+use super::file_actions::new_document;
 use super::i18n::text as tr;
-use std::{
-    io,
-    path::PathBuf,
-    sync::{
-        Arc,
-        mpsc::{self, Receiver, TryRecvError},
-    },
-    thread,
-    time::Duration,
+use super::storage::{
+    JSON_LIMIT, JsonWrite, UserFile, atomic_write_bytes, exe_adjacent, migrate, read_json,
+    state_file, write_json_atomic,
 };
-
-use eframe::egui::{self, Color32, TextureHandle, TextureOptions};
+use super::theme::CARD_CORNER_RADIUS;
+use super::widgets::{
+    blend_mode_combo, dimension_inputs, enum_combo_box, max_canvas_side, opacity_slider,
+    paint_thumbnail, pixels_to_color_image,
+};
+use super::{App, MAX_BRUSH_DIAMETER, i18n, window_chrome};
+use eframe::egui;
+use eframe::egui::{Color32, TextureHandle, TextureOptions};
 use openpaintr::{Document, Pixel, PngCompression, PngDepth, ThumbnailGrid, is_valid_layer_name};
-
-use super::{
-    editor::LayerMeta,
-    storage::{
-        JSON_LIMIT, JsonWrite, UserFile, atomic_write_bytes, exe_adjacent, migrate, read_json,
-        state_file, write_json_atomic,
-    },
-    theme::CARD_CORNER_RADIUS,
-    widgets::{
-        blend_mode_combo, enum_combo_box, opacity_slider, paint_thumbnail, pixels_to_color_image,
-    },
-    window_chrome,
-};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+use std::{io, thread};
 
 const RECENT_FILE: &str = "recent.json";
 /// The name used beside the executable by earlier versions.
@@ -497,6 +491,165 @@ pub(super) fn format_bytes(bytes: usize) -> String {
     }
 }
 
+impl App {
+    pub(super) fn dialogs(&mut self, ctx: &egui::Context) {
+        if self.tool_size_popup {
+            let mut open = true;
+            egui::Window::new(tr("stroke-size"))
+                .id(egui::Id::new("stroke_size"))
+                .collapsible(false)
+                .resizable(false)
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(&mut self.diameter, 1..=MAX_BRUSH_DIAMETER)
+                            .suffix(" px")
+                            .text(tr("size")),
+                    );
+                });
+            if !open {
+                self.tool_size_popup = false;
+            }
+        }
+
+        if let Some(pending) = &self.pending_close
+            && !pending.waiting_save_dialog
+        {
+            let scope = pending.scope;
+            let tab_index = pending.tab_index;
+            let doc_name = self.tabs[tab_index].title();
+            let response = modal(ctx, "discard").show(ctx, |ui| {
+                ui.heading(i18n::format("save-changes", &[&doc_name]));
+                ui.horizontal(|ui| {
+                    (
+                        ui.button(tr("save-continue")).clicked(),
+                        ui.button(tr("discard-continue")).clicked(),
+                        ui.button(tr("cancel")).clicked(),
+                    )
+                })
+                .inner
+            });
+            let (save, discard, cancel) = response.inner;
+            if discard {
+                self.pending_close = None;
+                self.advance_close_flow(ctx, scope, tab_index);
+            } else if save {
+                self.switch_tab(tab_index);
+                if self.save_project(ctx, false) {
+                    self.pending_close = None;
+                    self.advance_close_flow(ctx, scope, tab_index);
+                } else if self.save_dialog.is_some()
+                    && let Some(p) = &mut self.pending_close
+                {
+                    p.waiting_save_dialog = true;
+                }
+            } else if cancel || response.should_close() {
+                self.pending_close = None;
+            }
+        }
+
+        if let Some(mut dialog) = self.save_dialog.take() {
+            let action = dialog.show(ctx, &self.checker);
+            match action {
+                SaveDialogAction::Open => {
+                    self.save_dialog = Some(dialog);
+                }
+                SaveDialogAction::Cancel => {
+                    if let Some(pending) = &self.pending_close
+                        && pending.waiting_save_dialog
+                    {
+                        self.pending_close = None;
+                    }
+                }
+                SaveDialogAction::Save => {
+                    let result = dialog.write_to_disk();
+                    let ok = result.is_ok();
+                    let is_project = dialog.is_project();
+                    let path = dialog.path;
+                    if ok && is_project {
+                        self.mark_project_saved(path, true);
+                    }
+                    self.report(
+                        result,
+                        if is_project {
+                            tr("project-saved")
+                        } else {
+                            tr("png-exported")
+                        },
+                    );
+                    if let Some(pending) = self.pending_close.take()
+                        && ok
+                        && pending.waiting_save_dialog
+                    {
+                        self.advance_close_flow(ctx, pending.scope, pending.tab_index);
+                    }
+                }
+            }
+        }
+
+        if let Some(mut dialog) = self.layer_dialog.take() {
+            match dialog.show(ctx) {
+                LayerDialogAction::Open(live_changed) => {
+                    if live_changed {
+                        let layer = dialog.layer;
+                        let mut preview_meta = dialog.draft.clone();
+                        if !is_valid_layer_name(&preview_meta.name) {
+                            preview_meta.name = dialog.original.name.clone();
+                        }
+                        let _ = self.tab_mut().editor.set_layer_meta(layer, preview_meta);
+                    }
+                    self.layer_dialog = Some(dialog);
+                }
+                LayerDialogAction::Confirm => {
+                    let layer = dialog.layer;
+                    let result = self.tab_mut().editor.set_layer_meta(layer, dialog.draft);
+                    if result.is_ok() {
+                        self.tab_mut().editor.record_layer_meta(
+                            layer,
+                            dialog.original,
+                            "layer-properties",
+                        );
+                    }
+                    self.report(result, "");
+                }
+                LayerDialogAction::Cancel => {
+                    let _ = self
+                        .tab_mut()
+                        .editor
+                        .set_layer_meta(dialog.layer, dialog.original);
+                }
+            }
+        }
+
+        if let Some((mut width, mut height)) = self.new_size {
+            let limit = max_canvas_side(ctx);
+            let response = modal(ctx, "new").show(ctx, |ui| {
+                ui.heading(tr("new-image"));
+                ui.horizontal(|ui| {
+                    dimension_inputs(ui, &mut width, &mut height, limit, true);
+                });
+                ui.horizontal(|ui| {
+                    (
+                        ui.button(tr("create")).clicked(),
+                        ui.button(tr("cancel")).clicked(),
+                    )
+                })
+                .inner
+            });
+            if response.inner.0 {
+                match new_document(width, height) {
+                    Ok(document) => self.open_in_new_tab(document, String::new(), None),
+                    Err(error) => self.report(Err(error), ""),
+                }
+                self.new_size = None;
+            } else if response.inner.1 || response.should_close() {
+                self.new_size = None;
+            } else {
+                self.new_size = Some((width, height));
+            }
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

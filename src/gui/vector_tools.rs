@@ -16,9 +16,9 @@ use gfx::{
 use openpaintr::Pixel;
 
 use super::{
+    canvas::overlays::paint_dashed_line,
     geometry::Affine,
     gradient_tool::snap_if,
-    paint_dashed_line,
     preview::{self, Paint},
     selection::Bounds,
     selection::{Point, Selection},

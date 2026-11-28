@@ -1,6 +1,19 @@
-//! Contextual toolbar options for the painting, selection and vector tools.
-
-use super::*;
+use super::colors::paint_color_swatch;
+use super::gradient_tool::{GradientChannelMode, GradientParams, GradientRepeat, GradientShape};
+use super::i18n::text as tr;
+use super::mouse_shortcuts::MouseAction;
+use super::session::ActiveSession;
+use super::text_tool::{TextAlign, TextParams};
+use super::theme::Theme;
+use super::tolerance::{AlphaMatchMode, FillPattern, StrokeBlend};
+use super::vector_tools::{
+    CurveKind, DashPreset, LineCapStyle, LineCurveParams, ShapeFamily, ShapeFillMode, ShapeKind,
+    ShapeParams,
+};
+use super::widgets::enum_combo;
+use super::{App, MAX_BRUSH_DIAMETER, MAX_OUTLINE_THICKNESS, Tool, i18n, text_tool, tool_icons};
+use eframe::egui;
+use eframe::egui::{RichText, vec2};
 
 impl App {
     pub(super) fn gradient_params(&self) -> GradientParams {

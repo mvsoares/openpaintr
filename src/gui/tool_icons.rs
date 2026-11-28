@@ -157,8 +157,8 @@ pub fn paint_small_tool(ui: &mut egui::Ui, tool: Tool) {
     paint_tool_symbol(ui.painter(), rect, theme, ui.is_enabled(), tool);
 }
 
-pub fn paint_shape_icon(ui: &mut egui::Ui, kind: super::ShapeKind) {
-    use super::ShapeKind;
+pub fn paint_shape_icon(ui: &mut egui::Ui, kind: crate::gui::vector_tools::ShapeKind) {
+    use crate::gui::vector_tools::ShapeKind;
     let icon = match kind {
         ShapeKind::RoundedRect => Icon::ShapeRoundRect,
         ShapeKind::Ellipse | ShapeKind::CalloutOval => Icon::ShapeEllipse,

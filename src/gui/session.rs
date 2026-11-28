@@ -3,8 +3,8 @@ use openpaintr::Pixel;
 
 use super::{
     app_settings::GlobalSettings,
+    canvas::overlays::paint_dashed_line,
     gradient_tool::GradientSession,
-    paint_dashed_line,
     preview::Paint,
     selection::{Point, Selection},
     text_tool::{FontCatalog, TextSession},

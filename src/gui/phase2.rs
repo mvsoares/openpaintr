@@ -1,21 +1,19 @@
+use super::dialogs::modal;
+use super::editor::Editor;
+use super::geometry::{Affine, Orthogonal, Resampling};
 use super::i18n::text as tr;
-use std::io;
-
-use eframe::egui::{self, Vec2, vec2};
+use super::selection::{Point, Selection, Shape};
+use super::session::ActiveSession;
+use super::shortcuts::Command;
+use super::transform::{Transform, TransformTarget};
+use super::view::{MAX_ZOOM, MIN_ZOOM, Unit, ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR};
+use super::widgets::{dimension_inputs, enum_combo, max_canvas_side, max_texture_side};
+use super::workspace::Action;
+use super::{App, MAX_BRUSH_DIAMETER, Tool, geometry};
+use eframe::egui;
+use eframe::egui::{Vec2, vec2};
 use openpaintr::Document;
-
-use super::{
-    Action, App, MAX_BRUSH_DIAMETER, Tool,
-    dialogs::modal,
-    editor::Editor,
-    geometry::{self, Affine, Orthogonal, Resampling},
-    selection::{Point, Selection, Shape},
-    session::ActiveSession,
-    shortcuts::Command,
-    transform::{Transform, TransformTarget},
-    view::{MAX_ZOOM, MIN_ZOOM, Unit, ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR},
-    widgets::{dimension_inputs, enum_combo, max_canvas_side, max_texture_side},
-};
+use std::io;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SizeKind {

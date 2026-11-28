@@ -1,0 +1,525 @@
+//! Open documents: their tabs, switching, reordering, closing, and shared history budget.
+
+use super::editor::{Editor, LayerMeta};
+use super::file_actions::{new_document, pick_image_file};
+use super::i18n::text as tr;
+use super::preview::PreviewState;
+use super::selection::{Combine, Point};
+use super::session::ActiveSession;
+use super::thumbnails::Thumbnails;
+use super::view::View;
+use super::{App, DEFAULT_SIZE, i18n, tool_icons};
+use eframe::egui;
+use eframe::egui::{Color32, PointerButton, Rect, RichText, TextureHandle, Vec2, pos2, vec2};
+use openpaintr::Document;
+use std::path::PathBuf;
+
+#[derive(Clone, Copy)]
+pub(super) enum Action {
+    New,
+    Open,
+    Close,
+    CloseAll,
+    CloseDocument,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CloseScope {
+    Single,
+    All,
+    Exit,
+}
+
+pub(super) struct PendingClose {
+    pub(super) scope: CloseScope,
+    pub(super) tab_index: usize,
+    pub(super) waiting_save_dialog: bool,
+}
+
+pub(super) struct SelectionGesture {
+    pub(super) anchor: Point,
+    pub(super) anchor_f: Vec2,
+    pub(super) last_world: Vec2,
+    pub(super) button: PointerButton,
+    pub(super) combine: Combine,
+    pub(super) constrain: bool,
+}
+
+pub(super) struct StrokeGesture {
+    pub(super) button: PointerButton,
+    pub(super) waiting_for_drag: bool,
+}
+
+pub(super) struct PanGesture {
+    pub(super) button: PointerButton,
+    pub(super) last_position: Option<egui::Pos2>,
+}
+
+pub(super) struct DocumentTab {
+    pub(super) editor: Editor,
+    pub(super) name: String,
+    pub(super) project_path: Option<PathBuf>,
+    pub(super) zoom: Option<f32>,
+    pub(super) display_zoom: f32,
+    pub(super) view: View,
+    pub(super) session: Option<ActiveSession>,
+    pub(super) session_creation: Option<(PointerButton, Vec2)>,
+    pub(super) clone_anchor: Option<Point>,
+    pub(super) clone_offset: Option<(i64, i64)>,
+    pub(super) zoom_drag: Option<(PointerButton, egui::Pos2, f32, bool)>,
+    pub(super) image: Option<TextureHandle>,
+    pub(super) thumbnails: Thumbnails,
+    /// What the texture shows while a session previews the active layer.
+    pub(super) preview: PreviewState,
+    /// Orders tabs by when each was last active; the largest is the latest.
+    pub(super) activated: u64,
+    pub(super) selection_gesture: Option<SelectionGesture>,
+    pub(super) selection_path: Vec<Point>,
+    pub(super) stroke_gesture: Option<StrokeGesture>,
+    pub(super) pan_gesture: Option<PanGesture>,
+    pub(super) opacity_edit: Option<(usize, LayerMeta)>,
+}
+
+/// Shows an item that can be dragged onto another one to reorder them, and
+/// returns the move when one is dropped here. The item senses drags beneath its
+/// contents, so the buttons inside it keep their clicks.
+pub(super) fn reorderable_item(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash,
+    index: usize,
+    contents: impl FnOnce(&mut egui::Ui),
+) -> Option<(usize, usize)> {
+    let item = egui::UiBuilder::new()
+        .id_salt(id)
+        .sense(egui::Sense::drag());
+    let response = ui.scope_builder(item, contents).response;
+    response.dnd_set_drag_payload(index);
+    response
+        .dnd_release_payload::<usize>()
+        .map(|from| (*from, index))
+        .filter(|(from, to)| from != to)
+}
+
+impl App {
+    pub(super) fn tab(&self) -> &DocumentTab {
+        &self.tabs[self.active_tab]
+    }
+
+    pub(super) fn tab_mut(&mut self) -> &mut DocumentTab {
+        &mut self.tabs[self.active_tab]
+    }
+
+    pub(super) fn switch_tab(&mut self, index: usize) {
+        if index >= self.tabs.len() || index == self.active_tab {
+            return;
+        }
+        self.finish_opacity();
+        let tab = self.tab_mut();
+        tab.editor.finish_stroke();
+        tab.pan_gesture = None;
+        self.active_tab = index;
+        self.notice = None;
+    }
+
+    pub(super) fn cycle_tab(&mut self, delta: isize) {
+        if self.tabs.len() <= 1 {
+            return;
+        }
+        let len = self.tabs.len() as isize;
+        let next = (self.active_tab as isize + delta).rem_euclid(len) as usize;
+        self.switch_tab(next);
+    }
+
+    pub(super) fn reorder_tab(&mut self, from: usize, to: usize) {
+        if from >= self.tabs.len() || to >= self.tabs.len() || from == to {
+            return;
+        }
+        let active = self.active_tab;
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        self.active_tab = if active == from {
+            to
+        } else if from < active && active <= to {
+            active - 1
+        } else if to <= active && active < from {
+            active + 1
+        } else {
+            active
+        };
+    }
+
+    pub(super) fn open_in_new_tab(
+        &mut self,
+        document: Document,
+        name: String,
+        path: Option<PathBuf>,
+    ) {
+        self.finish_opacity();
+        self.tab_mut().editor.finish_stroke();
+        let tab = DocumentTab::new(document, name, path);
+        if self.tabs.len() == 1 && self.tabs[0].is_untouched_default() {
+            self.tabs[0] = tab;
+            self.active_tab = 0;
+        } else {
+            self.tabs.push(tab);
+            self.active_tab = self.tabs.len() - 1;
+        }
+        self.notice = None;
+    }
+
+    pub(super) fn close_tab_at(&mut self, index: usize) {
+        if self.tabs.len() <= 1 {
+            match new_document(DEFAULT_SIZE.0, DEFAULT_SIZE.1) {
+                Ok(document) => {
+                    self.tabs[0] = DocumentTab::new(document, String::new(), None);
+                    self.active_tab = 0;
+                    self.notice = None;
+                }
+                Err(error) => self.report(Err(error), ""),
+            }
+            return;
+        }
+        self.tabs.remove(index);
+        if self.active_tab >= self.tabs.len() {
+            self.active_tab = self.tabs.len() - 1;
+        } else if index < self.active_tab {
+            self.active_tab -= 1;
+        }
+        self.notice = None;
+    }
+
+    pub(super) fn finish_empty_close(&mut self, ctx: &egui::Context, scope: CloseScope) {
+        if scope == CloseScope::All {
+            self.tabs.truncate(1);
+            self.active_tab = 0;
+            self.close_tab_at(0);
+        } else {
+            self.allow_close = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    pub(super) fn request(&mut self, ctx: &egui::Context, action: Action) {
+        self.flush_edits();
+        match action {
+            Action::New | Action::Open => self.perform(ctx, action),
+            Action::CloseDocument => self.begin_close_flow(ctx, CloseScope::Single),
+            Action::CloseAll => self.begin_close_flow(ctx, CloseScope::All),
+            Action::Close => self.begin_close_flow(ctx, CloseScope::Exit),
+        }
+    }
+
+    pub(super) fn begin_close_flow(&mut self, ctx: &egui::Context, scope: CloseScope) {
+        match scope {
+            CloseScope::Single => {
+                if self.tab().editor.has_unsaved_edits() {
+                    self.pending_close = Some(PendingClose {
+                        scope,
+                        tab_index: self.active_tab,
+                        waiting_save_dialog: false,
+                    });
+                } else {
+                    self.close_tab_at(self.active_tab);
+                }
+            }
+            CloseScope::All | CloseScope::Exit => {
+                if let Some(dirty_idx) = self
+                    .tabs
+                    .iter()
+                    .position(|tab| tab.editor.has_unsaved_edits())
+                {
+                    self.switch_tab(dirty_idx);
+                    self.pending_close = Some(PendingClose {
+                        scope,
+                        tab_index: dirty_idx,
+                        waiting_save_dialog: false,
+                    });
+                } else {
+                    self.finish_empty_close(ctx, scope);
+                }
+            }
+        }
+    }
+
+    pub(super) fn advance_close_flow(
+        &mut self,
+        ctx: &egui::Context,
+        scope: CloseScope,
+        closed_idx: usize,
+    ) {
+        match scope {
+            CloseScope::Single => {
+                self.close_tab_at(closed_idx);
+            }
+            CloseScope::All | CloseScope::Exit => {
+                if scope == CloseScope::All || self.tabs.len() > 1 {
+                    self.close_tab_at(closed_idx);
+                    if self.tabs.len() == 1
+                        && self.tabs[0].is_untouched_default()
+                        && scope == CloseScope::All
+                    {
+                        return;
+                    }
+                    if scope == CloseScope::All
+                        && !self.tabs.iter().any(|t| t.editor.has_unsaved_edits())
+                    {
+                        self.finish_empty_close(ctx, CloseScope::All);
+                        return;
+                    }
+                } else {
+                    self.finish_empty_close(ctx, CloseScope::Exit);
+                    return;
+                }
+                self.begin_close_flow(ctx, scope);
+            }
+        }
+    }
+
+    pub(super) fn perform(&mut self, ctx: &egui::Context, action: Action) {
+        match action {
+            Action::New => self.new_size = Some(DEFAULT_SIZE),
+            Action::Open => {
+                if let Some(path) = pick_image_file(tr("open")) {
+                    self.open_path(ctx, path);
+                }
+            }
+            Action::CloseDocument | Action::CloseAll | Action::Close => {
+                self.request(ctx, action);
+            }
+        }
+    }
+
+    pub(super) fn workspace_tabs(&mut self, ui: &mut egui::Ui) {
+        let mut chosen = None;
+        let mut close_idx = None;
+        let mut reorder: Option<(usize, usize)> = None;
+        let mut add_new = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let many = self.tabs.len() > 1;
+            if many {
+                if ui
+                    .add(egui::Button::new("◀").frame(false))
+                    .on_hover_text(tr("previous-document"))
+                    .clicked()
+                {
+                    self.cycle_tab(-1);
+                }
+                if ui
+                    .add(egui::Button::new("▶").frame(false))
+                    .on_hover_text(tr("next-document"))
+                    .clicked()
+                {
+                    self.cycle_tab(1);
+                }
+            }
+            egui::ScrollArea::horizontal()
+                .id_salt("open_documents")
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        for index in 0..self.tabs.len() {
+                            let active = index == self.active_tab;
+                            let (title, dirty, thumb_id, thumb_size) = {
+                                let tab = &self.tabs[index];
+                                let title = if tab.editor.has_unsaved_edits() {
+                                    format!("{} *", tab.title())
+                                } else {
+                                    tab.title().to_owned()
+                                };
+                                let (tid, tsz) =
+                                    tab.thumbnails.tab.as_ref().map_or((None, Vec2::ZERO), |t| {
+                                        (Some(t.id()), t.size_vec2())
+                                    });
+                                (
+                                    i18n::display(&title).into_owned(),
+                                    tab.editor.has_unsaved_edits(),
+                                    tid,
+                                    tsz,
+                                )
+                            };
+                            let frame = if active {
+                                egui::Frame::new()
+                                    .fill(self.settings.theme.card_fill())
+                                    .stroke(egui::Stroke::new(
+                                        1.0_f32,
+                                        self.settings.theme.border_color(),
+                                    ))
+                                    .corner_radius(egui::CornerRadius {
+                                        nw: 6,
+                                        ne: 6,
+                                        sw: 2,
+                                        se: 2,
+                                    })
+                                    .inner_margin(egui::Margin::symmetric(8, 3))
+                            } else {
+                                egui::Frame::new()
+                                    .fill(Color32::TRANSPARENT)
+                                    .stroke(egui::Stroke::NONE)
+                                    .corner_radius(6)
+                                    .inner_margin(egui::Margin::symmetric(8, 3))
+                            };
+                            let dropped = reorderable_item(ui, ("tab_dnd", index), index, |ui| {
+                                frame.show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                        if let Some(tid) = thumb_id {
+                                            let aspect = (thumb_size.x / thumb_size.y.max(1.0))
+                                                .clamp(0.5, 1.5);
+                                            let sz = vec2(15.0 * aspect, 15.0);
+                                            let (r, _) =
+                                                ui.allocate_exact_size(sz, egui::Sense::hover());
+                                            ui.painter().image(
+                                                tid,
+                                                r,
+                                                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                                                Color32::WHITE,
+                                            );
+                                            ui.painter().rect_stroke(
+                                                r,
+                                                2.0,
+                                                egui::Stroke::new(
+                                                    0.8_f32,
+                                                    self.settings.theme.border_color(),
+                                                ),
+                                                egui::StrokeKind::Outside,
+                                            );
+                                        }
+                                        let label =
+                                            RichText::new(title).size(12.5).color(if active {
+                                                self.settings.theme.text_primary()
+                                            } else {
+                                                self.settings.theme.text_muted()
+                                            });
+                                        let label_resp = ui
+                                            .add(egui::Button::new(label).frame(false))
+                                            .on_hover_text(if dirty {
+                                                tr("unsaved-drag-reorder")
+                                            } else {
+                                                tr("drag-reorder")
+                                            });
+                                        if label_resp.clicked() {
+                                            chosen = Some(index);
+                                        }
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    RichText::new("×")
+                                                        .size(13.0)
+                                                        .color(self.settings.theme.text_muted()),
+                                                )
+                                                .frame(false),
+                                            )
+                                            .on_hover_text(tr("close-document"))
+                                            .clicked()
+                                        {
+                                            close_idx = Some(index);
+                                        }
+                                    });
+                                });
+                            });
+                            if let Some(pair) = dropped {
+                                reorder = Some(pair);
+                            }
+                        }
+                        if tool_icons::icon_button(
+                            ui,
+                            self.settings.theme,
+                            tool_icons::ActionIcon::Plus,
+                            true,
+                            false,
+                            vec2(22.0, 22.0),
+                            tr("new-document"),
+                        )
+                        .clicked()
+                        {
+                            add_new = true;
+                        }
+                    });
+                });
+        });
+        if add_new {
+            self.perform(ui.ctx(), Action::New);
+        } else if let Some((from, to)) = reorder {
+            self.reorder_tab(from, to);
+        } else if let Some(idx) = close_idx {
+            self.switch_tab(idx);
+            self.request(ui.ctx(), Action::CloseDocument);
+        } else if let Some(index) = chosen {
+            self.switch_tab(index);
+        }
+    }
+
+    /// Keeps the histories of all documents within the shared budget, forgetting
+    /// the oldest entries of the least recently active documents first. Every
+    /// document keeps its latest entry.
+    pub(super) fn trim_histories(&mut self) {
+        let latest = self.tabs.iter().map(|tab| tab.activated).max().unwrap_or(0);
+        let active = &mut self.tabs[self.active_tab];
+        if active.activated == 0 || active.activated < latest {
+            active.activated = latest + 1;
+        }
+        let mut used: usize = self.tabs.iter().map(|tab| tab.editor.history_bytes()).sum();
+        if used <= self.history_budget.limit {
+            return;
+        }
+        let mut order: Vec<usize> = (0..self.tabs.len()).collect();
+        order.sort_by_key(|&index| self.tabs[index].activated);
+        for index in order {
+            while used > self.history_budget.limit {
+                let Some(freed) = self.tabs[index].editor.drop_oldest_entry() else {
+                    break;
+                };
+                used -= freed;
+            }
+        }
+    }
+}
+
+impl DocumentTab {
+    pub(super) fn new(document: Document, name: String, project_path: Option<PathBuf>) -> Self {
+        Self {
+            editor: Editor::new(document),
+            name,
+            project_path,
+            zoom: None,
+            display_zoom: 1.0,
+            view: View::default(),
+            session: None,
+            session_creation: None,
+            clone_anchor: None,
+            clone_offset: None,
+            zoom_drag: None,
+            image: None,
+            thumbnails: Thumbnails::default(),
+            preview: PreviewState::default(),
+            activated: 0,
+            selection_gesture: None,
+            selection_path: Vec::new(),
+            stroke_gesture: None,
+            pan_gesture: None,
+            opacity_edit: None,
+        }
+    }
+
+    pub(super) fn title(&self) -> &str {
+        if self.name.is_empty() {
+            i18n::logical_text("untitled")
+        } else {
+            &self.name
+        }
+    }
+
+    pub(super) fn is_untouched_default(&self) -> bool {
+        !self.editor.has_edits() && self.project_path.is_none() && self.name.is_empty()
+    }
+
+    pub(super) fn clear_gestures(&mut self) {
+        self.editor.finish_stroke();
+        self.selection_gesture = None;
+        self.selection_path.clear();
+        self.stroke_gesture = None;
+        self.zoom_drag = None;
+        self.pan_gesture = None;
+    }
+}
