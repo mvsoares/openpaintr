@@ -505,7 +505,7 @@ This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend")
 - [x] 4.4 Data parallelism
 - [x] 5.1 Split `src/gui/mod.rs`
 - [x] 5.2 `ToolController` trait
-- [ ] 5.3 `ToolSettings`
+- [x] 5.3 `ToolSettings`
 - [ ] 5.4 Typed core API
 - [ ] 5.5 Decouple the domain from i18n
 - [ ] 5.6 Cargo workspace with separate core, engine, CLI, and GUI crates
