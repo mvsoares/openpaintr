@@ -269,7 +269,7 @@ Switching to Adobe, creating a custom profile, and restoring its binding after a
 
   Gradient entries on the large document fall from about 59 MB to 14.7 MB, and the entry for a 64×64 paste from 14.7 MB to about 40 kB. A bucket fill of a uniform layer changes every pixel, so its entry still keeps one copy of the layer; a small fill keeps only its rectangle. All open documents now share one history budget.
 
-  Plan items 4.2 to 4.4, large document (2560×1440, 8 layers), median frame or action time in ms; three alternating rounds of 3 runs on an i7-13700K (8 performance and 8 efficiency cores, 24 threads). "Before" precedes item 4.2; "1 thread" includes 4.2 and 4.3; the other columns add 4.4:
+  Plan items 4.2 to 4.4, large document (2560×1440, 8 layers), median frame or action time in ms; three alternating rounds of 3 runs on an i7-13700K (8 performance and 8 efficiency cores, 24 threads). "Before" precedes item 4.2; "1 thread" includes 4.2 and 4.3; the other columns add 4.4. The global bucket fill was measured again, in two rounds, after a fix to its parallel loop:
 
   | Case | Before | 1 thread | 2 | 4 | 8 | All |
   | --- | --- | --- | --- | --- | --- | --- |
