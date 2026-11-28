@@ -1,6 +1,6 @@
 use super::app_settings::AaMode;
 use super::i18n::text as tr;
-use std::{collections::VecDeque, io, rc::Rc};
+use std::{collections::VecDeque, io, sync::Arc};
 
 use gfx::path::Path as GfxPath;
 use gfx::raster::Raster;
@@ -63,7 +63,7 @@ impl Combine {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Region {
     Shape(Shape, Bounds),
-    Mask(Rc<Mask>),
+    Mask(Arc<Mask>),
 }
 
 #[derive(Clone)]
@@ -108,7 +108,7 @@ impl Mask {
             // Freed tiles stay in the mask's pool; a copy leaves them behind.
             self.inner = self.inner.clone();
         }
-        Region::Mask(Rc::new(self))
+        Region::Mask(Arc::new(self))
     }
 
     /// Memory held by the tiles and the table of tiles.
@@ -159,6 +159,12 @@ pub struct Selection {
     pub inverted: bool,
     pub aa_mode: AaMode,
 }
+
+// Selections are read from worker threads.
+const _: () = {
+    const fn shared_between_threads<T: Send + Sync>() {}
+    shared_between_threads::<Selection>();
+};
 
 impl Selection {
     pub fn new(shape: Shape, start: Point, end: Point) -> Self {
@@ -491,7 +497,7 @@ impl Selection {
     /// Whether both selections hold the same mask allocation.
     pub fn shares_mask(&self, other: &Self) -> bool {
         match (&self.region, &other.region) {
-            (Region::Mask(mask), Region::Mask(other)) => Rc::ptr_eq(mask, other),
+            (Region::Mask(mask), Region::Mask(other)) => Arc::ptr_eq(mask, other),
             _ => false,
         }
     }
