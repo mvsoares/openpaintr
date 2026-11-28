@@ -1,12 +1,8 @@
-[package]
-name = "openpaintr"
-version.workspace = true
-edition.workspace = true
-publish = false
-description = "Editor raster em Rust para Linux"
-
 [workspace]
 members = ["crates/*"]
+# `cargo run` and `cargo build` at the root build the program.
+default-members = ["crates/openpaintr"]
+resolver = "3"
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +10,7 @@ edition = "2024"
 
 [workspace.dependencies]
 openpaintr-core = { path = "crates/openpaintr-core", default-features = false }
+openpaintr-gui = { path = "crates/openpaintr-gui", default-features = false }
 openpaintr-cli = { path = "crates/openpaintr-cli", default-features = false }
 openpaintr-engine = { path = "crates/openpaintr-engine", default-features = false }
 emath = { version = "0.33.3", default-features = false }
@@ -47,37 +44,3 @@ url = "2.5"
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 
-[features]
-default = ["gui", "parallel"]
-# Computes image rows on several threads.
-parallel = ["openpaintr-core/parallel", "openpaintr-cli/parallel", "openpaintr-engine?/parallel"]
-gui = ["dep:openpaintr-engine", "dep:eframe", "dep:winit", "dep:rfd", "dep:tempfile", "dep:arboard", "dep:serde", "dep:serde_json", "dep:arabic_reshaper", "dep:unicode-bidi", "dep:wayland-client", "dep:image", "dep:url", "dep:ab_glyph", "dep:png"]
-
-[dependencies]
-openpaintr-core.workspace = true
-openpaintr-cli.workspace = true
-openpaintr-engine = { workspace = true, optional = true }
-serde = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
-arboard = { workspace = true, optional = true }
-eframe = { workspace = true, optional = true }
-winit = { workspace = true, optional = true }
-rfd = { workspace = true, optional = true }
-tempfile = { workspace = true, optional = true }
-bytemuck.workspace = true
-jflib-gfx.workspace = true
-arabic_reshaper = { workspace = true, optional = true }
-unicode-bidi = { workspace = true, optional = true }
-ab_glyph = { workspace = true, optional = true }
-png = { workspace = true, optional = true }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-wayland-client = { workspace = true, optional = true }
-image = { workspace = true, optional = true }
-url = { workspace = true, optional = true }
-
-[dev-dependencies]
-openpaintr-engine = { workspace = true, features = ["test-support"] }
-
-[lints]
-workspace = true

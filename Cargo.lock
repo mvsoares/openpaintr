@@ -2040,25 +2040,9 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "openpaintr"
 version = "0.1.0"
 dependencies = [
- "ab_glyph",
- "arabic_reshaper",
- "arboard",
- "bytemuck",
- "eframe",
- "image",
- "jflib-gfx",
  "openpaintr-cli",
  "openpaintr-core",
- "openpaintr-engine",
- "png",
- "rfd",
- "serde",
- "serde_json",
- "tempfile",
- "unicode-bidi",
- "url",
- "wayland-client",
- "winit",
+ "openpaintr-gui",
 ]
 
 [[package]]
@@ -2096,6 +2080,25 @@ dependencies = [
  "serde",
  "serde_json",
  "unicode-bidi",
+]
+
+[[package]]
+name = "openpaintr-gui"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "eframe",
+ "image",
+ "openpaintr-core",
+ "openpaintr-engine",
+ "png",
+ "rfd",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "url",
+ "wayland-client",
+ "winit",
 ]
 
 [[package]]

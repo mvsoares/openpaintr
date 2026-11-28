@@ -41,7 +41,7 @@ The pinned release executable at `target/release/openpaintr` (`SHA-256` `ebe4283
 | Typical (`800 × 600`, 4 layers) | `11.85 ms` med / `12.80 ms` max | `0.14 ms` med / `0.16 ms` max | `0.10 ms` med / `0.11 ms` max | `4.64 ms` med / `4.86 ms` max | `40,348 kB` |
 | Large (`2560 × 1440`, 8 layers) | `134.22 ms` med / `137.25 ms` max | `0.18 ms` med / `0.27 ms` max | `0.12 ms` med / `0.16 ms` max | `58.38 ms` med / `62.22 ms` max | `281,608 kB` |
 
-The five phase 1 workflows below, plus `Ctrl+double-click` bottom-right corner resizing and atomic persistence failure/cancel/Save-As checks, are verified automatically by `editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or_cancel`, `phase1_five_workflows_end_to_end`, and `ctrl_double_click_bottom_right_enters_canvas_resize_and_commits_or_cancels` (`src/gui/tests/`).
+The five phase 1 workflows below, plus `Ctrl+double-click` bottom-right corner resizing and atomic persistence failure/cancel/Save-As checks, are verified automatically by `editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or_cancel`, `phase1_five_workflows_end_to_end`, and `ctrl_double_click_bottom_right_enters_canvas_resize_and_commits_or_cancels` (`crates/openpaintr-gui/src/tests/`).
 
 ### Automated workflows and interactive performance
 
@@ -121,7 +121,7 @@ Switching to Adobe, creating a custom profile, and restoring its binding after a
 
   Environment: `Linux ptlinux 7.0.0-44-generic #44-Ubuntu SMP PREEMPT_DYNAMIC Fri Nov  6 02:38:04 UTC 2026 x86_64 GNU/Linux`; `13th Gen Intel(R) Core(TM) i7-13700K`, `powersave` governor; `rustc 1.100.0 (0ef1bc386 2026-11-09)`; commit `f03fc24`; desktop session with other applications running.
 
-  Reproduce with `cargo test --release --locked --bin openpaintr perf_baseline -- --ignored --nocapture`, which writes `target/perf/baseline.jsonl`. Keep the filter: other ignored tests rewrite versioned fixtures. Each case runs in its own process with 2 warm-ups and 10 timed runs, on the typical (`800 × 600`, 4 layers) and large (`2560 × 1440`, 8 layers) documents, with Analytical antialiasing. A frame is one headless UI update (UI, preview, compositing, and texture conversion), without tessellation or GPU upload.
+  Reproduce with `cargo test --release --locked -p openpaintr-gui perf_baseline -- --ignored --nocapture`, which writes `target/perf/baseline.jsonl`. Keep the filter: other ignored tests rewrite versioned fixtures. Each case runs in its own process with 2 warm-ups and 10 timed runs, on the typical (`800 × 600`, 4 layers) and large (`2560 × 1440`, 8 layers) documents, with Analytical antialiasing. A frame is one headless UI update (UI, preview, compositing, and texture conversion), without tessellation or GPU upload.
 
   Phase 1 workloads, measured as in phase 1 (median and maximum of per-run means). The stroke now uses the default Analytical antialiasing.
 

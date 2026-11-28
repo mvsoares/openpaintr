@@ -1,0 +1,20 @@
+[package]
+name = "openpaintr"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Editor raster em Rust para Linux"
+
+[features]
+default = ["gui", "parallel"]
+# Computes image rows on several threads.
+parallel = ["openpaintr-core/parallel", "openpaintr-cli/parallel", "openpaintr-gui?/parallel"]
+gui = ["dep:openpaintr-gui"]
+
+[dependencies]
+openpaintr-cli.workspace = true
+openpaintr-core.workspace = true
+openpaintr-gui = { workspace = true, optional = true }
+
+[lints]
+workspace = true

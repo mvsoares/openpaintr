@@ -290,7 +290,7 @@ pub struct VisibilityRule {
 
 ### 6.2. Host rendering (`PluginUiHost`)
 
-In the editor (`src/gui/`), `PluginUiHost` and `EffectDialogController` assemble the declarative UI.
+In the editor (`crates/openpaintr-gui`), `PluginUiHost` and `EffectDialogController` assemble the declarative UI.
 
 ```rust
 pub struct EffectModalState {
