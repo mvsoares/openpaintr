@@ -73,7 +73,7 @@ Recorded on November 27, 2026. The items below already reflect them.
   - Layer opacity drag; thumbnail refresh after a stroke
   - Compression slider in the save options dialog; PDN open and save; PNG export
   - **Metrics:** median and maximum frame time, `VmHWM`, and undo bytes per history entry.
-- **Output.** JSON lines in `target/perf/`, archived by CI but not used to fail builds. Record the baseline table in the roadmap's phase 4 **Performance** item.
+- **Output.** JSON lines in `target/perf/`, archived by CI but not used to fail builds. Since November 28, 2026, by the owner's decision, the CI benchmark runs only when the workflow is started by hand. Record the baseline table in the roadmap's phase 4 **Performance** item.
 - **Acceptance.** Every later performance item reports before and after numbers from this benchmark.
 
 ### 0.4 `unsafe` lint for the whole binary
