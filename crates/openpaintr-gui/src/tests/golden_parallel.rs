@@ -65,10 +65,10 @@ fn large_images_give_identical_results() -> io::Result<()> {
         if layer > 0 {
             editor.document.add_layer("Layer")?;
         }
-        let mut content = pixels(u32::from(layer));
+        let content = pixels(u32::from(layer));
         editor
             .document
-            .swap_layer_pixels(usize::from(layer), &mut content)?;
+            .swap_layer_pixels(usize::from(layer), &mut content.into())?;
         editor.document.set_layer_blend_mode(
             usize::from(layer),
             BlendMode::ALL[usize::from((layer * 5) % 14)],

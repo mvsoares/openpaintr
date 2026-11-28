@@ -274,6 +274,16 @@ impl ToolController for PaintTool {
                             }
                             _ => None,
                         };
+                        // A layer that shares its pixels is copied now, which
+                        // may run out of memory.
+                        let spec_and_size = spec_and_size.filter(|_| {
+                            let writable = app.tab_mut().editor.prepare_stroke();
+                            let ready = writable.is_ok();
+                            if !ready {
+                                app.report(writable, "");
+                            }
+                            ready
+                        });
                         if let Some((spec, diameter)) = spec_and_size {
                             app.finish_opacity();
                             let aa_mode = app.settings.antialiasing;

@@ -10,7 +10,7 @@ use std::{
 };
 
 use openpaintr_core::{
-    Document, LayerData, Pixel, for_each_row, mul_u8, try_vec_filled, try_vec_with_capacity,
+    Document, LayerData, Pixel, Pixels, for_each_row, mul_u8, try_vec_filled, try_vec_with_capacity,
 };
 
 use super::selection::{Bounds, Point, Selection, Shape, bounds_size};
@@ -181,7 +181,7 @@ enum Edit {
     LayerPixels {
         label: &'static str,
         layer: usize,
-        other: Vec<Pixel>,
+        other: Pixels,
         selection: SelectionSwap,
     },
     LayerInserted {
@@ -890,7 +890,7 @@ impl Editor {
                     _ => Edit::LayerPixels {
                         label,
                         layer,
-                        other,
+                        other: other.into(),
                         selection: None,
                     },
                 }
@@ -933,7 +933,7 @@ impl Editor {
             (Storage::Layer, _) => Edit::LayerPixels {
                 label,
                 layer,
-                other: after,
+                other: after.into(),
                 selection,
             },
             _ => {
@@ -1077,7 +1077,7 @@ impl Editor {
         if imported.layer_count() == 1 && target_size == cur {
             let mut data = imported.clone_layer_data(0)?;
             if imp != cur {
-                data.pixels = blit_onto_blank(&data.pixels, imp, cur, (0, 0))?;
+                data.pixels = blit_onto_blank(&data.pixels, imp, cur, (0, 0))?.into();
             }
             let index = self.document.layer_count();
             let prev_selected = self.selected;
@@ -1101,7 +1101,7 @@ impl Editor {
         for idx in 0..imported.layer_count() {
             let mut data = imported.clone_layer_data(idx)?;
             if imp != target_size {
-                data.pixels = blit_onto_blank(&data.pixels, imp, target_size, (0, 0))?;
+                data.pixels = blit_onto_blank(&data.pixels, imp, target_size, (0, 0))?.into();
             }
             next.insert_layer_data(next.layer_count(), data)?;
         }
@@ -1423,7 +1423,7 @@ impl Editor {
         self.finish_stroke();
         let size = self.document.dimensions();
         let origin = image.clamped_origin(size);
-        let mut pixels = blit_onto_blank(&image.pixels, image.size, size, origin)?;
+        let mut pixels = blit_onto_blank(&image.pixels, image.size, size, origin)?.into();
         let index = self.document.add_layer((self.names.paste_preview)())?;
         self.document.swap_layer_pixels(index, &mut pixels)?;
         let prev_selected = self.selected;
@@ -1741,6 +1741,12 @@ impl Editor {
         });
     }
 
+    /// Makes the selected layer's pixels its own, copying them if shared, so
+    /// that running out of memory is reported before a stroke begins.
+    pub fn prepare_stroke(&mut self) -> io::Result<()> {
+        self.document.make_layer_writable(self.selected)
+    }
+
     pub fn draw_to(&mut self, point: Option<Point>) -> bool {
         let Some(stroke) = self.stroke.as_mut() else {
             return false;
@@ -1752,6 +1758,11 @@ impl Editor {
         }
         let mut changed = false;
         let mut dirty_points = Vec::new();
+        // A layer that shares its pixels is copied before anything is painted,
+        // so that writing a pixel below cannot fail.
+        if self.document.make_layer_writable(stroke.layer).is_err() {
+            return false;
+        }
         let dimensions = self.document.dimensions();
         let hardness = stroke.spec.hardness();
         let spacing = stroke.spec.spacing();
@@ -1952,7 +1963,7 @@ impl Editor {
             _ => Edit::LayerPixels {
                 label,
                 layer,
-                other,
+                other: other.into(),
                 selection: None,
             },
         });
@@ -2195,10 +2206,12 @@ mod tests {
             let mut editor = Editor::new(Document::new(19, 11)?);
             editor.add_layer()?;
             for (layer, step) in [(0, 37_u32), (1, 91)] {
-                let mut pixels: Vec<Pixel> = (0..19 * 11_u32)
+                let pixels: Vec<Pixel> = (0..19 * 11_u32)
                     .map(|i| Pixel((i * step).wrapping_mul(2_654_435_761).to_le_bytes()))
                     .collect();
-                editor.document.swap_layer_pixels(layer, &mut pixels)?;
+                editor
+                    .document
+                    .swap_layer_pixels(layer, &mut pixels.into())?;
             }
             editor
                 .document

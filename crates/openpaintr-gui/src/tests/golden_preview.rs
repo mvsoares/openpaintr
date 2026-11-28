@@ -86,7 +86,7 @@ impl Screen {
             Some(session) => session.render_layer_preview(fonts, source, size, selection, settings),
             None => None,
         };
-        let Some(mut preview) = preview else {
+        let Some(preview) = preview else {
             return tab.editor.document.composite();
         };
         // A copy holds the previewed layer: touching the document itself would
@@ -97,7 +97,7 @@ impl Screen {
             copy.insert_layer_data(index + 1, document.clone_layer_data(index)?)?;
         }
         copy.remove_layer(0)?;
-        copy.swap_layer_pixels(layer, &mut preview)?;
+        copy.swap_layer_pixels(layer, &mut preview.into())?;
         copy.composite()
     }
 
@@ -159,7 +159,7 @@ fn document(mode: u8) -> io::Result<Document> {
         (1, 255, 0),
     ];
     for (layer, (blend, opacity, holes)) in layers.into_iter().enumerate() {
-        let mut pixels: Vec<Pixel> = (0..SIZE.0 * SIZE.1)
+        let pixels: Vec<Pixel> = (0..SIZE.0 * SIZE.1)
             .map(|i| {
                 let seed = (i + 977 * layer as u32).wrapping_mul(2_654_435_761);
                 let mut pixel = Pixel(seed.rotate_left(layer as u32 * 5 + 3).to_le_bytes());
@@ -170,7 +170,7 @@ fn document(mode: u8) -> io::Result<Document> {
                 pixel
             })
             .collect();
-        document.swap_layer_pixels(layer, &mut pixels)?;
+        document.swap_layer_pixels(layer, &mut pixels.into())?;
         document.set_layer_blend_mode(layer, BlendMode::ALL[usize::from(blend)])?;
         document.set_layer_properties(
             layer,

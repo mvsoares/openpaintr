@@ -144,7 +144,7 @@ impl Document {
                 opacity: layer.opacity,
                 // The decoder reads modes it does not know as Normal.
                 blend: BlendMode::from_pdn_id(layer.blend).unwrap_or_default(),
-                pixels,
+                pixels: pixels.into(),
                 pdn_background: layer.isbg,
                 pdn_metadata: layer.meta,
             }));
@@ -174,7 +174,7 @@ impl Document {
                 ));
             }
             let mut px = try_vec_with_capacity(layer.pixels.len() * 4)?;
-            for &pixel in &layer.pixels {
+            for &pixel in layer.pixels.iter() {
                 px.extend_from_slice(&pixel.to_bgra());
             }
             surfaces.push(Surface {

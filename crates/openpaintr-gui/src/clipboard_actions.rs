@@ -93,8 +93,7 @@ impl App {
                 return Err(io::Error::other(tr("clipboard-image-too-large")));
             }
             let mut doc = super::new_document(width, height)?;
-            let mut pixels = image.pixels;
-            doc.swap_layer_pixels(0, &mut pixels)?;
+            doc.swap_layer_pixels(0, &mut image.pixels.into())?;
             self.open_in_new_tab(doc, super::i18n::logical_text("image-pasted").into(), None);
             self.tab_mut().editor.mark_new_content();
             Ok(())

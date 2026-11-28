@@ -294,8 +294,8 @@ fn synthetic(width: u32, height: u32) -> io::Result<Document> {
                 },
             )?;
         }
-        let mut pixels: Vec<Pixel> = (0..width * height).map(|_| next()).collect();
-        document.swap_layer_pixels(usize::from(blend), &mut pixels)?;
+        let pixels: Vec<Pixel> = (0..width * height).map(|_| next()).collect();
+        document.swap_layer_pixels(usize::from(blend), &mut pixels.into())?;
     }
     Ok(document)
 }

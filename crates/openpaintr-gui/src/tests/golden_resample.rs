@@ -99,8 +99,8 @@ fn texture(width: u32, height: u32, seed: u32) -> Vec<Pixel> {
 
 fn editor() -> io::Result<Editor> {
     let mut editor = Editor::new(Document::new(CANVAS.0, CANVAS.1)?);
-    let mut pixels = texture(CANVAS.0, CANVAS.1, 1);
-    editor.document.swap_layer_pixels(0, &mut pixels)?;
+    let pixels = texture(CANVAS.0, CANVAS.1, 1);
+    editor.document.swap_layer_pixels(0, &mut pixels.into())?;
     Ok(editor)
 }
 
@@ -267,11 +267,11 @@ fn committed_transforms_and_their_undo_are_identical() -> io::Result<()> {
 fn resized_documents_are_identical() -> io::Result<()> {
     let mut results = Vec::new();
     let mut document = Document::new(13, 9)?;
-    let mut pixels = texture(13, 9, 3);
-    document.swap_layer_pixels(0, &mut pixels)?;
+    let pixels = texture(13, 9, 3);
+    document.swap_layer_pixels(0, &mut pixels.into())?;
     let upper = document.add_layer("Upper")?;
-    let mut pixels = texture(13, 9, 99);
-    document.swap_layer_pixels(upper, &mut pixels)?;
+    let pixels = texture(13, 9, 99);
+    document.swap_layer_pixels(upper, &mut pixels.into())?;
     for method in Resampling::ALL {
         let mut hash = Hash::EMPTY;
         for size in [

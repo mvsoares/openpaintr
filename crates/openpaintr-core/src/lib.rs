@@ -12,6 +12,7 @@ mod layer;
 mod limits;
 mod parallel;
 mod pdn_io;
+mod pixels;
 mod png_io;
 
 use diagnostic::msg;
@@ -20,6 +21,7 @@ pub use layer::{BlendMode, LayerMeta, LayerProps};
 pub(crate) use limits::check_layer_pixel_limit;
 pub use limits::{MAX_IMAGE_SIDE, MAX_PIXELS, check_image_dimensions, image_too_large};
 pub use parallel::{for_each_row, for_each_row_with};
+pub use pixels::Pixels;
 pub use png_io::{DecodedPng, PngCompression, PngDepth, decode_png_rgba};
 
 #[inline]
@@ -148,26 +150,26 @@ pub struct LayerData {
     pub visible: bool,
     pub opacity: u8,
     pub blend: BlendMode,
-    pub pixels: Vec<Pixel>,
+    pub pixels: Pixels,
     pub(crate) pdn_background: u8,
     pub(crate) pdn_metadata: Vec<u8>,
 }
 
 impl LayerData {
     /// An opaque, visible layer in Normal mode.
-    fn new(name: String, pixels: Vec<Pixel>) -> Self {
+    fn new(name: String, pixels: impl Into<Pixels>) -> Self {
         Self {
             name,
             visible: true,
             opacity: 255,
             blend: BlendMode::Normal,
-            pixels,
+            pixels: pixels.into(),
             pdn_background: 0,
             pdn_metadata: Vec::new(),
         }
     }
 
-    fn with_pixels(&self, pixels: Vec<Pixel>) -> Self {
+    fn with_pixels(&self, pixels: Pixels) -> Self {
         Self {
             name: self.name.clone(),
             visible: self.visible,
@@ -219,12 +221,6 @@ impl Layer {
     /// Whether the layer contributes to composites.
     fn shows(&self) -> bool {
         self.visible && self.opacity != 0
-    }
-
-    fn to_data(&self) -> io::Result<LayerData> {
-        let mut pixels = try_vec_with_capacity(self.pixels.len())?;
-        pixels.extend_from_slice(&self.pixels);
-        Ok(self.data.with_pixels(pixels))
     }
 }
 
@@ -278,19 +274,31 @@ impl Document {
         })
     }
 
-    /// A copy of the whole document, for work on another thread.
+    /// A copy of the whole document, for work on another thread. It shares the
+    /// pixels, which are copied only when either side writes them.
     pub fn snapshot(&self) -> io::Result<Self> {
         let layers = self
             .layers
             .iter()
-            .map(|layer| layer.to_data().map(Layer::new))
-            .collect::<io::Result<_>>()?;
+            .map(|layer| Layer::new(layer.data.clone()))
+            .collect();
         Ok(Self {
             width: self.width,
             height: self.height,
             layers,
             pdn_metadata: self.pdn_metadata.clone(),
         })
+    }
+
+    /// Copies a layer's pixels if they are shared, without changing them, so
+    /// that the writes that follow cannot fail.
+    pub fn make_layer_writable(&mut self, layer: usize) -> io::Result<()> {
+        let layer = self
+            .layers
+            .get_mut(layer)
+            .ok_or_else(|| invalid_input(msg::LAYER_MISSING))?;
+        // The contents stay, and so does the revision.
+        layer.data.pixels.make_mut().map(drop)
     }
 
     pub fn add_layer(&mut self, name: impl Into<String>) -> io::Result<usize> {
@@ -301,7 +309,12 @@ impl Document {
 
     pub fn insert_blank_layer(&mut self, index: usize, name: impl Into<String>) -> io::Result<()> {
         self.check_insert_position(index)?;
-        let pixels = self.allocate_pixels()?;
+        // All empty layers share one buffer.
+        let blank = self.layers.iter().find(|layer| layer.pixels.is_blank());
+        let pixels = match blank {
+            Some(layer) => layer.pixels.clone(),
+            None => Pixels::blank(self.pixel_count()?)?,
+        };
         self.layers
             .insert(index, Layer::new(LayerData::new(name.into(), pixels)));
         Ok(())
@@ -320,10 +333,11 @@ impl Document {
     }
 
     pub fn layer_pixels(&self, layer: usize) -> Option<&[Pixel]> {
-        self.layers.get(layer).map(|layer| layer.pixels.as_slice())
+        self.layers.get(layer).map(|layer| &*layer.pixels)
     }
 
-    pub fn swap_layer_pixels(&mut self, layer: usize, pixels: &mut Vec<Pixel>) -> io::Result<()> {
+    /// Exchanges the pixels of a layer with `pixels`, without copying either.
+    pub fn swap_layer_pixels(&mut self, layer: usize, pixels: &mut Pixels) -> io::Result<()> {
         let layer = self.layer_mut(layer)?;
         if layer.pixels.len() != pixels.len() {
             return Err(invalid_input(msg::INVALID_LAYER_SIZE));
@@ -356,14 +370,20 @@ impl Document {
         )
     }
 
+    /// The pixels of a layer, to change them. A buffer that is shared is copied
+    /// first.
+    pub fn layer_pixels_mut(&mut self, layer: usize) -> io::Result<&mut [Pixel]> {
+        self.layer_mut(layer)?.pixels.make_mut()
+    }
+
     /// Row `y` of a layer, to change it.
-    pub fn layer_row_mut(&mut self, layer: usize, y: u32) -> Option<&mut [Pixel]> {
+    pub fn layer_row_mut(&mut self, layer: usize, y: u32) -> io::Result<&mut [Pixel]> {
         if y >= self.height {
-            return None;
+            return Err(invalid_input(msg::PIXEL_OUTSIDE));
         }
         let width = self.width as usize;
-        let layer = self.layers.get_mut(layer)?;
-        layer.pixels.chunks_exact_mut(width).nth(y as usize)
+        let pixels = self.layer_pixels_mut(layer)?;
+        Ok(&mut pixels[y as usize * width..][..width])
     }
 
     /// Exchanges the pixels from `min` to `max`, both included, with `pixels`,
@@ -382,10 +402,10 @@ impl Document {
         if pixels.len() as u64 != u64::from(width) * u64::from(height) {
             return Err(invalid_input(msg::INVALID_LAYER_SIZE));
         }
-        for (row, y) in pixels.chunks_exact_mut(width as usize).zip(min.1..) {
-            let target = self
-                .layer_row_mut(layer, y)
-                .ok_or_else(|| invalid_input(msg::LAYER_MISSING))?;
+        let stride = self.width as usize;
+        let target = self.layer_pixels_mut(layer)?;
+        let rows = target.chunks_exact_mut(stride).skip(min.1 as usize);
+        for (row, target) in pixels.chunks_exact_mut(width as usize).zip(rows) {
             target[min.0 as usize..][..row.len()].swap_with_slice(row);
         }
         Ok(())
@@ -404,6 +424,7 @@ impl Document {
             layers: Vec::new(),
             pdn_metadata: self.pdn_metadata.clone(),
         };
+        let mut blank: Option<Pixels> = None;
         for layer in &self.layers {
             let mut pixels = mapped.allocate_pixels()?;
             for (index, pixel) in pixels.iter_mut().enumerate() {
@@ -413,6 +434,16 @@ impl Document {
                     (index / width as usize) as u32,
                 );
             }
+            // Layers that stay empty go on sharing one buffer.
+            let pixels = if layer.pixels.is_blank() && pixels.iter().all(|p| *p == Pixel::default())
+            {
+                match &blank {
+                    Some(blank) => blank.clone(),
+                    None => blank.insert(Pixels::blank(pixels.len())?).clone(),
+                }
+            } else {
+                pixels.into()
+            };
             mapped.layers.push(Layer::new(layer.with_pixels(pixels)));
         }
         Ok(mapped)
@@ -489,14 +520,15 @@ impl Document {
         Ok(())
     }
 
+    /// A layer's contents, whose pixels stay shared until written.
     pub fn clone_layer_data(&self, layer: usize) -> io::Result<LayerData> {
-        self.layer(layer)?.to_data()
+        Ok(self.layer(layer)?.data.clone())
     }
 
     pub fn replace_layer_data(&mut self, index: usize, data: LayerData) -> io::Result<LayerData> {
         self.validate_layer_data(&data)?;
         let slot = self.layer_mut(index)?;
-        let previous = slot.to_data()?;
+        let previous = slot.data.clone();
         *slot = Layer::new(data);
         Ok(previous)
     }
@@ -599,7 +631,7 @@ impl Document {
                 bottom.opacity = 255;
                 bottom.blend = top.blend;
             }
-            self.layers[index - 1].pixels = merged;
+            self.layers[index - 1].pixels = merged.into();
         }
         Ok((top, bottom_before))
     }
@@ -626,7 +658,7 @@ impl Document {
         self.take_top_layer_pixels();
     }
 
-    pub fn take_top_layer_pixels(&mut self) -> Option<Vec<Pixel>> {
+    pub fn take_top_layer_pixels(&mut self) -> Option<Pixels> {
         if self.layers.len() > 1 {
             self.layers.pop().map(|layer| layer.data.pixels)
         } else {
@@ -650,7 +682,7 @@ impl Document {
     }
 
     pub fn fill_layer(&mut self, layer: usize, pixel: Pixel) -> io::Result<()> {
-        self.layer_mut(layer)?.pixels.fill(pixel);
+        self.layer_pixels_mut(layer)?.fill(pixel);
         Ok(())
     }
 
@@ -659,7 +691,7 @@ impl Document {
             return Err(invalid_input(msg::PIXEL_OUTSIDE));
         }
         let index = (u64::from(y) * u64::from(self.width) + u64::from(x)) as usize;
-        self.layer_mut(layer)?.pixels[index] = pixel;
+        self.layer_pixels_mut(layer)?[index] = pixel;
         Ok(())
     }
 
@@ -795,10 +827,13 @@ impl Document {
             .ok_or_else(|| invalid_input(msg::LAYER_MISSING))
     }
 
+    fn pixel_count(&self) -> io::Result<usize> {
+        usize::try_from(u64::from(self.width) * u64::from(self.height))
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))
+    }
+
     fn allocate_pixels(&self) -> io::Result<Vec<Pixel>> {
-        let count = usize::try_from(u64::from(self.width) * u64::from(self.height))
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        try_vec_filled(count, Pixel::default())
+        try_vec_filled(self.pixel_count()?, Pixel::default())
     }
 }
 
@@ -885,7 +920,7 @@ mod tests {
     fn layer_rows_give_a_region_of_a_layer() -> io::Result<()> {
         let mut document = Document::new(4, 3)?;
         for y in 0..3 {
-            let row = document.layer_row_mut(0, y).expect("row");
+            let row = document.layer_row_mut(0, y)?;
             for (x, pixel) in (0..).zip(row) {
                 *pixel = Pixel([x, y as u8, 0, 255]);
             }
@@ -906,8 +941,8 @@ mod tests {
             assert!(document.layer_rows(0, min, max).is_none());
         }
         assert!(document.layer_rows(1, (0, 0), (0, 0)).is_none());
-        assert!(document.layer_row_mut(0, 3).is_none());
-        assert!(document.layer_row_mut(1, 0).is_none());
+        assert!(document.layer_row_mut(0, 3).is_err());
+        assert!(document.layer_row_mut(1, 0).is_err());
         Ok(())
     }
 
@@ -954,8 +989,8 @@ mod tests {
                     document.replace_layer_data(layer, data)?;
                 }
                 9 => {
-                    let mut pixels = vec![color; (width * height) as usize];
-                    document.swap_layer_pixels(layer, &mut pixels)?;
+                    let pixels = vec![color; (width * height) as usize];
+                    document.swap_layer_pixels(layer, &mut pixels.into())?;
                 }
                 10 if below(20) == 0 => {
                     let size = (20 + below(20), 20 + below(20));
@@ -980,6 +1015,7 @@ mod tests {
                     whole[(row * width + column) as usize] = color;
                 }
             }
+            let mut whole = Pixels::from(whole);
             document.swap_layer_pixels(active, &mut whole)?;
             let expected = document.composite_rect((x, y), max);
             document.swap_layer_pixels(active, &mut whole)?;

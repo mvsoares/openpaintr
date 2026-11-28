@@ -380,12 +380,12 @@ fn clone_stamp_results_are_identical() -> io::Result<()> {
                 for blend in StrokeBlend::ALL {
                     for selected in [false, true] {
                         let mut editor = Editor::new(Document::new(SIZE.0, SIZE.1)?);
-                        let mut pixels: Vec<Pixel> = (0..SIZE.0 * SIZE.1)
+                        let pixels: Vec<Pixel> = (0..SIZE.0 * SIZE.1)
                             .map(|i| {
                                 Pixel(i.wrapping_mul(2_654_435_761).rotate_left(5).to_le_bytes())
                             })
                             .collect();
-                        editor.document.swap_layer_pixels(0, &mut pixels)?;
+                        editor.document.swap_layer_pixels(0, &mut pixels.into())?;
                         editor.selection = selected.then(|| selection.clone());
                         let spec = clone_spec(offset, blend, hardness, spacing);
                         editor.begin_stroke_with(spec, 13, aa_mode);
