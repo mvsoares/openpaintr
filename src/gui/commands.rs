@@ -1,0 +1,266 @@
+//! Running the commands that shortcuts, menus, and buttons trigger.
+
+use super::editor::Editor;
+use super::geometry::{Affine, Orthogonal, Resampling};
+use super::geometry_dialogs::{SizeDialog, SizeKind};
+use super::session::ActiveSession;
+use super::shortcuts::Command;
+use super::transform::{Transform, TransformTarget};
+use super::view::{MAX_ZOOM, MIN_ZOOM, ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR};
+use super::workspace::Action;
+use super::{App, MAX_BRUSH_DIAMETER, Tool, geometry};
+use eframe::egui;
+use eframe::egui::vec2;
+use std::io;
+
+impl App {
+    pub fn step_zoom(&mut self, factor: f32) {
+        let next = (self.tab().display_zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
+        self.tab_mut().zoom = Some(next);
+    }
+
+    pub fn commit_transform(&mut self, transform: Transform) {
+        let result = if let Some(floating) = transform.floating {
+            self.tab_mut()
+                .editor
+                .commit_floating(&floating, transform.affine, transform.method)
+        } else {
+            match transform.target {
+                TransformTarget::Mask => self.tab_mut().editor.transform_mask(transform.affine),
+                target => self.tab_mut().editor.apply_transform(
+                    transform.affine,
+                    transform.method,
+                    target == TransformTarget::Pixels,
+                    transform.clone_source,
+                ),
+            }
+        };
+        self.finish_geometry(result);
+    }
+
+    pub(super) fn run_layer_op(&mut self, op: impl FnOnce(&mut Editor) -> io::Result<()>) {
+        self.finish_opacity();
+        self.commit_active_session();
+        let result = op(&mut self.tab_mut().editor);
+        self.finish_geometry(result);
+    }
+
+    pub fn execute_command(&mut self, ctx: &egui::Context, command: Command) {
+        use Command::*;
+        if matches!(command, Deselect) && self.has_active_session() {
+            self.commit_active_session();
+            self.tab_mut().editor.set_selection(None, "deselect");
+            return;
+        }
+        match command {
+            Brush => self.activate_tool(Tool::Brush),
+            Pencil => self.activate_tool(Tool::Pencil),
+            Bucket => self.activate_tool(Tool::Bucket),
+            Eraser => self.activate_tool(Tool::Eraser),
+            Eyedropper => self.activate_tool(Tool::Eyedropper),
+            CloneStamp => self.activate_tool(Tool::CloneStamp),
+            Recolor => self.activate_tool(Tool::Recolor),
+            Gradient => self.activate_tool(Tool::Gradient),
+            LineCurve => self.activate_tool(Tool::LineCurve),
+            Shape => self.activate_tool(Tool::DrawShape),
+            Text => self.activate_tool(Tool::Text),
+            Rectangle => self.activate_tool(Tool::Select(super::selection::Shape::Rectangle)),
+            Ellipse => self.activate_tool(Tool::Select(super::selection::Shape::Ellipse)),
+            Lasso => self.activate_tool(Tool::Lasso),
+            Wand => self.activate_tool(Tool::Wand),
+            Pan => self.activate_tool(Tool::Pan),
+            Zoom => self.activate_tool(Tool::Zoom),
+            TemporaryPan => {}
+            BrushSmaller | BrushLarger | BrushSmallerFast | BrushLargerFast => {
+                let delta = match command {
+                    BrushSmaller => -1,
+                    BrushLarger => 1,
+                    BrushSmallerFast => -5,
+                    _ => 5,
+                };
+                if !self.adjust_stroke_size(delta) {
+                    self.diameter = self
+                        .diameter
+                        .saturating_add_signed(delta)
+                        .clamp(1, MAX_BRUSH_DIAMETER);
+                }
+            }
+            New => self.perform(ctx, Action::New),
+            Open => self.perform(ctx, Action::Open),
+            Save | SaveAs => {
+                self.save_project(ctx, command == SaveAs);
+            }
+            Export => self.export(ctx),
+            Close => self.request(ctx, Action::CloseDocument),
+            CloseAll => self.request(ctx, Action::CloseAll),
+            Exit => self.request(ctx, Action::Close),
+            NextDocument => self.cycle_tab(1),
+            PrevDocument => self.cycle_tab(-1),
+            Undo | Redo => self.step_history(command == Redo),
+            Cut => self.copy_to_clipboard(false, true),
+            Copy => self.copy_to_clipboard(false, false),
+            CopyComposite => self.copy_to_clipboard(true, false),
+            Paste | PasteLayer => self.paste_from_clipboard(command == PasteLayer),
+            PasteImage => self.paste_new_document(ctx),
+            CopyMask => self.copy_mask(),
+            PasteMask => self.paste_mask(super::selection::Combine::Replace),
+            SelectAll => self.tab_mut().editor.select_all(),
+            Deselect => self.tab_mut().editor.set_selection(None, "deselect"),
+            Invert => self.tab_mut().editor.invert_selection(),
+            Fill | Erase => self.paint_selection(command == Erase),
+            MovePixels | FreeTransform if self.tab().editor.selection.is_some() => {
+                self.start_transform(TransformTarget::Pixels)
+            }
+            MovePixels | FreeTransform => self.start_transform(TransformTarget::Layer),
+            MoveMask => self.start_transform(TransformTarget::Mask),
+            ZoomIn => self.step_zoom(ZOOM_IN_FACTOR),
+            ZoomOut => self.step_zoom(ZOOM_OUT_FACTOR),
+            Fit => {
+                let tab = self.tab_mut();
+                tab.zoom = None;
+                tab.view.fit_selection = false;
+            }
+            FitSelection => {
+                let tab = self.tab_mut();
+                tab.view.fit_selection = tab.editor.selection.is_some();
+            }
+            ActualSize => self.tab_mut().zoom = Some(1.0),
+            Fullscreen => {
+                let next = !self.fullscreen;
+                self.fullscreen = next;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(next));
+            }
+            Grid => {
+                let tab = self.tab_mut();
+                tab.view.grid = !tab.view.grid;
+            }
+            Rulers => {
+                let tab = self.tab_mut();
+                tab.view.rulers = !tab.view.rulers;
+            }
+            Crop => self.crop(ctx),
+            Resize | CanvasSize => {
+                let original = self.tab().editor.document.dimensions();
+                self.size_dialog = Some(SizeDialog {
+                    kind: if command == Resize {
+                        SizeKind::Resize
+                    } else {
+                        SizeKind::Canvas
+                    },
+                    original,
+                    dimensions: original,
+                    proportional: true,
+                    anchor: (1, 1),
+                    method: Resampling::Antialiased,
+                });
+            }
+            FlipImageX | FlipImageY | RotateCw | RotateCcw | RotateHalf => {
+                let operation = match command {
+                    FlipImageX => Orthogonal::FlipX,
+                    FlipImageY => Orthogonal::FlipY,
+                    RotateCw => Orthogonal::Clockwise,
+                    RotateCcw => Orthogonal::Counterclockwise,
+                    _ => Orthogonal::HalfTurn,
+                };
+                let selected = self.tab().editor.selected;
+                let result = geometry::orthogonal(&self.tab().editor.document, operation);
+                self.install_geometry(result, selected, operation.label());
+            }
+            Flatten => {
+                let result = self
+                    .tab()
+                    .editor
+                    .document
+                    .flattened()
+                    .and_then(|mut document| {
+                        document.set_layer_name(0, super::i18n::logical_text("merged-image"))?;
+                        Ok(document)
+                    });
+                self.install_geometry(result, 0, "flatten");
+            }
+            AddLayer => self.run_layer_op(Editor::add_layer),
+            InsertLayerInPanel => self.run_layer_op(|ed| ed.insert_blank_layer(ed.selected + 1)),
+            DeleteLayer | DeleteLayerInPanel => {
+                if command == DeleteLayerInPanel && self.tab().editor.document.layer_count() == 1 {
+                    return;
+                }
+                self.run_layer_op(|ed| ed.delete_layer(ed.selected));
+            }
+            DuplicateLayer => self.run_layer_op(|ed| ed.duplicate_layer(ed.selected)),
+            MergeLayerDown => self.run_layer_op(|ed| ed.merge_layer_down(ed.selected)),
+            ImportLayer => self.import_layer_from_file(ctx),
+            LayerProperties => self.open_layer_properties(self.tab().editor.selected),
+            MoveLayerTop | MoveLayerUp | MoveLayerDown | MoveLayerBottom => {
+                self.run_layer_op(|ed| {
+                    let count = ed.document.layer_count();
+                    let selected = ed.selected;
+                    let (to, label) = match command {
+                        MoveLayerTop => (count - 1, "layer-to-top"),
+                        MoveLayerUp => ((selected + 1).min(count - 1), "layer-up"),
+                        MoveLayerDown => (selected.saturating_sub(1), "layer-down"),
+                        _ => (0, "layer-to-bottom"),
+                    };
+                    ed.move_layer(selected, to, label)
+                });
+            }
+            GoTopLayer | GoUpLayer | GoDownLayer | GoBottomLayer => {
+                self.finish_opacity();
+                let ed = &mut self.tab_mut().editor;
+                match command {
+                    GoTopLayer => ed.select_first_layer(),
+                    GoUpLayer => ed.select_prev_layer(),
+                    GoDownLayer => ed.select_next_layer(),
+                    _ => ed.select_last_layer(),
+                }
+            }
+            ToggleLayer => {
+                self.commit_active_session();
+                let layer = self.tab().editor.selected;
+                self.toggle_layer_visibility(layer);
+            }
+            FlipLayerX | FlipLayerY | RotateLayerHalf => {
+                let operation = match command {
+                    FlipLayerX => Orthogonal::FlipX,
+                    FlipLayerY => Orthogonal::FlipY,
+                    _ => Orthogonal::HalfTurn,
+                };
+                self.run_layer_op(|ed| ed.orthogonal_layer(operation));
+            }
+            RotateZoom => self.start_transform(TransformTarget::Layer),
+            SwapColors => self.palette.swap(),
+            ResetColors => self.palette.reset(),
+            Settings => self.shortcut_dialog = Some(self.shortcuts.dialog()),
+        }
+    }
+
+    pub fn start_transform(&mut self, target: TransformTarget) {
+        self.finish_opacity();
+        self.commit_active_session();
+        self.tab_mut().editor.finish_stroke();
+        let size = self.tab().editor.document.dimensions();
+        let mut affine = Affine::centered(size);
+        let (min, max) = if target == TransformTarget::Layer {
+            ((0, 0), (size.0 - 1, size.1 - 1))
+        } else {
+            let Some(bounds) = self
+                .tab()
+                .editor
+                .selection
+                .as_ref()
+                .and_then(|selection| selection.bounds(size))
+            else {
+                return;
+            };
+            bounds
+        };
+        let min = vec2(min.0 as f32, min.1 as f32);
+        let max = vec2(max.0 as f32 + 1.0, max.1 as f32 + 1.0);
+        let center = (min + max) * 0.5;
+        affine.center = (f64::from(center.x), f64::from(center.y));
+        self.tab_mut().session = Some(ActiveSession::Transform(Transform::new(
+            target,
+            affine,
+            (min, max),
+        )));
+    }
+}

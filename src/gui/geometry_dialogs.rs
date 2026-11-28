@@ -1,0 +1,246 @@
+//! Cropping, and the dialogs that resize the image or the canvas.
+
+use super::dialogs::modal;
+use super::geometry::Resampling;
+use super::i18n::text as tr;
+use super::selection::Point;
+use super::widgets::{dimension_inputs, enum_combo, max_canvas_side, max_texture_side};
+use super::{App, geometry};
+use eframe::egui;
+use eframe::egui::Vec2;
+use openpaintr::Document;
+use std::io;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SizeKind {
+    Resize,
+    Canvas,
+}
+
+pub struct SizeDialog {
+    pub(super) kind: SizeKind,
+    pub(super) dimensions: Point,
+    pub(super) original: Point,
+    pub(super) proportional: bool,
+    pub(super) anchor: (i64, i64),
+    pub(super) method: Resampling,
+}
+
+pub(super) fn resampling_selector(ui: &mut egui::Ui, method: &mut Resampling) {
+    enum_combo(
+        ui,
+        "reamostragem",
+        None,
+        method,
+        &Resampling::ALL,
+        Resampling::label,
+    );
+}
+
+pub(super) fn constrained_size(value: u32, original: Point, limit: u32) -> Point {
+    let ratio = f64::from(original.1) / f64::from(original.0);
+    let width = f64::from(value).min(f64::from(limit) / ratio);
+    (
+        (width.round() as u32).max(1),
+        ((width * ratio).round() as u32).clamp(1, limit),
+    )
+}
+
+pub fn anchor_offset(original: Point, size: Point, anchor: (i64, i64)) -> (i64, i64) {
+    let offset = |old, new, anchor| {
+        let delta = i64::from(new) - i64::from(old);
+        match anchor {
+            0 => 0,
+            1 => delta.div_euclid(2),
+            _ => delta,
+        }
+    };
+    (
+        offset(original.0, size.0, anchor.0),
+        offset(original.1, size.1, anchor.1),
+    )
+}
+
+impl App {
+    pub(super) fn crop(&mut self, ctx: &egui::Context) {
+        let dimensions = self.tab().editor.document.dimensions();
+        let Some((min, max)) = self
+            .tab()
+            .editor
+            .selection
+            .as_ref()
+            .and_then(|selection| selection.bounds(dimensions))
+        else {
+            return;
+        };
+        let size = super::selection::bounds_size((min, max));
+        let limit = max_texture_side(ctx);
+        if size.0.max(size.1) as usize > limit {
+            self.report(Err(io::Error::other(tr("selection-too-large"))), "");
+            return;
+        }
+        let selected = self.tab().editor.selected;
+        let result = {
+            let tab = self.tab();
+            let selection = tab.editor.selection.as_ref().unwrap();
+            tab.editor.document.remap(size.0, size.1, |source, x, y| {
+                selection.mask_pixel(source, dimensions, (min.0 + x, min.1 + y))
+            })
+        };
+        self.install_geometry(result, selected, "crop-selection");
+    }
+
+    pub(super) fn install_geometry(
+        &mut self,
+        result: io::Result<Document>,
+        selected: usize,
+        label: &'static str,
+    ) {
+        self.finish_opacity();
+        let result = result.and_then(|document| {
+            self.tab_mut()
+                .editor
+                .replace_geometry(document, selected, label)
+        });
+        if result.is_ok() {
+            self.tab_mut().view.scroll_to = Some(Vec2::ZERO);
+        }
+        self.finish_geometry(result);
+    }
+
+    pub(super) fn finish_geometry(&mut self, result: io::Result<()>) {
+        if result.is_ok() {
+            self.tab_mut().editor.mark_full_refresh();
+        }
+        self.report(result, "");
+    }
+
+    pub fn geometry_dialogs(&mut self, ctx: &egui::Context) {
+        if let Some(mut dialog) = self.size_dialog.take() {
+            let limit = max_canvas_side(ctx);
+            let response = modal(ctx, "dimensions").show(ctx, |ui| {
+                ui.heading(if dialog.kind == SizeKind::Resize {
+                    tr("resize")
+                } else {
+                    tr("canvas-size")
+                });
+                ui.horizontal(|ui| {
+                    let (w, h) = dimension_inputs(
+                        ui,
+                        &mut dialog.dimensions.0,
+                        &mut dialog.dimensions.1,
+                        limit,
+                        true,
+                    );
+                    if dialog.kind == SizeKind::Resize && dialog.proportional {
+                        if w {
+                            dialog.dimensions =
+                                constrained_size(dialog.dimensions.0, dialog.original, limit);
+                        } else if h {
+                            let (height, width) = constrained_size(
+                                dialog.dimensions.1,
+                                (dialog.original.1, dialog.original.0),
+                                limit,
+                            );
+                            dialog.dimensions = (width, height);
+                        }
+                    }
+                });
+                if dialog.kind == SizeKind::Resize {
+                    ui.checkbox(&mut dialog.proportional, tr("maintain-aspect"));
+                    resampling_selector(ui, &mut dialog.method);
+                } else {
+                    ui.label(tr("anchor"));
+                    for row in 0..3 {
+                        ui.horizontal(|ui| {
+                            for col in 0..3 {
+                                ui.selectable_value(
+                                    &mut dialog.anchor,
+                                    (col, row),
+                                    [["↖", "↑", "↗"], ["←", "•", "→"], ["↙", "↓", "↘"]]
+                                        [row as usize][col as usize],
+                                );
+                            }
+                        });
+                    }
+                }
+                ui.horizontal(|ui| {
+                    (
+                        ui.button(tr("apply")).clicked(),
+                        ui.button(tr("cancel")).clicked(),
+                    )
+                })
+                .inner
+            });
+            if response.inner.0 {
+                let selected = self.tab().editor.selected;
+                let size = dialog.dimensions;
+                let (result, label) = if dialog.kind == SizeKind::Resize {
+                    (
+                        geometry::resize(&self.tab().editor.document, size, dialog.method),
+                        "resize",
+                    )
+                } else {
+                    let shift = anchor_offset(dialog.original, size, dialog.anchor);
+                    (
+                        geometry::canvas_size(&self.tab().editor.document, size, shift),
+                        "canvas-size",
+                    )
+                };
+                self.install_geometry(result, selected, label);
+            } else if !response.inner.1 && !response.should_close() {
+                self.size_dialog = Some(dialog);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use openpaintr::Pixel;
+
+    use super::*;
+
+    #[test]
+    fn anchor_and_aspect_ratio_cover_shrink_and_texture_limit() {
+        assert_eq!(anchor_offset((8, 6), (3, 9), (0, 2)), (0, 3));
+        assert_eq!(anchor_offset((8, 6), (3, 9), (1, 1)), (-3, 1));
+        assert_eq!(constrained_size(100, (1, 4), 128), (32, 128));
+        assert_eq!(constrained_size(16, (32, 8), 128), (16, 4));
+    }
+
+    #[test]
+    fn crop_clears_color_outside_irregular_mask_and_undo_restores_document() -> io::Result<()> {
+        let context = egui::Context::default();
+        let mut document = Document::new(8, 8)?;
+        let red = Pixel([244, 12, 23, 255]);
+        document.fill_layer(0, red)?;
+        let mut app = App::new(&context, document);
+        let mask = super::super::Selection::lasso((8, 8), &[(1, 1), (6, 1), (1, 6)])?;
+        let (min, max) = mask.bounds((8, 8)).unwrap();
+        app.tab_mut()
+            .editor
+            .set_selection(Some(mask.clone()), "Laço");
+        app.crop(&context);
+        assert_eq!(
+            app.tab().editor.document.dimensions(),
+            (max.0 - min.0 + 1, max.1 - min.1 + 1)
+        );
+        assert_eq!(app.tab().editor.document.pixel(0, 1, 1), Some(red));
+        assert_eq!(
+            &app.tab().editor.document.pixel(0, 0, 0).unwrap().0[..3],
+            &red.0[..3]
+        );
+        assert_eq!(
+            app.tab()
+                .editor
+                .document
+                .pixel(0, max.0 - min.0, max.1 - min.1),
+            Some(Pixel::default())
+        );
+        assert!(app.tab_mut().editor.undo()?);
+        assert_eq!(app.tab().editor.document.dimensions(), (8, 8));
+        assert_eq!(app.tab().editor.selection, Some(mask));
+        Ok(())
+    }
+}

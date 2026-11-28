@@ -1,5 +1,3 @@
-//! The menu bar and its menus.
-
 use super::app_settings::{AaMode, TextStyle};
 use super::dialogs::format_bytes;
 use super::file_actions::display_name;
@@ -8,6 +6,7 @@ use super::i18n::text as tr;
 use super::shortcuts::Command;
 use super::text_tool::FontCatalog;
 use super::theme::Theme;
+use super::view::Unit;
 use super::workspace::Action;
 use super::{APP_NAME, App, i18n, tool_icons, window_chrome};
 use eframe::egui;
@@ -211,5 +210,130 @@ impl App {
                 });
                 window_chrome::drag_space(ui, self.fullscreen);
             });
+    }
+}
+
+pub fn menu_check_item(ui: &mut egui::Ui, checked: bool, label: &str, hint: &str) -> bool {
+    let prefix = if checked { "✓ " } else { "    " };
+    let button = if hint.is_empty() {
+        egui::Button::new(format!("{prefix}{label}"))
+    } else {
+        egui::Button::new(format!("{prefix}{label}")).shortcut_text(hint)
+    };
+    if ui.add(button).clicked() {
+        ui.close();
+        true
+    } else {
+        false
+    }
+}
+
+impl App {
+    pub fn phase2_menus(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button(tr("edit"), |ui| self.edit_menu(ui));
+        ui.menu_button(tr("view"), |ui| self.view_menu(ui));
+        ui.menu_button(tr("image"), |ui| self.image_menu(ui));
+        ui.menu_button(tr("layers"), |ui| self.layer_menu(ui));
+    }
+
+    pub fn shortcut_item(&mut self, ui: &mut egui::Ui, command: Command, enabled: bool) {
+        if ui
+            .add_enabled(enabled, self.shortcuts.button(ui, command))
+            .clicked()
+        {
+            self.execute_command(ui.ctx(), command);
+            ui.close();
+        }
+    }
+
+    pub(super) fn edit_menu(&mut self, ui: &mut egui::Ui) {
+        use Command::*;
+        self.shortcut_item(ui, Undo, self.tab().editor.has_edits());
+        self.shortcut_item(ui, Redo, self.tab().editor.can_redo());
+        ui.separator();
+        for command in [Cut, Copy, CopyComposite, Paste, PasteLayer, PasteImage] {
+            self.shortcut_item(ui, command, true);
+        }
+        ui.separator();
+        let selected = self.tab().editor.selection.is_some();
+        self.shortcut_item(ui, CopyMask, selected);
+        ui.add_enabled_ui(self.clipboard.mask.is_some(), |ui| {
+            ui.menu_button(tr("paste-mask"), |ui| {
+                self.shortcut_item(ui, PasteMask, true);
+                for mode in super::selection::Combine::ALL.into_iter().skip(1) {
+                    if ui.button(mode.label()).clicked() {
+                        self.paste_mask(mode);
+                        ui.close();
+                    }
+                }
+            });
+        });
+        ui.separator();
+        self.shortcut_item(ui, MoveMask, selected);
+        self.shortcut_item(ui, MovePixels, selected);
+    }
+
+    pub(super) fn view_menu(&mut self, ui: &mut egui::Ui) {
+        use Command::*;
+        let has_selection = self.tab().editor.selection.is_some();
+        for command in [ZoomIn, ZoomOut, Fit, FitSelection, ActualSize, Zoom, Pan] {
+            self.shortcut_item(ui, command, command != FitSelection || has_selection);
+        }
+        ui.separator();
+        for (command, enabled) in [
+            (Fullscreen, self.fullscreen),
+            (Grid, self.tab().view.grid),
+            (Rulers, self.tab().view.rulers),
+        ] {
+            let hint = self.shortcuts.hint(command);
+            if menu_check_item(ui, enabled, command.label(), &hint) {
+                self.execute_command(ui.ctx(), command);
+            }
+        }
+        ui.separator();
+        for unit in [Unit::Pixels, Unit::Inches, Unit::Centimeters] {
+            let selected = self.tab().view.unit == unit;
+            if menu_check_item(ui, selected, unit.label(), "") {
+                self.tab_mut().view.unit = unit;
+            }
+        }
+    }
+
+    pub(super) fn image_menu(&mut self, ui: &mut egui::Ui) {
+        use Command::*;
+        self.shortcut_item(ui, Crop, self.tab().editor.selection.is_some());
+        for command in [
+            Resize, CanvasSize, FlipImageX, FlipImageY, RotateCw, RotateCcw, RotateHalf, Flatten,
+        ] {
+            self.shortcut_item(ui, command, true);
+        }
+    }
+
+    pub(super) fn layer_menu(&mut self, ui: &mut egui::Ui) {
+        use Command::*;
+        let count = self.tab().editor.document.layer_count();
+        let selected = self.tab().editor.selected;
+        self.shortcut_item(ui, AddLayer, true);
+        self.shortcut_item(ui, DeleteLayer, count > 1);
+        self.shortcut_item(ui, DuplicateLayer, true);
+        self.shortcut_item(ui, MergeLayerDown, selected > 0);
+        self.shortcut_item(ui, ImportLayer, true);
+        ui.separator();
+        self.shortcut_item(ui, MoveLayerTop, selected + 1 < count);
+        self.shortcut_item(ui, MoveLayerUp, selected + 1 < count);
+        self.shortcut_item(ui, MoveLayerDown, selected > 0);
+        self.shortcut_item(ui, MoveLayerBottom, selected > 0);
+        ui.separator();
+        self.shortcut_item(ui, GoTopLayer, selected + 1 < count);
+        self.shortcut_item(ui, GoUpLayer, selected + 1 < count);
+        self.shortcut_item(ui, GoDownLayer, selected > 0);
+        self.shortcut_item(ui, GoBottomLayer, selected > 0);
+        ui.separator();
+        self.shortcut_item(ui, ToggleLayer, true);
+        self.shortcut_item(ui, LayerProperties, true);
+        ui.separator();
+        for command in [FlipLayerX, FlipLayerY, RotateLayerHalf, RotateZoom] {
+            self.shortcut_item(ui, command, true);
+        }
     }
 }

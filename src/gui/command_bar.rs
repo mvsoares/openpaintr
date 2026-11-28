@@ -6,7 +6,7 @@ use super::shortcuts::Command;
 use super::transform::TransformTarget;
 use super::widgets::{dimension_inputs, max_canvas_side};
 use super::workspace::Action;
-use super::{App, Tool, i18n, phase2, tool_icons};
+use super::{App, Tool, geometry_dialogs, i18n, tool_icons};
 use eframe::egui;
 use eframe::egui::{RichText, vec2};
 
@@ -98,7 +98,7 @@ impl App {
                     ui.label(theme.section_label(target.short_label()));
                     if target != TransformTarget::Mask {
                         let prev = method;
-                        phase2::resampling_selector(ui, &mut method);
+                        geometry_dialogs::resampling_selector(ui, &mut method);
                         if method != prev {
                             let tab = self.tab_mut();
                             if let Some(transform) = tab
