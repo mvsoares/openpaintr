@@ -83,7 +83,10 @@ fn write_through(
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty());
-    let mut file = builder.tempfile_in(parent.unwrap_or(Path::new(".")))?;
+    let parent = parent.unwrap_or(Path::new("."));
+    // A missing directory is reported as such, without a temporary file's name.
+    std::fs::metadata(parent)?;
+    let mut file = builder.tempfile_in(parent)?;
     {
         let mut output = BufWriter::new(file.as_file_mut());
         output.write_all(bytes)?;

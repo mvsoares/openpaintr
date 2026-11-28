@@ -1,13 +1,11 @@
-//! Pins the command line before architecture plan item 5.6 moves it into its own
-//! crate: usage text, output files, errors, and exit codes.
+//! Pins the command line of the program: help, output files, errors, and exit
+//! codes. The file hashes date from before architecture plan item 5.6.
 
 use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
 };
-
-const USAGE: &str = "Usage: openpaintr [gui]\n       openpaintr demo <file.pam>\n       openpaintr demo-png <file.png>\n       openpaintr png <input.png> <output.png>\n       openpaintr pdn <input.pdn> <output.png>\n       openpaintr --help";
 
 /// A directory of its own, removed when dropped.
 struct Scratch(PathBuf);
@@ -54,24 +52,29 @@ fn describe(output: &Output) -> String {
 }
 
 #[test]
-fn help_and_wrong_arguments_print_the_usage() {
+fn help_goes_to_the_output_and_wrong_arguments_to_the_errors() {
     let scratch = Scratch::new("usage");
-    for help in ["--help", "-h"] {
-        assert_eq!(describe(&run(&scratch.0, &[help])), format!("0|{USAGE}\n|"));
+    for help in ["--help", "-h", "help"] {
+        let output = run(&scratch.0, &[help]);
+        assert_eq!(output.status.code(), Some(0), "{help}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains("Usage: openpaintr <COMMAND>"), "{text}");
+        assert!(text.contains("export-layer"), "{text}");
+        assert!(output.stderr.is_empty());
     }
-    let error = format!("1||Error: Custom {{ kind: InvalidInput, error: {USAGE:?} }}\n");
     for arguments in [
         &["unknown"][..],
         &["demo"],
         &["demo", "a", "b"],
         &["png", "only-input.png"],
         &["pdn", "a", "b", "c"],
-        &["--help", "extra"],
         &["gui", "extra"],
     ] {
-        assert_eq!(
-            describe(&run(&scratch.0, arguments)),
-            error,
+        let output = run(&scratch.0, arguments);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+        assert!(output.stdout.is_empty(), "{arguments:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).starts_with("error: "),
             "{arguments:?}"
         );
     }
@@ -80,13 +83,26 @@ fn help_and_wrong_arguments_print_the_usage() {
 /// Without the interface, running without arguments explains the commands.
 #[cfg(not(feature = "gui"))]
 #[test]
-fn no_arguments_print_the_usage_without_the_interface() {
+fn no_arguments_print_the_help_without_the_interface() {
     let scratch = Scratch::new("bare");
-    assert_eq!(describe(&run(&scratch.0, &[])), format!("0|{USAGE}\n|"));
+    let output = run(&scratch.0, &[]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.stdout, run(&scratch.0, &["--help"]).stdout);
+    assert_eq!(run(&scratch.0, &["gui"]).status.code(), Some(2));
+}
+
+#[test]
+fn info_reports_the_document() {
+    let scratch = Scratch::new("info");
+    assert_eq!(describe(&run(&scratch.0, &["demo-png", "demo.png"])), "0||");
     assert_eq!(
-        describe(&run(&scratch.0, &["gui"])),
-        format!("1||Error: Custom {{ kind: InvalidInput, error: {USAGE:?} }}\n")
+        describe(&run(&scratch.0, &["info", "demo.png"])),
+        "0|Size: 320 x 240\nResolution: 96 x 96 DPI\nLayers: 1 (bottom to top)\n  \
+         0: Background | visible | opacity 255 | Normal\n|"
     );
+    let output = run(&scratch.0, &["info", "--json", "demo.png"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), INFO);
 }
 
 #[test]
@@ -145,6 +161,9 @@ fn failures_report_errors_and_never_overwrite() {
         &["pdn", "broken", "out.png"],
         &["pdn", "kept.png", "out.png"],
         &["demo", "no/such/directory.pam"],
+        &["info", "broken"],
+        &["flip", "--direction", "vertical", "kept.png", "out.jpg"],
+        &["convert", "kept.png"],
     ] {
         results.push_str(&format!(
             "{}: {}",
@@ -175,13 +194,33 @@ pdn52_roundtrip_resaved.pdn 454 36de40174e605464\n\
 ";
 
 const ERRORS: &str = "\
-demo taken: 1||Error: Os { code: 17, kind: AlreadyExists, message: \"File exists\" }\n\
-demo-png kept.png: 1||Error: Os { code: 17, kind: AlreadyExists, message: \"File exists\" }\n\
-png kept.png taken: 1||Error: Os { code: 17, kind: AlreadyExists, message: \"File exists\" }\n\
-png missing.png out.png: 1||Error: Os { code: 2, kind: NotFound, message: \"No such file or directory\" }\n\
-png broken out.png: 1||Error: Custom { kind: Other, error: \"Invalid PNG signature.\" }\n\
-pdn missing.pdn out.png: 1||Error: Os { code: 2, kind: NotFound, message: \"No such file or directory\" }\n\
-pdn broken out.png: 1||Error: Custom { kind: InvalidData, error: \"The PDN file is invalid, incomplete, or incompatible.\" }\n\
-pdn kept.png out.png: 1||Error: Custom { kind: InvalidData, error: \"The PDN file is invalid, incomplete, or incompatible.\" }\n\
-demo no/such/directory.pam: 1||Error: Os { code: 2, kind: NotFound, message: \"No such file or directory\" }\n\
+demo taken: 1||error: taken: File exists (os error 17)\n\
+demo-png kept.png: 1||error: kept.png: File exists (os error 17)\n\
+png kept.png taken: 1||error: taken: File exists (os error 17)\n\
+png missing.png out.png: 1||error: missing.png: No such file or directory (os error 2)\n\
+png broken out.png: 1||error: broken: Invalid PNG signature.\n\
+pdn missing.pdn out.png: 1||error: missing.pdn: No such file or directory (os error 2)\n\
+pdn broken out.png: 1||error: broken: The PDN file is invalid, incomplete, or incompatible.\n\
+pdn kept.png out.png: 1||error: kept.png: The PDN file is invalid, incomplete, or incompatible.\n\
+demo no/such/directory.pam: 1||error: no/such/directory.pam: No such file or directory (os error 2)\n\
+info broken: 1||error: broken: Invalid PNG signature.\n\
+flip --direction vertical kept.png out.jpg: 1||error: out.jpg: the file name must end in .png or .pdn\n\
+convert kept.png: 1||error: expected <INPUT> <OUTPUT>, or --out-dir <DIR> with the inputs\n\
 ";
+
+const INFO: &str = r#"{
+  "width": 320,
+  "height": 240,
+  "dpiX": 96.0,
+  "dpiY": 96.0,
+  "layers": [
+    {
+      "index": 0,
+      "name": "Background",
+      "visible": true,
+      "opacity": 255,
+      "blendMode": "Normal"
+    }
+  ]
+}
+"#;

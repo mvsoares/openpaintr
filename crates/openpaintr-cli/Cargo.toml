@@ -7,10 +7,17 @@ description = "The command line of OpenPaintR"
 
 [features]
 default = ["parallel"]
-parallel = ["openpaintr-core/parallel"]
+parallel = ["openpaintr-core/parallel", "openpaintr-engine/parallel"]
 
 [dependencies]
 openpaintr-core.workspace = true
+openpaintr-engine.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+openpaintr-engine = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

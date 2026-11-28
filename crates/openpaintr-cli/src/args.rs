@@ -1,0 +1,235 @@
+//! The commands and their arguments. Each command's arguments are one struct.
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use openpaintr_engine::geometry::{Orthogonal, Resampling};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "openpaintr",
+    about = "A raster image editor. These commands work without opening it.",
+    after_help = "Without a command, or with `gui`, openpaintr opens the editor.\n\
+                  Existing files are never overwritten."
+)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Show the dimensions, resolution, and layers of an image
+    Info(InfoArgs),
+    /// Convert between PNG and PDN, chosen by the file extensions
+    Convert(ConvertArgs),
+    /// Merge the visible layers into one
+    Flatten(FlattenArgs),
+    /// Scale the image
+    Resize(ResizeArgs),
+    /// Change the size of the canvas without scaling the layers
+    CanvasSize(CanvasSizeArgs),
+    /// Rotate the image
+    Rotate(RotateArgs),
+    /// Mirror the image
+    Flip(FlipArgs),
+    /// Save the pixels of one layer
+    ExportLayer(ExportLayerArgs),
+    /// Convert a PNG image to PNG
+    Png(AliasArgs),
+    /// Convert a PDN document to PNG
+    Pdn(AliasArgs),
+    /// Write the demonstration image as PAM
+    Demo(DemoArgs),
+    /// Write the demonstration image as PNG
+    DemoPng(DemoArgs),
+}
+
+/// The files a command reads and writes: one input and its output, or several
+/// inputs and a directory for their outputs.
+#[derive(Args, Debug)]
+pub struct Files {
+    /// <INPUT> <OUTPUT>, or with --out-dir any number of inputs
+    #[arg(required = true, value_name = "FILES")]
+    pub files: Vec<PathBuf>,
+    /// Write one output per input into this directory, named after the input
+    #[arg(long, value_name = "DIR")]
+    pub out_dir: Option<PathBuf>,
+    /// The format of the outputs in --out-dir [default: that of each input]
+    #[arg(long, value_enum, requires = "out_dir")]
+    pub format: Option<Format>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Format {
+    Png,
+    Pdn,
+}
+
+#[derive(Args, Debug)]
+pub struct InfoArgs {
+    /// A PNG image or PDN document
+    pub input: PathBuf,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ConvertArgs {
+    #[command(flatten)]
+    pub files: Files,
+}
+
+#[derive(Args, Debug)]
+pub struct FlattenArgs {
+    #[command(flatten)]
+    pub files: Files,
+}
+
+#[derive(Args, Debug)]
+#[command(group = clap::ArgGroup::new("size").required(true).multiple(true))]
+pub struct ResizeArgs {
+    /// New width in pixels; alone, it keeps the proportions
+    #[arg(long, group = "size", value_parser = clap::value_parser!(u32).range(1..))]
+    pub width: Option<u32>,
+    /// New height in pixels; alone, it keeps the proportions
+    #[arg(long, group = "size", value_parser = clap::value_parser!(u32).range(1..))]
+    pub height: Option<u32>,
+    /// How pixels are resampled
+    #[arg(long, value_enum, default_value_t = Method::Antialiased)]
+    pub method: Method,
+    #[command(flatten)]
+    pub files: Files,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Method {
+    /// Nearest neighbor
+    Nearest,
+    /// Nearest neighbor with antialiasing
+    Antialiased,
+    /// Bilinear
+    Bilinear,
+}
+
+impl From<Method> for Resampling {
+    fn from(method: Method) -> Self {
+        match method {
+            Method::Nearest => Self::Nearest,
+            Method::Antialiased => Self::Antialiased,
+            Method::Bilinear => Self::Bilinear,
+        }
+    }
+}
+
+#[derive(Args, Debug)]
+#[command(group = clap::ArgGroup::new("size").required(true).multiple(true))]
+pub struct CanvasSizeArgs {
+    /// New width in pixels [default: unchanged]
+    #[arg(long, group = "size", value_parser = clap::value_parser!(u32).range(1..))]
+    pub width: Option<u32>,
+    /// New height in pixels [default: unchanged]
+    #[arg(long, group = "size", value_parser = clap::value_parser!(u32).range(1..))]
+    pub height: Option<u32>,
+    /// Where the current image stays in the new canvas
+    #[arg(long, value_enum, default_value_t = Anchor::Center)]
+    pub anchor: Anchor,
+    #[command(flatten)]
+    pub files: Files,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Anchor {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl Anchor {
+    /// The column and row of the anchor, from 0 to 2.
+    pub fn position(self) -> (i64, i64) {
+        let index = self as i64;
+        (index % 3, index / 3)
+    }
+}
+
+#[derive(Args, Debug)]
+pub struct RotateArgs {
+    /// Degrees clockwise
+    #[arg(long, value_enum)]
+    pub degrees: Degrees,
+    #[command(flatten)]
+    pub files: Files,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Degrees {
+    #[value(name = "90")]
+    Quarter,
+    #[value(name = "180")]
+    Half,
+    #[value(name = "270")]
+    ThreeQuarters,
+}
+
+impl From<Degrees> for Orthogonal {
+    fn from(degrees: Degrees) -> Self {
+        match degrees {
+            Degrees::Quarter => Self::Clockwise,
+            Degrees::Half => Self::HalfTurn,
+            Degrees::ThreeQuarters => Self::Counterclockwise,
+        }
+    }
+}
+
+#[derive(Args, Debug)]
+pub struct FlipArgs {
+    /// The direction in which the image is mirrored
+    #[arg(long, value_enum)]
+    pub direction: Direction,
+    #[command(flatten)]
+    pub files: Files,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Direction {
+    /// Left and right change places
+    Horizontal,
+    /// Top and bottom change places
+    Vertical,
+}
+
+impl From<Direction> for Orthogonal {
+    fn from(direction: Direction) -> Self {
+        match direction {
+            Direction::Horizontal => Self::FlipX,
+            Direction::Vertical => Self::FlipY,
+        }
+    }
+}
+
+#[derive(Args, Debug)]
+pub struct ExportLayerArgs {
+    /// The layer, counted from 0 at the bottom, as `info` lists them
+    pub index: usize,
+    #[command(flatten)]
+    pub files: Files,
+}
+
+#[derive(Args, Debug)]
+pub struct AliasArgs {
+    pub input: PathBuf,
+    pub output: PathBuf,
+}
+
+#[derive(Args, Debug)]
+pub struct DemoArgs {
+    pub output: PathBuf,
+}

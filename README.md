@@ -85,7 +85,7 @@ The code is a Cargo workspace. Each crate depends only on those listed before it
 | --- | --- |
 | `crates/openpaintr-core` | Documents, pixels, blending, the PDN and PNG codecs, limits, and diagnostics |
 | `crates/openpaintr-engine` | The editor and its history, selections, rasterizers, and tool sessions |
-| `crates/openpaintr-cli` | The command line, on the core |
+| `crates/openpaintr-cli` | The command line, on the engine |
 | `crates/openpaintr-gui` | The editor window, shortcuts, translations, clipboard, and dialogs |
 | `crates/openpaintr` | The `openpaintr` program, which starts the interface or the command line |
 
@@ -95,11 +95,35 @@ Use Rust 1.98 or later and Cargo. After downloading dependencies with `cargo fet
 cargo test --locked --offline --workspace
 cargo run --locked --offline --no-default-features --features parallel -- demo openpaintr-demo.pam
 cargo run --locked --offline --no-default-features --features parallel -- demo-png openpaintr-demo.png
-cargo run --locked --offline --no-default-features --features parallel -- png input.png output.png
-cargo run --locked --offline --no-default-features --features parallel -- pdn input.pdn output.png
+cargo run --locked --offline --no-default-features --features parallel -- convert input.png output.pdn
 ```
 
 Use a new output path for each run. The CLI preserves existing files.
+
+### Command line
+
+The commands inspect and edit images without opening the editor. They run the same operations as the interface, read PNG images and PDN documents, and choose the output format by its extension (`.png` or `.pdn`). A PDN output keeps the layers, and a PNG output merges the visible ones. Run `openpaintr --help` or `openpaintr <command> --help` for every option.
+
+| Command | What it does |
+| --- | --- |
+| `info [--json] <input>` | Shows the dimensions, resolution (DPI), and each layer's name, visibility, opacity (0 to 255), and blend mode, from bottom to top |
+| `convert <input> <output>` | Converts between PNG and PDN |
+| `flatten <input> <output>` | Merges the visible layers into one |
+| `resize --width <px> --height <px> [--method nearest\|antialiased\|bilinear] <input> <output>` | Scales the image. With one of the two sizes, it keeps the proportions. The default method is `antialiased` |
+| `canvas-size --width <px> --height <px> [--anchor <anchor>] <input> <output>` | Changes the canvas without scaling. A missing size stays. Anchors are `top-left`, `top`, `top-right`, `left`, `center` (default), `right`, `bottom-left`, `bottom`, and `bottom-right` |
+| `rotate --degrees 90\|180\|270 <input> <output>` | Rotates clockwise |
+| `flip --direction horizontal\|vertical <input> <output>` | Mirrors the image |
+| `export-layer <index> <input> <output>` | Saves the pixels of one layer, counted from 0 at the bottom, without applying its visibility, opacity, or blend mode |
+| `png <input.png> <output.png>` and `pdn <input.pdn> <output.png>` | Convert to PNG, reading the named format whatever the extension |
+| `demo <file.pam>` and `demo-png <file.png>` | Write the demonstration image |
+
+To process several files, replace the output with `--out-dir <directory>` and list the inputs. Each output takes the name of its input and its format, or the one in `--format png|pdn`; `export-layer` writes PNG by default. The directory must exist. A file that fails is reported, and the others are still processed.
+
+```sh
+openpaintr resize --width 800 --out-dir small photos/*.png
+```
+
+Each output is written in one step, so it appears complete or not at all, and the limits on image sizes apply as in the editor. Errors go to the standard error output. The exit code is 0 on success, 1 if a command or any of its files failed, and 2 for wrong arguments.
 
 Image rows are processed on several threads through the default `parallel` feature. Results do not depend on the number of threads; set `RAYON_NUM_THREADS` to limit it.
 
