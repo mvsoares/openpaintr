@@ -138,7 +138,7 @@ impl Document {
                     pixels.push(Pixel::from_bgra(bgra));
                 }
             }
-            document.layers.push(Layer(LayerData {
+            document.layers.push(Layer::new(LayerData {
                 name: String::from_utf8_lossy(name).into_owned(),
                 visible: layer.visible != 0,
                 opacity: layer.opacity,

@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 
-use std::io::{self, Write};
+use std::{
+    io::{self, Write},
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 use gfx::blendmode::{BM_NORMAL, BM_OPAC_SHIFT, bm_row_inplace};
 
@@ -207,28 +210,63 @@ impl LayerData {
     }
 }
 
-struct Layer(LayerData);
+/// A layer of a document, with a stamp that changes whenever the layer may
+/// have: no two states of any layers share one.
+struct Layer {
+    data: LayerData,
+    revision: u64,
+}
+
+fn next_revision() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 impl std::ops::Deref for Layer {
     type Target = LayerData;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.data
     }
 }
 
+/// Every change to a layer goes through here.
 impl std::ops::DerefMut for Layer {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
+        self.revision = next_revision();
+        &mut self.data
     }
 }
 
 impl Layer {
-    fn to_data(&self) -> io::Result<LayerData> {
-        let mut pixels = try_vec_with_capacity(self.0.pixels.len())?;
-        pixels.extend_from_slice(&self.0.pixels);
-        Ok(self.0.with_pixels(pixels))
+    fn new(data: LayerData) -> Self {
+        Self {
+            data,
+            revision: next_revision(),
+        }
     }
+
+    /// Whether the layer contributes to composites.
+    fn shows(&self) -> bool {
+        self.visible && self.opacity != 0
+    }
+
+    fn to_data(&self) -> io::Result<LayerData> {
+        let mut pixels = try_vec_with_capacity(self.pixels.len())?;
+        pixels.extend_from_slice(&self.pixels);
+        Ok(self.data.with_pixels(pixels))
+    }
+}
+
+/// The composite of the layers below one layer, kept from call to call while
+/// that layer is shown with other pixels. See
+/// [`Document::composite_with_override`].
+#[derive(Default)]
+pub struct CompositeCache {
+    /// The canvas size and the stamps of the layers composited into `below`.
+    key: Option<(u32, u32, Vec<u64>)>,
+    /// Empty when no layer below shows anything.
+    below: Vec<Pixel>,
 }
 
 pub struct Document {
@@ -265,7 +303,7 @@ impl Document {
         Ok(Self {
             width,
             height,
-            layers: vec![Layer(LayerData::new("Background".into(), pixels))],
+            layers: vec![Layer::new(LayerData::new("Background".into(), pixels))],
             pdn_metadata: Default::default(),
         })
     }
@@ -275,7 +313,7 @@ impl Document {
         let layers = self
             .layers
             .iter()
-            .map(|layer| layer.to_data().map(Layer))
+            .map(|layer| layer.to_data().map(Layer::new))
             .collect::<io::Result<_>>()?;
         Ok(Self {
             width: self.width,
@@ -295,7 +333,7 @@ impl Document {
         self.check_insert_position(index)?;
         let pixels = self.allocate_pixels()?;
         self.layers
-            .insert(index, Layer(LayerData::new(name.into(), pixels)));
+            .insert(index, Layer::new(LayerData::new(name.into(), pixels)));
         Ok(())
     }
 
@@ -371,7 +409,7 @@ impl Document {
                     (index / width as usize) as u32,
                 );
             }
-            mapped.layers.push(Layer(layer.with_pixels(pixels)));
+            mapped.layers.push(Layer::new(layer.with_pixels(pixels)));
         }
         Ok(mapped)
     }
@@ -384,9 +422,10 @@ impl Document {
             layers: Vec::new(),
             pdn_metadata: self.pdn_metadata.clone(),
         };
-        document
-            .layers
-            .push(Layer(LayerData::new("Merged image".to_owned(), pixels)));
+        document.layers.push(Layer::new(LayerData::new(
+            "Merged image".to_owned(),
+            pixels,
+        )));
         Ok(document)
     }
 
@@ -435,14 +474,14 @@ impl Document {
         self.validate_layer_data(&data)?;
         let slot = self.layer_mut(index)?;
         let previous = slot.to_data()?;
-        *slot = Layer(data);
+        *slot = Layer::new(data);
         Ok(previous)
     }
 
     pub fn insert_layer_data(&mut self, index: usize, data: LayerData) -> io::Result<()> {
         self.check_insert_position(index)?;
         self.validate_layer_data(&data)?;
-        self.layers.insert(index, Layer(data));
+        self.layers.insert(index, Layer::new(data));
         Ok(())
     }
 
@@ -467,7 +506,7 @@ impl Document {
             return Err(invalid_input(msg::LAST_LAYER));
         }
         self.layer(index)?;
-        Ok(self.layers.remove(index).0)
+        Ok(self.layers.remove(index).data)
     }
 
     pub fn duplicate_layer(&mut self, index: usize) -> io::Result<usize> {
@@ -569,7 +608,7 @@ impl Document {
 
     pub fn take_top_layer_pixels(&mut self) -> Option<Vec<Pixel>> {
         if self.layers.len() > 1 {
-            self.layers.pop().map(|layer| layer.0.pixels)
+            self.layers.pop().map(|layer| layer.data.pixels)
         } else {
             None
         }
@@ -618,37 +657,107 @@ impl Document {
     }
 
     pub fn composite_rect(&self, min: (u32, u32), max: (u32, u32)) -> io::Result<Vec<Pixel>> {
+        let mut composite = self.blank_region(min, max)?;
+        for layer in &self.layers {
+            self.blend_region(&mut composite, min, max, layer);
+        }
+        Ok(composite)
+    }
+
+    /// The composite from `min` to `max`, both included, as it would be if that
+    /// region of `layer` held `pixels`, row by row. The layer keeps its own
+    /// visibility, opacity, and blend mode.
+    ///
+    /// `cache` holds the layers below between calls and notices by itself when
+    /// they, their order, or the canvas change.
+    pub fn composite_with_override(
+        &self,
+        min: (u32, u32),
+        max: (u32, u32),
+        layer: usize,
+        pixels: &[Pixel],
+        cache: &mut CompositeCache,
+    ) -> io::Result<Vec<Pixel>> {
+        let mut composite = self.blank_region(min, max)?;
+        if pixels.len() != composite.len() {
+            return Err(invalid_input(msg::INVALID_LAYER_SIZE));
+        }
+        let replaced = self.layer(layer)?;
+        let below = &self.layers[..layer];
+        let key = (
+            self.width,
+            self.height,
+            below.iter().map(|layer| layer.revision).collect(),
+        );
+        if cache.key.as_ref() != Some(&key) {
+            cache.key = None;
+            cache.below = Vec::new();
+            if below.iter().any(|layer| layer.shows()) {
+                let (full_min, full_max) = ((0, 0), (self.width - 1, self.height - 1));
+                let mut base = self.blank_region(full_min, full_max)?;
+                for layer in below {
+                    self.blend_region(&mut base, full_min, full_max, layer);
+                }
+                cache.below = base;
+            }
+            cache.key = Some(key);
+        }
+        let width = max.0 - min.0 + 1;
+        if !cache.below.is_empty() {
+            for (row, y) in composite.chunks_exact_mut(width as usize).zip(min.1..) {
+                let start = y as usize * self.width as usize + min.0 as usize;
+                row.copy_from_slice(&cache.below[start..start + row.len()]);
+            }
+        }
+        // The replacement pixels start at `min`.
+        if replaced.shows() {
+            for (row, source) in composite
+                .chunks_exact_mut(width as usize)
+                .zip(pixels.chunks_exact(width as usize))
+            {
+                blend_onto(row, source, replaced.blend, replaced.opacity);
+            }
+        }
+        for above in &self.layers[layer + 1..] {
+            self.blend_region(&mut composite, min, max, above);
+        }
+        Ok(composite)
+    }
+
+    /// A transparent buffer for the region from `min` to `max`.
+    fn blank_region(&self, min: (u32, u32), max: (u32, u32)) -> io::Result<Vec<Pixel>> {
         if min.0 > max.0 || min.1 > max.1 || max.0 >= self.width || max.1 >= self.height {
             return Err(invalid_input(msg::INVALID_COMPOSITE_REGION));
         }
-        let rect_w = (max.0 - min.0 + 1) as usize;
-        let rect_h = (max.1 - min.1 + 1) as usize;
-        let count = rect_w
-            .checked_mul(rect_h)
+        let width = (max.0 - min.0 + 1) as usize;
+        let height = (max.1 - min.1 + 1) as usize;
+        let count = width
+            .checked_mul(height)
             .ok_or_else(|| invalid_input(msg::REGION_TOO_LARGE))?;
-        let mut composite = try_vec_filled(count, Pixel::default())?;
+        try_vec_filled(count, Pixel::default())
+    }
 
-        let full_w = self.width as usize;
-        let start_x = min.0 as usize;
-        let start_y = min.1 as usize;
-
-        for layer in self
-            .layers
-            .iter()
-            .filter(|layer| layer.visible && layer.opacity != 0)
-        {
-            for (row_idx, row) in composite.chunks_exact_mut(rect_w).enumerate() {
-                let src_start = (start_y + row_idx) * full_w + start_x;
-                blend_onto(
-                    row,
-                    &layer.pixels[src_start..src_start + rect_w],
-                    layer.blend,
-                    layer.opacity,
-                );
-            }
+    /// Blends the region of a layer onto `composite`.
+    fn blend_region(
+        &self,
+        composite: &mut [Pixel],
+        min: (u32, u32),
+        max: (u32, u32),
+        layer: &Layer,
+    ) {
+        if !layer.shows() {
+            return;
         }
-
-        Ok(composite)
+        let width = (max.0 - min.0 + 1) as usize;
+        for (row, y) in composite.chunks_exact_mut(width).zip(min.1..) {
+            let start = y as usize * self.width as usize + min.0 as usize;
+            blend_onto(
+                row,
+                &layer.pixels[start..start + width],
+                layer.blend,
+                layer.opacity,
+            );
+        }
     }
 
     pub fn write_pam(&self, mut output: impl Write) -> io::Result<()> {
@@ -762,6 +871,81 @@ fn sample_thumbnail(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cached_composite_follows_every_change_to_the_document() -> io::Result<()> {
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut below = move |limit: u32| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % u64::from(limit.max(1))) as u32
+        };
+        let mut document = Document::new(31, 23)?;
+        let mut cache = CompositeCache::default();
+        let mut compared = 0;
+        for _ in 0..4000 {
+            let layers = document.layer_count() as u32;
+            let (width, height) = document.dimensions();
+            let layer = below(layers) as usize;
+            let color = Pixel([below(256) as u8, below(256) as u8, 99, below(256) as u8]);
+            match below(11) {
+                0 if layers < 5 => {
+                    document.add_layer("Layer")?;
+                }
+                1 if layers > 1 => {
+                    document.remove_layer(layer)?;
+                }
+                2 => document.move_layer(layer, below(layers) as usize)?,
+                3 => document.set_pixel(layer, below(width), below(height), color)?,
+                4 => document.fill_layer(layer, color)?,
+                5 => {
+                    document.set_layer_properties(layer, below(4) != 0, below(256) as u8)?;
+                }
+                6 => document.set_layer_blend_mode(layer, below(14) as u8)?,
+                7 if layer > 0 => {
+                    document.merge_layer_down(layer)?;
+                }
+                8 => {
+                    let data = document.clone_layer_data((layer + 1) % layers as usize)?;
+                    document.replace_layer_data(layer, data)?;
+                }
+                9 => {
+                    let mut pixels = vec![color; (width * height) as usize];
+                    document.swap_layer_pixels(layer, &mut pixels)?;
+                }
+                10 if below(20) == 0 => {
+                    let size = (20 + below(20), 20 + below(20));
+                    document = document
+                        .remap(size.0, size.1, |_, x, y| Pixel([x as u8, y as u8, 7, 200]))?;
+                }
+                _ => {}
+            }
+            // Compare for one layer over a random region, usually the same one
+            // as before so that the cache is reused.
+            let (width, height) = document.dimensions();
+            let active = (document.layer_count() - 1) / 2;
+            let (x, y) = (below(width), below(height));
+            let max = (x + below(width - x), y + below(height - y));
+            let count = ((max.0 - x + 1) * (max.1 - y + 1)) as usize;
+            let replacement = vec![color; count];
+            let cached =
+                document.composite_with_override((x, y), max, active, &replacement, &mut cache)?;
+            let mut whole = document.layer_pixels(active).expect("layer").to_vec();
+            for row in y..=max.1 {
+                for column in x..=max.0 {
+                    whole[(row * width + column) as usize] = color;
+                }
+            }
+            document.swap_layer_pixels(active, &mut whole)?;
+            let expected = document.composite_rect((x, y), max);
+            document.swap_layer_pixels(active, &mut whole)?;
+            assert_eq!(cached, expected?);
+            compared += 1;
+        }
+        assert_eq!(compared, 4000);
+        Ok(())
+    }
 
     #[test]
     fn documents_cannot_exceed_the_size_limits() -> io::Result<()> {

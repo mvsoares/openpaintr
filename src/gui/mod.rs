@@ -41,7 +41,7 @@ use eframe::egui::{
     self, Align, Color32, ColorImage, PointerButton, Rect, RichText, TextureHandle, TextureOptions,
     TextureWrapMode, Vec2, pos2, vec2,
 };
-use openpaintr::{Document, Pixel, is_valid_layer_name};
+use openpaintr::{CompositeCache, Document, Pixel, is_valid_layer_name};
 use rfd::FileDialog;
 
 use app_settings::{AaMode, GlobalSettings, TextStyle};
@@ -289,6 +289,8 @@ struct DocumentTab {
     zoom_drag: Option<(PointerButton, egui::Pos2, f32, bool)>,
     image: Option<TextureHandle>,
     thumbnails: Thumbnails,
+    /// The layers below the active one while a session previews it.
+    preview_cache: CompositeCache,
     /// Orders tabs by when each was last active; the largest is the latest.
     activated: u64,
     selection_gesture: Option<SelectionGesture>,
@@ -314,6 +316,7 @@ impl DocumentTab {
             zoom_drag: None,
             image: None,
             thumbnails: Thumbnails::default(),
+            preview_cache: CompositeCache::default(),
             activated: 0,
             selection_gesture: None,
             selection_path: Vec::new(),
@@ -2262,6 +2265,10 @@ impl App {
             return;
         }
 
+        if !preview_active {
+            // The cache holds a copy of the canvas.
+            tab.preview_cache = CompositeCache::default();
+        }
         let composite = (|| {
             if !preview_active {
                 return tab.editor.document.composite();
@@ -2273,7 +2280,7 @@ impl App {
                 .layer_pixels(layer)
                 .expect("active layer");
             let sel = tab.editor.selection.as_ref();
-            let mut preview = match tab.session.as_mut() {
+            let preview = match tab.session.as_mut() {
                 Some(ActiveSession::Transform(transform)) => {
                     if let Some(floating) = &transform.floating {
                         tab.editor
@@ -2292,10 +2299,13 @@ impl App {
                     .unwrap_or_else(|| src.to_vec()),
                 None => src.to_vec(),
             };
-            tab.editor.document.swap_layer_pixels(layer, &mut preview)?;
-            let composite = tab.editor.document.composite();
-            tab.editor.document.swap_layer_pixels(layer, &mut preview)?;
-            composite
+            tab.editor.document.composite_with_override(
+                (0, 0),
+                (width - 1, height - 1),
+                layer,
+                &preview,
+                &mut tab.preview_cache,
+            )
         })();
         match composite {
             Ok(pixels) => {
