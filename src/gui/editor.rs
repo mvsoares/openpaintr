@@ -1222,6 +1222,9 @@ impl Editor {
         if !contiguous {
             let any = AtomicBool::new(false);
             for_each_row(&mut pixels, size.0 as usize, |y, row| {
+                // Written once a row: threads sharing the flag would slow
+                // each other down.
+                let mut painted = false;
                 for (x, pixel) in (0..).zip(row) {
                     let point = (x, y as u32);
                     if matches(point) {
@@ -1229,9 +1232,12 @@ impl Editor {
                         let after = paint_at(point, before, coverage(point));
                         if after != before {
                             *pixel = after;
-                            any.store(true, Ordering::Relaxed);
+                            painted = true;
                         }
                     }
+                }
+                if painted {
+                    any.store(true, Ordering::Relaxed);
                 }
             });
             changed = any.into_inner();
