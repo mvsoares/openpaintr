@@ -2094,6 +2094,7 @@ dependencies = [
  "openpaintr-cli",
  "openpaintr-core",
  "openpaintr-gui",
+ "serde_json",
 ]
 
 [[package]]
