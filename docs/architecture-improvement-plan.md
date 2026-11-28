@@ -495,14 +495,14 @@ This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend")
 - [x] 2.5 Outline-based text rendering
 - [x] 2.6 Incremental thumbnails
 - [x] 2.7 Save options dialog off the UI thread
-- [ ] 3.1 Rectangle snapshots
-- [ ] 3.2 Accurate accounting
-- [ ] 3.3 Global history budget
-- [ ] 3.4 Clone Stamp without a full-layer copy
-- [ ] 4.1 `Arc` masks
-- [ ] 4.2 Composite cache for sessions and gestures
-- [ ] 4.3 Session dirty rectangles
-- [ ] 4.4 Data parallelism
+- [x] 3.1 Rectangle snapshots
+- [x] 3.2 Accurate accounting
+- [x] 3.3 Global history budget
+- [x] 3.4 Clone Stamp without a full-layer copy
+- [x] 4.1 `Arc` masks
+- [x] 4.2 Composite cache for sessions and gestures
+- [x] 4.3 Session dirty rectangles
+- [x] 4.4 Data parallelism
 - [ ] 5.1 Split `src/gui/mod.rs`
 - [ ] 5.2 `ToolController` trait
 - [ ] 5.3 `ToolSettings`
