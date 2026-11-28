@@ -1323,65 +1323,74 @@ impl App {
                                     .corner_radius(6)
                                     .inner_margin(egui::Margin::symmetric(8, 3))
                             };
-                            let dropped = reorderable_item(ui, ("tab_dnd", index), index, |ui| {
-                                frame.show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 5.0;
-                                        if let Some(tid) = thumb_id {
-                                            let aspect = (thumb_size.x / thumb_size.y.max(1.0))
-                                                .clamp(0.5, 1.5);
-                                            let sz = vec2(15.0 * aspect, 15.0);
-                                            let (r, _) =
-                                                ui.allocate_exact_size(sz, egui::Sense::hover());
-                                            ui.painter().image(
-                                                tid,
-                                                r,
-                                                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                                                Color32::WHITE,
-                                            );
-                                            ui.painter().rect_stroke(
-                                                r,
-                                                2.0,
-                                                egui::Stroke::new(
-                                                    0.8_f32,
-                                                    self.settings.theme.border_color(),
-                                                ),
-                                                egui::StrokeKind::Outside,
-                                            );
-                                        }
-                                        let label =
-                                            RichText::new(title).size(12.5).color(if active {
-                                                self.settings.theme.text_primary()
-                                            } else {
-                                                self.settings.theme.text_muted()
-                                            });
-                                        let label_resp = ui
-                                            .add(egui::Button::new(label).frame(false))
-                                            .on_hover_text(if dirty {
-                                                tr("unsaved-drag-reorder")
-                                            } else {
-                                                tr("drag-reorder")
-                                            });
-                                        if label_resp.clicked() {
-                                            chosen = Some(index);
-                                        }
-                                        if ui
-                                            .add(
-                                                egui::Button::new(
-                                                    RichText::new("×")
-                                                        .size(13.0)
-                                                        .color(self.settings.theme.text_muted()),
+                            let (_, dropped) = reorderable_item(
+                                ui,
+                                ("tab_dnd", index),
+                                index,
+                                egui::Sense::drag(),
+                                |ui| {
+                                    frame.show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 5.0;
+                                            if let Some(tid) = thumb_id {
+                                                let aspect = (thumb_size.x / thumb_size.y.max(1.0))
+                                                    .clamp(0.5, 1.5);
+                                                let sz = vec2(15.0 * aspect, 15.0);
+                                                let (r, _) = ui
+                                                    .allocate_exact_size(sz, egui::Sense::hover());
+                                                ui.painter().image(
+                                                    tid,
+                                                    r,
+                                                    Rect::from_min_max(
+                                                        pos2(0.0, 0.0),
+                                                        pos2(1.0, 1.0),
+                                                    ),
+                                                    Color32::WHITE,
+                                                );
+                                                ui.painter().rect_stroke(
+                                                    r,
+                                                    2.0,
+                                                    egui::Stroke::new(
+                                                        0.8_f32,
+                                                        self.settings.theme.border_color(),
+                                                    ),
+                                                    egui::StrokeKind::Outside,
+                                                );
+                                            }
+                                            let label =
+                                                RichText::new(title).size(12.5).color(if active {
+                                                    self.settings.theme.text_primary()
+                                                } else {
+                                                    self.settings.theme.text_muted()
+                                                });
+                                            let label_resp = ui
+                                                .add(egui::Button::new(label).frame(false))
+                                                .on_hover_text(if dirty {
+                                                    tr("unsaved-drag-reorder")
+                                                } else {
+                                                    tr("drag-reorder")
+                                                });
+                                            if label_resp.clicked() {
+                                                chosen = Some(index);
+                                            }
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        RichText::new("×").size(13.0).color(
+                                                            self.settings.theme.text_muted(),
+                                                        ),
+                                                    )
+                                                    .frame(false),
                                                 )
-                                                .frame(false),
-                                            )
-                                            .on_hover_text(tr("close-document"))
-                                            .clicked()
-                                        {
-                                            close_idx = Some(index);
-                                        }
+                                                .on_hover_text(tr("close-document"))
+                                                .clicked()
+                                            {
+                                                close_idx = Some(index);
+                                            }
+                                        });
                                     });
-                                });
-                            });
+                                },
+                            );
                             if let Some(pair) = dropped {
                                 reorder = Some(pair);
                             }
@@ -1688,88 +1697,93 @@ impl App {
                                 .map(|t| (t.id(), t.size_vec2()));
                             let active = layer == selected;
                             let pill = theme.pill_frame(active, 6, egui::Margin::symmetric(5, 3));
-                            let dropped = reorderable_item(ui, ("layer_dnd", layer), layer, |ui| {
-                                pill.show(ui, |ui| {
-                                    ui.set_min_width(ui.available_width());
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 5.0;
-                                        let eye_icon = if visible {
-                                            ActionIcon::EyeOpen
-                                        } else {
-                                            ActionIcon::EyeClosed
-                                        };
-                                        if icon_button(
-                                            ui,
-                                            theme,
-                                            eye_icon,
-                                            true,
-                                            false,
-                                            vec2(20.0, 20.0),
-                                            tr("layer-visibility"),
-                                        )
-                                        .clicked()
-                                        {
-                                            self.toggle_layer_visibility(layer);
-                                        }
-                                        if let Some((tid, tsz)) = thumb {
-                                            let aspect = (tsz.x / tsz.y.max(1.0)).clamp(0.5, 1.5);
-                                            let sz = vec2(22.0 * aspect, 22.0);
-                                            let (rect, _) =
-                                                ui.allocate_exact_size(sz, egui::Sense::hover());
-                                            let p = ui.painter_at(rect);
-                                            paint_thumbnail(
-                                                &p,
-                                                &self.checker,
-                                                tid,
-                                                rect,
-                                                2.0,
-                                                Some(egui::Stroke::new(
-                                                    0.8_f32,
-                                                    theme.border_color(),
-                                                )),
-                                                10.0,
-                                            );
-                                        }
-                                        let display = if blend_id != 0 || opacity < 255 {
-                                            format!(
-                                                "{name} ({mode}, {:.0}%)",
-                                                f32::from(opacity) * 100.0 / 255.0
+                            let (row, dropped) = reorderable_item(
+                                ui,
+                                ("layer_dnd", layer),
+                                layer,
+                                egui::Sense::click_and_drag(),
+                                |ui| {
+                                    pill.show(ui, |ui| {
+                                        ui.set_min_width(ui.available_width());
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 5.0;
+                                            let eye_icon = if visible {
+                                                ActionIcon::EyeOpen
+                                            } else {
+                                                ActionIcon::EyeClosed
+                                            };
+                                            if icon_button(
+                                                ui,
+                                                theme,
+                                                eye_icon,
+                                                true,
+                                                false,
+                                                vec2(20.0, 20.0),
+                                                tr("layer-visibility"),
                                             )
-                                        } else {
-                                            name
-                                        };
-                                        let label_text =
-                                            RichText::new(i18n::display(&display).into_owned())
-                                                .size(12.5)
-                                                .color(if active {
-                                                    theme.pill_active_fg()
-                                                } else {
-                                                    theme.text_primary()
-                                                });
-                                        let label_resp = ui
-                                            .add(
+                                            .clicked()
+                                            {
+                                                self.toggle_layer_visibility(layer);
+                                            }
+                                            if let Some((tid, tsz)) = thumb {
+                                                let aspect =
+                                                    (tsz.x / tsz.y.max(1.0)).clamp(0.5, 1.5);
+                                                let sz = vec2(22.0 * aspect, 22.0);
+                                                let (rect, _) = ui
+                                                    .allocate_exact_size(sz, egui::Sense::hover());
+                                                let p = ui.painter_at(rect);
+                                                paint_thumbnail(
+                                                    &p,
+                                                    &self.checker,
+                                                    tid,
+                                                    rect,
+                                                    2.0,
+                                                    Some(egui::Stroke::new(
+                                                        0.8_f32,
+                                                        theme.border_color(),
+                                                    )),
+                                                    10.0,
+                                                );
+                                            }
+                                            let display = if blend_id != 0 || opacity < 255 {
+                                                format!(
+                                                    "{name} ({mode}, {:.0}%)",
+                                                    f32::from(opacity) * 100.0 / 255.0
+                                                )
+                                            } else {
+                                                name
+                                            };
+                                            let label_text =
+                                                RichText::new(i18n::display(&display).into_owned())
+                                                    .size(12.5)
+                                                    .color(if active {
+                                                        theme.pill_active_fg()
+                                                    } else {
+                                                        theme.text_primary()
+                                                    });
+                                            ui.add(
                                                 egui::Button::new(label_text)
                                                     .frame(false)
-                                                    .truncate(),
+                                                    .truncate()
+                                                    // Clicks go to the row.
+                                                    .sense(egui::Sense::hover()),
                                             )
                                             .on_hover_text(i18n::format(
                                                 "layer-drag-hint",
                                                 &[&mode],
                                             ));
-                                        if self.shortcuts.mouse.click(
-                                            &label_resp,
-                                            Scope::LayerRow,
-                                            true,
-                                        ) == Some(MouseAction::LayerProperties)
-                                        {
-                                            double_clicked_layer = Some(layer);
-                                        } else if label_resp.clicked() {
-                                            self.finish_opacity();
-                                            self.tab_mut().editor.selected = layer;
-                                        }
+                                        });
                                     });
-                                });
-                            });
+                                },
+                            );
+                            if self.shortcuts.mouse.click(&row, Scope::LayerRow, true)
+                                == Some(MouseAction::LayerProperties)
+                            {
+                                double_clicked_layer = Some(layer);
+                            } else if row.clicked() {
+                                self.finish_opacity();
+                                self.tab_mut().editor.selected = layer;
+                            }
                             if let Some(pair) = dropped {
                                 move_pair = Some(pair);
                             }
@@ -4114,23 +4128,24 @@ fn pick_image_file(title: &str) -> Option<PathBuf> {
 }
 
 /// Shows an item that can be dragged onto another one to reorder them, and
-/// returns the move when one is dropped here. The item senses drags beneath its
-/// contents, so the buttons inside it keep their clicks.
+/// returns its response and the move when one is dropped here. The item senses
+/// the pointer beneath its contents, so the buttons inside it keep their
+/// clicks and everything else in it belongs to the item.
 fn reorderable_item(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash,
     index: usize,
+    sense: egui::Sense,
     contents: impl FnOnce(&mut egui::Ui),
-) -> Option<(usize, usize)> {
-    let item = egui::UiBuilder::new()
-        .id_salt(id)
-        .sense(egui::Sense::drag());
+) -> (egui::Response, Option<(usize, usize)>) {
+    let item = egui::UiBuilder::new().id_salt(id).sense(sense);
     let response = ui.scope_builder(item, contents).response;
     response.dnd_set_drag_payload(index);
-    response
+    let dropped = response
         .dnd_release_payload::<usize>()
         .map(|from| (*from, index))
-        .filter(|(from, to)| from != to)
+        .filter(|(from, to)| from != to);
+    (response, dropped)
 }
 
 fn new_document(width: u32, height: u32) -> io::Result<Document> {
@@ -4877,6 +4892,20 @@ mod tests {
         driver.click(top, left, none);
         assert_eq!(driver.app.tab().editor.selected, 1);
 
+        // The rest of a row selects it too: past the name, and on the
+        // thumbnail before it.
+        let name_start = text_rects(&output, "Bottom")[0].left_center();
+        for pos in [bottom + vec2(60.0, 0.0), name_start - vec2(12.0, 0.0)] {
+            driver.app.tab_mut().editor.selected = 1;
+            pause(&mut driver);
+            driver.click(pos, left, none);
+            assert_eq!(driver.app.tab().editor.selected, 0, "{pos:?}");
+        }
+        assert_eq!(
+            driver.app.tab().editor.document.layer_properties(0),
+            Some((true, 255))
+        );
+
         // The eye of the bottom row, left of its thumbnail and name.
         let eye = (0..80)
             .map(|step| bottom - vec2(f32::from(step as u16) * 2.0, 0.0))
@@ -4903,10 +4932,13 @@ mod tests {
         assert_eq!(name(&driver, 0), "Top");
 
         // A double click opens the layer's properties.
-        pause(&mut driver);
-        driver.click(bottom, left, none);
-        driver.click(bottom, left, none);
-        assert!(driver.app.layer_dialog.is_some());
+        for pos in [bottom, bottom + vec2(60.0, 0.0)] {
+            driver.app.layer_dialog = None;
+            pause(&mut driver);
+            driver.click(pos, left, none);
+            driver.click(pos, left, none);
+            assert!(driver.app.layer_dialog.is_some(), "{pos:?}");
+        }
         Ok(())
     }
 
