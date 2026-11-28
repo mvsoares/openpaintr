@@ -36,7 +36,7 @@ const DOCUMENTS: [(&str, u32, u32, usize); 2] =
     [("typical", 800, 600, 4), ("large", 2560, 1440, 8)];
 
 /// `(workload, variant)`.
-const CASES: [(&str, &str); 27] = [
+const CASES: [(&str, &str); 28] = [
     ("phase1", "default"),
     ("transform_layer", "nearest"),
     ("transform_floating", "bilinear-64x64"),
@@ -64,6 +64,7 @@ const CASES: [(&str, &str); 27] = [
     ("pdn_open", "default"),
     ("pdn_save", "default"),
     ("png_export", "default"),
+    ("layers", "share"),
 ];
 
 /// Samples of one case, grouped by timed run.
@@ -507,6 +508,24 @@ fn run_once(
             let path = directory.path().join("perf.pdn");
             recorder.time("save", || write_pdn_atomically(&document, &path, false))?;
             assert!(std::fs::metadata(&path)?.len() > 0);
+        }
+        // Snapshots, new and duplicated layers, and the first stroke on a
+        // duplicate. Peak memory shows what the extra layers cost.
+        "layers" => {
+            let mut editor = Editor::new(Document::read_pdn(bytes)?);
+            let snapshot = recorder.time("snapshot", || editor.document.snapshot())?;
+            for _ in 0..4 {
+                recorder.time("duplicate", || editor.duplicate_layer(0))?;
+                recorder.time("new", || editor.add_layer())?;
+            }
+            editor.selected = 1;
+            recorder.time("first-stroke", || {
+                editor.begin_stroke(Pixel([220, 40, 40, 255]), 24);
+                editor.draw_to(Some((40, 40)));
+                editor.draw_to(Some((200, 120)));
+                editor.finish_stroke();
+            });
+            assert_eq!(snapshot.layer_count() + 8, editor.document.layer_count());
         }
         "png_export" => {
             let document = Document::read_pdn(bytes)?;
