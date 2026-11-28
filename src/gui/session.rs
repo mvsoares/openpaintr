@@ -5,6 +5,7 @@ use super::{
     app_settings::GlobalSettings,
     gradient_tool::GradientSession,
     paint_dashed_line,
+    preview::Paint,
     selection::{Point, Selection},
     text_tool::{FontCatalog, TextSession},
     transform::{Transform, TransformTarget},
@@ -277,6 +278,23 @@ impl ActiveSession {
                 Some(t.render_preview(fonts, src, size, selection, aa_mode, settings.text_style))
             }
             Self::Transform(_) | Self::CanvasResize(_) => None,
+        }
+    }
+
+    /// What a session that draws over the layer paints; nothing for the
+    /// others.
+    pub fn paints(
+        &mut self,
+        fonts: &mut FontCatalog,
+        size: Point,
+        settings: GlobalSettings,
+    ) -> Vec<Paint<'_>> {
+        let aa_mode = settings.antialiasing;
+        match self {
+            Self::LineCurve(line) => line.paints(size, aa_mode),
+            Self::Shape(shape) => shape.paints(size, aa_mode),
+            Self::Text(text) => text.paints(fonts, size, aa_mode, settings.text_style),
+            Self::Transform(_) | Self::Gradient(_) | Self::CanvasResize(_) => Vec::new(),
         }
     }
 

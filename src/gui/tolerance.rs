@@ -2,7 +2,7 @@ use super::i18n::text as tr;
 use openpaintr::{Pixel, mul_u8};
 
 use super::{
-    selection::{Point, Selection},
+    selection::{Bounds, Point, Selection},
     stroke_raster,
 };
 
@@ -159,22 +159,27 @@ pub fn recolor_pixel(
     ]))
 }
 
-pub(super) fn blend_coverage_in_place(
+/// Blends colors onto `pixels`, which hold `area` of the canvas, through the
+/// coverages in `covs` and the selection. Coverages outside `area` are ignored.
+pub(super) fn blend_coverage_into(
     pixels: &mut [Pixel],
-    size: Point,
+    (min, max): Bounds,
     selection: Option<&Selection>,
     covs: impl IntoIterator<Item = (Point, u8)>,
     blend: StrokeBlend,
-    mut color_at: impl FnMut(Point) -> Pixel,
+    color_at: impl Fn(Point) -> Pixel,
 ) {
-    let w = size.0 as usize;
+    let width = (max.0 - min.0 + 1) as usize;
     for (pt @ (x, y), cov) in covs {
+        if x < min.0 || y < min.1 || x > max.0 || y > max.1 {
+            continue;
+        }
         let sel_cov = selection.map_or(255, |sel| sel.coverage_u8(pt));
         let eff = mul_u8(cov, sel_cov);
         if eff == 0 {
             continue;
         }
-        let idx = y as usize * w + x as usize;
+        let idx = (y - min.1) as usize * width + (x - min.0) as usize;
         pixels[idx] = blend_covered(color_at(pt), pixels[idx], eff, blend);
     }
 }

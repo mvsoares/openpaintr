@@ -14,6 +14,7 @@ mod i18n;
 mod icon_atlas;
 mod mouse_shortcuts;
 mod phase2;
+mod preview;
 mod selection;
 mod session;
 mod shortcuts;
@@ -41,7 +42,7 @@ use eframe::egui::{
     self, Align, Color32, ColorImage, PointerButton, Rect, RichText, TextureHandle, TextureOptions,
     TextureWrapMode, Vec2, pos2, vec2,
 };
-use openpaintr::{CompositeCache, Document, Pixel, is_valid_layer_name};
+use openpaintr::{Document, Pixel, is_valid_layer_name};
 use rfd::FileDialog;
 
 use app_settings::{AaMode, GlobalSettings, TextStyle};
@@ -58,6 +59,7 @@ use history_budget::{HistoryBudget, HistoryMemory};
 use i18n::text as tr;
 use mouse_shortcuts::{MouseAction, Scope, Trigger};
 use phase2::SizeDialog;
+use preview::PreviewState;
 use selection::{Combine, Point, Region, Selection, Shape};
 use session::{
     ActiveSession, CanvasResizeDrag, CanvasResizeSession, SessionOutcome, rectangle_outline,
@@ -289,8 +291,8 @@ struct DocumentTab {
     zoom_drag: Option<(PointerButton, egui::Pos2, f32, bool)>,
     image: Option<TextureHandle>,
     thumbnails: Thumbnails,
-    /// The layers below the active one while a session previews it.
-    preview_cache: CompositeCache,
+    /// What the texture shows while a session previews the active layer.
+    preview: PreviewState,
     /// Orders tabs by when each was last active; the largest is the latest.
     activated: u64,
     selection_gesture: Option<SelectionGesture>,
@@ -316,7 +318,7 @@ impl DocumentTab {
             zoom_drag: None,
             image: None,
             thumbnails: Thumbnails::default(),
-            preview_cache: CompositeCache::default(),
+            preview: PreviewState::default(),
             activated: 0,
             selection_gesture: None,
             selection_path: Vec::new(),
@@ -2245,6 +2247,7 @@ impl App {
             && let Some(texture) = &mut tab.image
             && texture.size() == [width as usize, height as usize]
         {
+            tab.preview.clear();
             match tab.editor.document.composite_rect(min, max) {
                 Ok(pixels) => {
                     tab.thumbnails
@@ -2265,48 +2268,56 @@ impl App {
             return;
         }
 
-        if !preview_active {
-            // The cache holds a copy of the canvas.
-            tab.preview_cache = CompositeCache::default();
-        }
-        let composite = (|| {
-            if !preview_active {
-                return tab.editor.document.composite();
+        if preview_active {
+            let session = tab.session.as_mut().expect("active session");
+            let size = [width as usize, height as usize];
+            if tab
+                .image
+                .as_ref()
+                .is_none_or(|texture| texture.size() != size)
+            {
+                tab.preview.clear();
             }
-            let layer = tab.editor.selected;
-            let src = tab
-                .editor
-                .document
-                .layer_pixels(layer)
-                .expect("active layer");
-            let sel = tab.editor.selection.as_ref();
-            let preview = match tab.session.as_mut() {
-                Some(ActiveSession::Transform(transform)) => {
-                    if let Some(floating) = &transform.floating {
-                        tab.editor
-                            .preview_floating(floating, transform.affine, transform.method)?
-                    } else {
-                        tab.editor.transform_pixels(
-                            transform.affine,
-                            transform.method,
-                            transform.target == TransformTarget::Pixels,
-                            transform.clone_source,
-                        )?
+            match tab
+                .preview
+                .render(&tab.editor, session, font_catalog, rendering)
+            {
+                Ok(None) => {}
+                Ok(Some(frame)) => {
+                    let (min, max) = frame.region;
+                    tab.thumbnails
+                        .composited((width, height), min, max, &frame.pixels);
+                    let image = pixels_to_color_image(
+                        (max.0 - min.0 + 1) as usize,
+                        (max.1 - min.1 + 1) as usize,
+                        &frame.pixels,
+                    );
+                    match &mut tab.image {
+                        Some(texture) if texture.size() == size => texture.set_partial(
+                            [min.0 as usize, min.1 as usize],
+                            image,
+                            TextureOptions::NEAREST,
+                        ),
+                        // The first frame covers the whole canvas.
+                        _ => {
+                            tab.image = Some(ctx.load_texture(
+                                tr("document"),
+                                image,
+                                TextureOptions::NEAREST,
+                            ));
+                        }
                     }
                 }
-                Some(session) => session
-                    .render_layer_preview(font_catalog, src, (width, height), sel, rendering)
-                    .unwrap_or_else(|| src.to_vec()),
-                None => src.to_vec(),
-            };
-            tab.editor.document.composite_with_override(
-                (0, 0),
-                (width - 1, height - 1),
-                layer,
-                &preview,
-                &mut tab.preview_cache,
-            )
-        })();
+                Err(error) => {
+                    tab.image = None;
+                    self.report(Err(error), "");
+                }
+            }
+            return;
+        }
+        // The cache holds a copy of the canvas.
+        tab.preview.clear();
+        let composite = tab.editor.document.composite();
         match composite {
             Ok(pixels) => {
                 let last = (width - 1, height - 1);
@@ -5151,6 +5162,55 @@ mod tests {
         // A choice in Settings applies at once.
         driver.app.set_history_memory(HistoryMemory::Mib512);
         assert_eq!(driver.app.history_budget.limit, 512 * mib);
+        Ok(())
+    }
+
+    #[test]
+    fn dragging_a_shape_uploads_only_what_it_covers() -> io::Result<()> {
+        let mut driver = TestDriver::new(Document::new(2048, 1440)?);
+        driver.step();
+        let mut session = ShapeSession::new(
+            vec2(100.0, 100.0),
+            vec2(160.0, 140.0),
+            Pixel([200, 0, 0, 255]),
+            Pixel([0, 200, 0, 255]),
+            ShapeParams {
+                thickness: 3,
+                ..ShapeParams::default()
+            },
+        );
+        // The sizes of the uploads to the document texture in one frame.
+        let uploads = |driver: &mut TestDriver| -> Vec<[usize; 2]> {
+            driver.app.tab_mut().editor.mark_full_refresh();
+            let output = driver.step();
+            let texture = driver.app.tab().image.as_ref().expect("texture").id();
+            output
+                .textures_delta
+                .set
+                .iter()
+                .filter(|(id, _)| *id == texture)
+                .map(|(_, delta)| delta.image.size())
+                .collect()
+        };
+        driver.app.tab_mut().session = Some(ActiveSession::Shape(session.clone()));
+        // The first preview frame covers the canvas.
+        assert_eq!(uploads(&mut driver), [[2048, 1440]]);
+        for step in 1..=5_u16 {
+            // Each move covers the old and the new 61 x 41 box, plus the
+            // outline and its antialiasing.
+            session.nudge(10.0, 4.0);
+            driver.app.tab_mut().session = Some(ActiveSession::Shape(session.clone()));
+            let sizes = uploads(&mut driver);
+            assert_eq!(sizes.len(), 1, "{step}");
+            let [width, height] = sizes[0];
+            assert!(
+                (71..=82).contains(&width) && (45..=56).contains(&height),
+                "{width} x {height}"
+            );
+        }
+        // Ending the session redraws the canvas.
+        driver.app.tab_mut().session = None;
+        assert_eq!(uploads(&mut driver), [[2048, 1440]]);
         Ok(())
     }
 

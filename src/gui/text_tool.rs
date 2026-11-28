@@ -16,12 +16,13 @@ use super::{
     app_settings::{AaMode, TextStyle},
     glyph_outlines::OutlineFonts,
     i18n, paint_dashed_line,
+    preview::{self, Paint},
     selection::{Point, Selection},
     session::{
         HandleDrag, SessionOutcome, handle_response, paint_crosshair, rectangle_outline,
         set_grab_cursor, track_handle_drag,
     },
-    tolerance::{self, StrokeBlend},
+    tolerance::StrokeBlend,
     vector_tools::{CoverageMask, rasterize_path_analytical, rasterize_path_ssaa, trace_path},
     view::CanvasViewport,
 };
@@ -365,9 +366,22 @@ impl TextSession {
         style: TextStyle,
     ) -> Vec<Pixel> {
         let mut out = base_layer.to_vec();
+        let paints = self.paints(catalog, size, aa_mode, style);
+        preview::apply(&mut out, preview::whole(size), selection, &paints);
+        out
+    }
+
+    /// What the text paints on the canvas. Also measures it.
+    pub fn paints(
+        &mut self,
+        catalog: &mut FontCatalog,
+        size: Point,
+        aa_mode: AaMode,
+        style: TextStyle,
+    ) -> Vec<Paint<'static>> {
         if self.text.trim().is_empty() || size.0 == 0 || size.1 == 0 {
             self.last_bounds = vec2(12.0, self.params.size_px.max(12.0));
-            return out;
+            return Vec::new();
         }
         let (family, simulate_bold) = catalog.face(&self.params, style);
         let galley = catalog.layout(self, family.clone());
@@ -380,16 +394,12 @@ impl TextSession {
         };
         let scale = aa_mode.path_scale() * resolution as f32;
         let mut paths = self.paths(catalog, &galley, &family, simulate_bold, style, scale);
-        let coverage = text_coverage(&mut paths, size, aa_mode, style);
-        tolerance::blend_coverage_in_place(
-            &mut out,
-            size,
-            selection,
-            coverage.pixels(),
-            self.params.blend,
-            |_| self.color,
-        );
-        out
+        let color = self.color;
+        vec![Paint {
+            coverage: text_coverage(&mut paths, size, aa_mode, style),
+            color: Box::new(move |_| color),
+            blend: self.params.blend,
+        }]
     }
 
     /// The outlines of the glyphs and decoration lines of a layout, in canvas

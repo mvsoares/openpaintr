@@ -19,13 +19,15 @@ use super::{
     geometry::Affine,
     gradient_tool::snap_if,
     paint_dashed_line,
+    preview::{self, Paint},
+    selection::Bounds,
     selection::{Point, Selection},
     session::{
         HandleDrag, SessionOutcome, handle_response, paint_affine_box, resize_cursor,
         set_grab_cursor, track_handle_drag,
     },
     stroke_raster,
-    tolerance::{self, FillPattern, StrokeBlend},
+    tolerance::{FillPattern, StrokeBlend},
     view::CanvasViewport,
 };
 
@@ -387,6 +389,16 @@ impl<T: Copy + Default + PartialEq> CoverageMask<T> {
         Some(&mut self.data[start..start + width])
     }
 
+    /// The rectangle the mask covers, `None` if it is empty.
+    pub fn bounds(&self) -> Option<Bounds> {
+        (!self.data.is_empty()).then(|| {
+            (
+                (self.columns.start, self.rows.start),
+                (self.columns.end - 1, self.rows.end - 1),
+            )
+        })
+    }
+
     /// Every pixel with a value other than zero, row by row.
     pub fn pixels(&self) -> impl Iterator<Item = (Point, T)> + '_ {
         self.data
@@ -620,6 +632,13 @@ impl LineCurveSession {
         aa_mode: AaMode,
     ) -> Vec<Pixel> {
         let mut out = base_layer.to_vec();
+        let paints = self.paints(size, aa_mode);
+        preview::apply(&mut out, preview::whole(size), selection, &paints);
+        out
+    }
+
+    /// What the line paints on the canvas.
+    pub fn paints(&self, size: Point, aa_mode: AaMode) -> Vec<Paint<'_>> {
         let mut path = GfxPath::default();
         let scale = aa_mode.path_scale();
         let s = |v: Vec2| (v.x * scale, v.y * scale);
@@ -650,16 +669,11 @@ impl LineCurveSession {
             self.params.end_cap.code(),
         );
         dash_stroke(&mut path, &style);
-        let coverage = rasterize_path(&mut path, RULE_NONZERO, size, aa_mode);
-        tolerance::blend_coverage_in_place(
-            &mut out,
-            size,
-            selection,
-            coverage.pixels(),
-            self.params.blend,
-            |_| self.color,
-        );
-        out
+        vec![Paint {
+            coverage: rasterize_path(&mut path, RULE_NONZERO, size, aa_mode),
+            color: Box::new(|_| self.color),
+            blend: self.params.blend,
+        }]
     }
 
     pub fn handles(&mut self, viewport: CanvasViewport, ui: &egui::Ui) -> SessionOutcome {
@@ -843,15 +857,23 @@ impl ShapeSession {
         aa_mode: AaMode,
     ) -> Vec<Pixel> {
         let mut out = base_layer.to_vec();
+        let paints = self.paints(size, aa_mode);
+        preview::apply(&mut out, preview::whole(size), selection, &paints);
+        out
+    }
+
+    /// What the shape paints on the canvas: its fill, then its outline.
+    pub fn paints(&self, size: Point, aa_mode: AaMode) -> Vec<Paint<'_>> {
+        let mut paints = Vec::new();
         let (min, max) = self.bounds;
         if self.params.kind != ShapeKind::Freeform
             && (max.x - min.x).abs() < 0.5
             && (max.y - min.y).abs() < 0.5
         {
-            return out;
+            return paints;
         }
         if self.params.kind == ShapeKind::Freeform && self.freeform_pts.len() < 2 {
-            return out;
+            return paints;
         }
 
         let scale = aa_mode.path_scale();
@@ -885,14 +907,11 @@ impl ShapeSession {
             } else {
                 self.outline_color
             };
-            tolerance::blend_coverage_in_place(
-                &mut out,
-                size,
-                selection,
-                fill.pixels(),
-                self.params.blend,
-                |pt| self.params.pattern.sample(pt.0, pt.1, fg, bg),
-            );
+            paints.push(Paint {
+                coverage: fill,
+                color: Box::new(move |pt| self.params.pattern.sample(pt.0, pt.1, fg, bg)),
+                blend: self.params.blend,
+            });
         }
         if do_outline {
             let style = stroke_style(
@@ -904,16 +923,13 @@ impl ShapeSession {
             );
             dash_stroke(&mut fill_path, &style);
             let stroke = rasterize_path(&mut fill_path, RULE_NONZERO, size, aa_mode);
-            tolerance::blend_coverage_in_place(
-                &mut out,
-                size,
-                selection,
-                stroke.pixels(),
-                self.params.blend,
-                |_| self.outline_color,
-            );
+            paints.push(Paint {
+                coverage: stroke,
+                color: Box::new(|_| self.outline_color),
+                blend: self.params.blend,
+            });
         }
-        out
+        paints
     }
 
     pub fn handles(&mut self, viewport: CanvasViewport, ui: &egui::Ui) -> SessionOutcome {

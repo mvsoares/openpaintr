@@ -439,6 +439,12 @@ impl Document {
             .map(|layer| (layer.visible, layer.opacity))
     }
 
+    /// A stamp that changes whenever the layer may have, and that no other
+    /// layer state shares.
+    pub fn layer_revision(&self, layer: usize) -> Option<u64> {
+        self.layers.get(layer).map(|layer| layer.revision)
+    }
+
     pub fn layer_blend_id(&self, layer: usize) -> Option<u8> {
         self.layers.get(layer).map(|layer| layer.blend)
     }
