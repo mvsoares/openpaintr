@@ -86,15 +86,19 @@ impl Screen {
             Some(session) => session.render_layer_preview(fonts, source, size, selection, settings),
             None => None,
         };
-        match preview {
-            None => tab.editor.document.composite(),
-            Some(mut preview) => {
-                tab.editor.document.swap_layer_pixels(layer, &mut preview)?;
-                let composite = tab.editor.document.composite();
-                tab.editor.document.swap_layer_pixels(layer, &mut preview)?;
-                composite
-            }
+        let Some(mut preview) = preview else {
+            return tab.editor.document.composite();
+        };
+        // A copy holds the previewed layer: touching the document itself would
+        // make the app redraw the whole canvas on the next frame.
+        let document = &tab.editor.document;
+        let mut copy = Document::new(size.0, size.1)?;
+        for index in 0..document.layer_count() {
+            copy.insert_layer_data(index + 1, document.clone_layer_data(index)?)?;
         }
+        copy.remove_layer(0)?;
+        copy.swap_layer_pixels(layer, &mut preview)?;
+        copy.composite()
     }
 
     /// Shows the next frame after a change and checks it.
