@@ -80,21 +80,8 @@ fn state(editor: &Editor) -> Hash {
 }
 
 /// A Clone Stamp stroke that copies the active layer as it is when it starts.
-fn clone_spec(
-    editor: &Editor,
-    offset: (i64, i64),
-    blend: StrokeBlend,
-    hardness: u8,
-    spacing: u8,
-) -> StrokeSpec {
-    let source_pixels = editor
-        .document
-        .layer_pixels(editor.selected)
-        .expect("layer")
-        .to_vec();
+fn clone_spec(offset: (i64, i64), blend: StrokeBlend, hardness: u8, spacing: u8) -> StrokeSpec {
     StrokeSpec::Clone {
-        source_pixels,
-        source_size: editor.document.dimensions(),
         offset,
         blend,
         hardness,
@@ -173,7 +160,7 @@ fn edit(editor: &mut Editor, random: &mut Random) -> io::Result<&'static str> {
                 i64::from(random.below(13)) - 6,
                 i64::from(random.below(13)) - 6,
             );
-            let spec = clone_spec(editor, offset, blend, 80, 15);
+            let spec = clone_spec(offset, blend, 80, 15);
             stroke(editor, random, spec);
             "clone"
         }
@@ -387,7 +374,7 @@ fn clone_stamp_results_are_identical() -> io::Result<()> {
                             .collect();
                         editor.document.swap_layer_pixels(0, &mut pixels)?;
                         editor.selection = selected.then(|| selection.clone());
-                        let spec = clone_spec(&editor, offset, blend, hardness, spacing);
+                        let spec = clone_spec(offset, blend, hardness, spacing);
                         editor.begin_stroke_with(spec, 13, aa_mode);
                         // The path crosses itself and revisits its sources.
                         for point in [(10, 10), (60, 40), (60, 10), (12, 42), (40, 25), (41, 25)] {

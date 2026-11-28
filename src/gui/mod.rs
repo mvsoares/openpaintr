@@ -3666,18 +3666,8 @@ impl App {
                                                     i64::from(anchor.1) - i64::from(start_pt.1),
                                                 ));
                                                 self.tab_mut().clone_offset = Some(offset);
-                                                let selected = self.tab().editor.selected;
-                                                let source_pixels = self
-                                                    .tab()
-                                                    .editor
-                                                    .document
-                                                    .layer_pixels(selected)
-                                                    .expect("active layer")
-                                                    .to_vec();
                                                 Some((
                                                     StrokeSpec::Clone {
-                                                        source_pixels,
-                                                        source_size: (width, height),
                                                         offset,
                                                         blend: self.stroke_blend,
                                                         hardness: self.hardness,
@@ -5796,14 +5786,10 @@ mod tests {
             app.tab().editor.document.pixel(1, 10, 10),
             Some(Pixel::default())
         );
-
         // Clone stamp from layer 1 pixel (2, 2) to (8, 8)
-        let src = app.tab().editor.document.layer_pixels(1).unwrap().to_vec();
         let aa_mode = app.settings.antialiasing;
         app.tab_mut().editor.begin_stroke_with(
             StrokeSpec::Clone {
-                source_pixels: src,
-                source_size: (16, 16),
                 offset: (-6, -6),
                 blend: StrokeBlend::Normal,
                 hardness: 100,

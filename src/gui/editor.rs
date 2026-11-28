@@ -413,9 +413,9 @@ pub enum StrokeSpec {
         hardness: u8,
         spacing: u8,
     },
+    /// Copies the layer as it was when the stroke started.
     Clone {
-        source_pixels: Vec<Pixel>,
-        source_size: Point,
+        /// From the painted pixel to the copied one.
         offset: (i64, i64),
         blend: StrokeBlend,
         hardness: u8,
@@ -451,7 +451,29 @@ impl StrokeSpec {
         }
     }
 
-    fn apply_pixel(&self, (x, y): Point, before: Pixel, stroke_alpha: u8, sel_cov: u8) -> Pixel {
+    /// The pixel that Clone Stamp copies onto `point`, if the canvas has it.
+    fn source_of(&self, (x, y): Point, canvas: Point) -> Option<Point> {
+        let Self::Clone { offset, .. } = self else {
+            return None;
+        };
+        let within =
+            |value: i64, limit: u32| u32::try_from(value).ok().filter(|&value| value < limit);
+        Some((
+            within(i64::from(x) + offset.0, canvas.0)?,
+            within(i64::from(y) + offset.1, canvas.1)?,
+        ))
+    }
+
+    /// The new value of a pixel that was `before` when the stroke started.
+    /// `source` is the original value of the pixel Clone Stamp copies.
+    fn apply_pixel(
+        &self,
+        (x, y): Point,
+        before: Pixel,
+        stroke_alpha: u8,
+        sel_cov: u8,
+        source: Option<Pixel>,
+    ) -> Pixel {
         let eff = mul_u8(stroke_alpha, sel_cov);
         if eff == 0 {
             return before;
@@ -490,23 +512,9 @@ impl StrokeSpec {
                 };
                 tolerance::blend_covered(recolored, before, eff, StrokeBlend::Overwrite)
             }
-            Self::Clone {
-                source_pixels,
-                source_size,
-                offset,
-                blend,
-                ..
-            } => {
-                let Some(fg) = geometry::pixel_checked(
-                    source_pixels,
-                    *source_size,
-                    i64::from(x) + offset.0,
-                    i64::from(y) + offset.1,
-                ) else {
-                    return before;
-                };
+            Self::Clone { blend, .. } => source.map_or(before, |fg| {
                 tolerance::blend_covered(fg, before, eff, *blend)
-            }
+            }),
         }
     }
 }
@@ -569,12 +577,13 @@ impl Stroke {
         tile.entries[slot] = (before, mask, alpha, sel_cov);
     }
 
-    fn into_changes(self) -> Vec<PixelChange> {
+    /// The pixels the stroke changed, given the layer as it painted it.
+    fn into_changes(self, layer: &[Pixel], width: u32) -> Vec<PixelChange> {
         let mut pixels = Vec::new();
         for tile in self.tiles.into_values() {
             for point in tile.touched {
-                let (before, _mask, alpha, sel_cov) = tile.entries[StrokeTile::slot(point)];
-                let after = self.spec.apply_pixel(point, before, alpha, sel_cov);
+                let before = tile.entries[StrokeTile::slot(point)].0;
+                let after = layer[point.1 as usize * width as usize + point.0 as usize];
                 if before != after {
                     pixels.push((point, before, after));
                 }
@@ -1692,7 +1701,16 @@ impl Editor {
             if combined_mask == entry.1 && combined_alpha == entry.2 {
                 return;
             }
-            let next = st.spec.apply_pixel(pt, entry.0, combined_alpha, entry.3);
+            // The source as it was before the stroke: the stroke keeps the
+            // original of every pixel it has painted.
+            let source = st.spec.source_of(pt, dimensions).and_then(|source| {
+                st.get(source)
+                    .map(|original| original.0)
+                    .or_else(|| doc.pixel(st.layer, source.0, source.1))
+            });
+            let next = st
+                .spec
+                .apply_pixel(pt, entry.0, combined_alpha, entry.3, source);
             if next != entry.0 || combined_alpha != entry.2 || combined_mask != entry.1 {
                 st.insert(pt, entry.0, combined_mask, combined_alpha, entry.3);
             }
@@ -1783,7 +1801,11 @@ impl Editor {
         };
         let label = stroke.spec.label();
         let layer = stroke.layer;
-        let changes = stroke.into_changes();
+        let width = self.document.dimensions().0;
+        let Some(painted) = self.document.layer_pixels(layer) else {
+            return;
+        };
+        let changes = stroke.into_changes(painted, width);
         if !changes.is_empty()
             && let Err(error) = self.record_applied(label, layer, changes)
         {
