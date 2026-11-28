@@ -173,8 +173,9 @@ impl Document {
                     msg::PDN_LAYER_NAME_MODE,
                 ));
             }
-            let mut px = try_vec_with_capacity(layer.pixels.len() * 4)?;
-            for &pixel in layer.pixels.iter() {
+            let source: &[Pixel] = &layer.pixels;
+            let mut px = try_vec_with_capacity(source.len() * 4)?;
+            for &pixel in source {
                 px.extend_from_slice(&pixel.to_bgra());
             }
             surfaces.push(Surface {
