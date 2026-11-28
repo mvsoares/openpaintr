@@ -229,6 +229,25 @@ impl Edit {
         }
     }
 
+    /// The selection this edit replaced, if it changes the selection. Valid
+    /// once the edit has been applied.
+    fn replaced_selection(&self) -> Option<Option<&Selection>> {
+        match self {
+            Self::Raster { selection, .. }
+            | Self::RasterRect { selection, .. }
+            | Self::LayerPixels { selection, .. } => selection.as_ref().map(Option::as_ref),
+            Self::Selection { before, .. } => Some(before.as_ref()),
+            Self::Document {
+                other_selection, ..
+            } => Some(other_selection.as_ref()),
+            Self::LayerInserted { prev_selection, .. } => Some(prev_selection.as_ref()),
+            Self::LayerRemoved { .. }
+            | Self::LayerMoved { .. }
+            | Self::LayerMergedDown { .. }
+            | Self::LayerMetadata { .. } => None,
+        }
+    }
+
     fn touches_pixels(&self) -> bool {
         !matches!(self, Self::Selection { .. })
     }
@@ -1832,7 +1851,17 @@ impl Editor {
             self.next_revision += 1;
         }
         self.layer_changes.note(&edit);
-        let bytes = edit.approx_bytes();
+        // Each entry accounts for the mask it introduced: the one it replaced
+        // was introduced, and counted, by an earlier entry.
+        let new_mask = match (edit.replaced_selection(), &self.selection) {
+            (Some(replaced), Some(current))
+                if !replaced.is_some_and(|replaced| current.shares_mask(replaced)) =>
+            {
+                current.mask_bytes()
+            }
+            _ => 0,
+        };
+        let bytes = edit.approx_bytes() + new_mask;
         self.undo_bytes += bytes;
         self.undo.push_back(HistoryEntry {
             edit,
@@ -1937,6 +1966,60 @@ mod tests {
 
     /// Pins the undo contents of a merge, whose blending architecture plan
     /// item 2.1 rewrites.
+    /// Memory a mask needs, from its coverage alone: a 64 x 64 tile for every
+    /// block that is neither empty nor full.
+    fn mixed_tile_bytes(selection: &Selection, size: Point) -> usize {
+        let mut tiles = 0;
+        for top in (0..size.1).step_by(64) {
+            for left in (0..size.0).step_by(64) {
+                let (mut empty, mut full) = (true, true);
+                for y in top..(top + 64).min(size.1) {
+                    for x in left..(left + 64).min(size.0) {
+                        let coverage = selection.coverage_u8((x, y));
+                        empty &= coverage == 0;
+                        full &= coverage == 255;
+                    }
+                }
+                tiles += usize::from(!empty && !full);
+            }
+        }
+        tiles * 4096
+    }
+
+    #[test]
+    fn history_accounts_for_selection_masks() -> io::Result<()> {
+        let size = (2048, 1536);
+        let mut editor = Editor::new(Document::new(size.0, size.1)?);
+        let mut expected = 0;
+        for step in 0..8_u32 {
+            let selection = Selection::lasso_with_aa(
+                size,
+                &[
+                    (step * 40, 20),
+                    (2000, 100 + step * 90),
+                    (1500 - step * 100, 1500),
+                    (50, 900),
+                ],
+                AaMode::Ssaa4x4,
+            )?
+            .feather_with_aa(size, (step * 7) as u8, AaMode::Ssaa4x4)?;
+            expected += mixed_tile_bytes(&selection, size);
+            editor.set_selection(Some(selection), "selection");
+        }
+        // Entries that keep the selection add nothing.
+        editor.add_layer()?;
+        editor.set_selection(None, "deselect");
+        let layer = (size.0 * size.1) as usize * 4;
+        let reported = editor.undo_bytes();
+        assert!(reported > expected / 2 && expected > 1_000_000);
+        // The added layer's entry holds no pixels while it is applied.
+        assert!(
+            reported.abs_diff(expected) * 10 <= expected,
+            "reported {reported}, measured {expected}, layer {layer}"
+        );
+        Ok(())
+    }
+
     #[test]
     fn history_stores_only_what_a_change_needs() -> io::Result<()> {
         let size = (2560_u32, 1440_u32);

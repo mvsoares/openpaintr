@@ -99,6 +99,26 @@ impl std::fmt::Debug for Mask {
 }
 
 impl Mask {
+    /// A finished mask, holding memory only for tiles that are neither empty
+    /// nor full.
+    fn into_region(mut self) -> Region {
+        let before = self.inner.count_tiles().0;
+        self.inner.optimize();
+        if self.inner.count_tiles().0 < before {
+            // Freed tiles stay in the mask's pool; a copy leaves them behind.
+            self.inner = self.inner.clone();
+        }
+        Region::Mask(Rc::new(self))
+    }
+
+    /// Memory held by the tiles and the table of tiles.
+    fn heap_bytes(&self) -> usize {
+        const TILE_BYTES: usize = 64 * 64;
+        const SLOT_BYTES: usize = 8;
+        let slots = self.inner.tiles_x() as usize * self.inner.tiles_y() as usize;
+        self.inner.count_tiles().0 as usize * TILE_BYTES + slots * SLOT_BYTES
+    }
+
     fn empty(size: Point) -> io::Result<Self> {
         let inner = TMask::new(size.0, size.1)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, tr("invalid-mask-size")))?;
@@ -184,9 +204,8 @@ impl Selection {
                 }
             }
         }
-        mask.inner.optimize();
         Ok(Self {
-            region: Region::Mask(Rc::new(mask)),
+            region: mask.into_region(),
             inverted: false,
             aa_mode: AaMode::default(),
         })
@@ -239,9 +258,8 @@ impl Selection {
                 }
             }
         }
-        mask.inner.optimize();
         Ok(Self {
-            region: Region::Mask(Rc::new(mask)),
+            region: mask.into_region(),
             inverted: false,
             aa_mode,
         })
@@ -262,10 +280,9 @@ impl Selection {
         if !contiguous {
             return Self::from_predicate(size, matches);
         }
-        let mut mask = Self::visit_connected(size, seed, &mut matches, |_| {})?;
-        mask.inner.optimize();
+        let mask = Self::visit_connected(size, seed, &mut matches, |_| {})?;
         Ok(Self {
-            region: Region::Mask(Rc::new(mask)),
+            region: mask.into_region(),
             inverted: false,
             aa_mode: AaMode::default(),
         })
@@ -345,9 +362,8 @@ impl Selection {
         };
         let src = self.to_tmask(size)?;
         dst.combine(&src, mode.tmask_op());
-        dst.optimize();
         Ok(Self {
-            region: Region::Mask(Rc::new(Mask { inner: dst })),
+            region: Mask { inner: dst }.into_region(),
             inverted: false,
             aa_mode,
         })
@@ -389,9 +405,8 @@ impl Selection {
             |(x, y)| self.coverage_u8((origin.0 + x, origin.1 + y)),
             |(x, y), coverage| mask.set((origin.0 + x, origin.1 + y), coverage),
         )?;
-        mask.inner.optimize();
         Ok(Self {
-            region: Region::Mask(Rc::new(mask)),
+            region: mask.into_region(),
             inverted: false,
             aa_mode,
         })
@@ -462,6 +477,22 @@ impl Selection {
                 }
                 result
             }
+        }
+    }
+
+    /// Memory held by the selection's mask, if it has one.
+    pub fn mask_bytes(&self) -> usize {
+        match &self.region {
+            Region::Mask(mask) => mask.heap_bytes(),
+            Region::Shape(..) => 0,
+        }
+    }
+
+    /// Whether both selections hold the same mask allocation.
+    pub fn shares_mask(&self, other: &Self) -> bool {
+        match (&self.region, &other.region) {
+            (Region::Mask(mask), Region::Mask(other)) => Rc::ptr_eq(mask, other),
+            _ => false,
         }
     }
 
