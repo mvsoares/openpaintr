@@ -46,6 +46,11 @@ pub fn enum_combo<T: Copy + PartialEq>(
     enum_combo_box(ui, combo, value, options, label)
 }
 
+/// A combo box label that translates the key `key` gives each value.
+pub fn translated<T>(key: fn(T) -> &'static str) -> impl Fn(T) -> &'static str {
+    move |value| tr(key(value))
+}
+
 pub fn blend_mode_combo(ui: &mut egui::Ui, combo: egui::ComboBox, blend: &mut BlendMode) -> bool {
     let previous = *blend;
     combo

@@ -1,4 +1,6 @@
-use super::i18n::text as tr;
+use super::engine_messages::{
+    EMPTY_SELECTION, INVALID_PREVIEW_SIZE, MISSING_ACTIVE_LAYER, failed, invalid_input,
+};
 use openpaintr::{LayerMeta, LayerProps};
 use std::{
     borrow::Cow,
@@ -632,7 +634,30 @@ struct HistoryEntry {
     bytes: usize,
 }
 
+/// The names the editor gives the layers it creates.
+#[derive(Clone, Copy)]
+pub struct LayerNames {
+    /// A new layer, from the number it brings the document to.
+    pub numbered: fn(usize) -> String,
+    /// A duplicate, from the name of the original.
+    pub copy: fn(&str) -> String,
+    /// The layer holding pixels while they are being pasted.
+    pub paste_preview: fn() -> String,
+}
+
+/// English names.
+impl Default for LayerNames {
+    fn default() -> Self {
+        Self {
+            numbered: |number| format!("Layer {number}"),
+            copy: |original| format!("{original} (copy)"),
+            paste_preview: || "Paste preview".to_owned(),
+        }
+    }
+}
+
 pub struct Editor {
+    names: LayerNames,
     pub document: Document,
     pub selected: usize,
     pub selection: Option<Selection>,
@@ -648,8 +673,18 @@ pub struct Editor {
 }
 
 impl Editor {
+    /// An editor that names new layers in English.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the interface translates names")
+    )]
     pub fn new(document: Document) -> Self {
+        Self::with_names(document, LayerNames::default())
+    }
+
+    pub fn with_names(document: Document, names: LayerNames) -> Self {
         Self {
+            names,
             document,
             selected: 0,
             selection: None,
@@ -841,7 +876,7 @@ impl Editor {
                 let source = self
                     .document
                     .layer_pixels(layer)
-                    .ok_or_else(|| io::Error::other(tr("missing-active-layer")))?;
+                    .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))?;
                 let mut other = copy_rect(source, size.0, area)?;
                 let width = bounds_size(area).0;
                 for ((x, y), _, after) in changes {
@@ -882,12 +917,9 @@ impl Editor {
         let source = self
             .document
             .layer_pixels(layer)
-            .ok_or_else(|| io::Error::other(tr("missing-active-layer")))?;
+            .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))?;
         if after.len() != source.len() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                tr("invalid-preview-size"),
-            ));
+            return Err(invalid_input(INVALID_PREVIEW_SIZE));
         }
         let (changed, rect) = difference(source, &after, size.0);
         let storage = rect.map_or(Storage::Sparse, |rect| {
@@ -941,7 +973,7 @@ impl Editor {
     pub fn active_pixels(&self) -> io::Result<&[Pixel]> {
         self.document
             .layer_pixels(self.selected)
-            .ok_or_else(|| io::Error::other(tr("missing-active-layer")))
+            .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))
     }
 
     pub fn sample_buffer(&self, composite: bool) -> io::Result<Cow<'_, [Pixel]>> {
@@ -970,8 +1002,7 @@ impl Editor {
 
     pub fn insert_blank_layer(&mut self, index: usize) -> io::Result<()> {
         self.finish_stroke();
-        let name =
-            super::i18n::format_logical("layer-number", &[&(self.document.layer_count() + 1)]);
+        let name = (self.names.numbered)(self.document.layer_count() + 1);
         self.document.insert_blank_layer(index, name)?;
         let prev_selected = self.selected;
         self.record_inserted_layer("add-layer", index, prev_selected, self.selection.clone());
@@ -996,9 +1027,9 @@ impl Editor {
     pub fn duplicate_layer(&mut self, index: usize) -> io::Result<()> {
         self.finish_stroke();
         let prev_selected = self.selected;
-        let target = self.document.duplicate_layer_with_name(index, |name| {
-            super::i18n::format_logical("layer-copy", &[&name])
-        })?;
+        let target = self
+            .document
+            .duplicate_layer_with_name(index, |name| (self.names.copy)(name))?;
         self.record_inserted_layer(
             "duplicate-layer",
             target,
@@ -1359,7 +1390,7 @@ impl Editor {
         let (min, max) = match self.selection.as_ref() {
             Some(selection) => selection
                 .bounds(size)
-                .ok_or_else(|| io::Error::other(tr("empty-selection")))?,
+                .ok_or_else(|| failed(EMPTY_SELECTION))?,
             None => ((0, 0), (size.0 - 1, size.1 - 1)),
         };
         let source = self.sample_buffer(flattened)?;
@@ -1396,9 +1427,7 @@ impl Editor {
         let size = self.document.dimensions();
         let origin = image.clamped_origin(size);
         let mut pixels = blit_onto_blank(&image.pixels, image.size, size, origin)?;
-        let index = self
-            .document
-            .add_layer(super::i18n::logical_text("paste-in-progress"))?;
+        let index = self.document.add_layer((self.names.paste_preview)())?;
         self.document.swap_layer_pixels(index, &mut pixels)?;
         let prev_selected = self.selected;
         let prev_selection = self.selection.take();
@@ -1416,7 +1445,7 @@ impl Editor {
                 pixels.push(geometry::pixel(source, size, i64::from(sx), i64::from(sy)));
             }
         }
-        self.commit_buffer(pixels, None, operation.label())
+        self.commit_buffer(pixels, None, operation.label_key())
     }
 
     pub fn transform_mask(&mut self, transform: Affine) -> io::Result<()> {
@@ -1896,7 +1925,7 @@ impl Editor {
         let pixels = self
             .document
             .layer_pixels(layer)
-            .ok_or_else(|| io::Error::other(tr("missing-active-layer")));
+            .ok_or_else(|| failed(MISSING_ACTIVE_LAYER));
         let other = pixels.and_then(|pixels| copy_rect(pixels, size.0, area));
         let mut other = match other {
             Ok(other) => other,

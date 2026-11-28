@@ -8,6 +8,7 @@ mod command_bar;
 mod commands;
 mod dialogs;
 mod editor;
+mod engine_messages;
 mod feather;
 mod file_actions;
 mod flash;
@@ -22,6 +23,7 @@ mod menus;
 mod mouse_shortcuts;
 mod panels;
 mod preview;
+mod scripts;
 mod selection;
 mod session;
 mod shortcuts;
@@ -64,6 +66,7 @@ use text_tool::FontCatalog;
 use theme::CARD_GAP;
 use tool_settings::ToolSettings;
 use view::{ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR};
+use widgets::translated;
 use widgets::{enum_combo, max_canvas_side};
 use workspace::{Action, DocumentTab, PendingClose};
 
@@ -137,7 +140,7 @@ pub fn run() -> io::Result<()> {
             app.clipboard.attach_window(creation);
             app.locale = locale;
             creation.egui_ctx.set_fonts(i18n::fonts(locale));
-            app.font_catalog = FontCatalog::for_locale(locale);
+            app.font_catalog = FontCatalog::preferring(locale.prefers_simplified_chinese());
             app.locale.with(|| {
                 app.shortcuts = Shortcuts::from_user_files();
                 if let Some(error) = &app.shortcuts.storage_error {
@@ -364,7 +367,7 @@ impl App {
             None,
             &mut self.tool_settings.selection_combine,
             &Combine::ALL,
-            Combine::label,
+            translated(Combine::label_key),
         );
     }
 

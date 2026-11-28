@@ -1,4 +1,3 @@
-use super::i18n::text as tr;
 use std::{io, ops::Range};
 
 use openpaintr::{Document, Pixel};
@@ -16,11 +15,11 @@ pub enum Resampling {
 impl Resampling {
     pub const ALL: [Self; 3] = [Self::Nearest, Self::Antialiased, Self::Bilinear];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Nearest => tr("nearest"),
-            Self::Antialiased => tr("nearest-aa"),
-            Self::Bilinear => tr("bilinear"),
+            Self::Nearest => "nearest",
+            Self::Antialiased => "nearest-aa",
+            Self::Bilinear => "bilinear",
         }
     }
 }
@@ -35,7 +34,7 @@ pub enum Orthogonal {
 }
 
 impl Orthogonal {
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
             Self::FlipX => "flip-horizontal",
             Self::FlipY => "flip-vertical",

@@ -5,7 +5,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::{history_budget::HistoryMemory, i18n::text as tr, theme::Theme};
+use super::{history_budget::HistoryMemory, theme::Theme};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -18,10 +18,10 @@ pub enum AaMode {
 impl AaMode {
     pub const ALL: [Self; 2] = [Self::Analytical, Self::Ssaa4x4];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Analytical => tr("aa-analytical"),
-            Self::Ssaa4x4 => tr("aa-ssaa-4x4"),
+            Self::Analytical => "aa-analytical",
+            Self::Ssaa4x4 => "aa-ssaa-4x4",
         }
     }
 
@@ -47,10 +47,10 @@ pub enum TextStyle {
 impl TextStyle {
     pub const ALL: [Self; 2] = [Self::Sharp, Self::Smooth];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Sharp => tr("text-style-sharp"),
-            Self::Smooth => tr("text-style-smooth"),
+            Self::Sharp => "text-style-sharp",
+            Self::Smooth => "text-style-smooth",
         }
     }
 }

@@ -137,7 +137,9 @@ impl App {
                                     != locale.prefers_simplified_chinese()
                                 {
                                     ui.ctx().set_fonts(i18n::fonts(locale));
-                                    self.font_catalog = FontCatalog::for_locale(locale);
+                                    self.font_catalog = FontCatalog::preferring(
+                                        locale.prefers_simplified_chinese(),
+                                    );
                                 }
                                 self.locale = locale;
                                 self.notice = None;
@@ -158,7 +160,10 @@ impl App {
                     ui.menu_button(tr("antialiasing"), |ui| {
                         for mode in AaMode::ALL {
                             if ui
-                                .selectable_label(self.settings.antialiasing == mode, mode.label())
+                                .selectable_label(
+                                    self.settings.antialiasing == mode,
+                                    tr(mode.label_key()),
+                                )
                                 .clicked()
                             {
                                 if self.settings.antialiasing != mode {
@@ -194,7 +199,10 @@ impl App {
                     ui.menu_button(tr("text-style"), |ui| {
                         for style in TextStyle::ALL {
                             if ui
-                                .selectable_label(self.settings.text_style == style, style.label())
+                                .selectable_label(
+                                    self.settings.text_style == style,
+                                    tr(style.label_key()),
+                                )
                                 .clicked()
                             {
                                 if self.settings.text_style != style {
@@ -261,7 +269,7 @@ impl App {
             ui.menu_button(tr("paste-mask"), |ui| {
                 self.shortcut_item(ui, PasteMask, true);
                 for mode in super::selection::Combine::ALL.into_iter().skip(1) {
-                    if ui.button(mode.label()).clicked() {
+                    if ui.button(tr(mode.label_key())).clicked() {
                         self.paste_mask(mode);
                         ui.close();
                     }

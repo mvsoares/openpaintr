@@ -1,6 +1,6 @@
 //! Open documents: their tabs, switching, reordering, closing, and shared history budget.
 
-use super::editor::Editor;
+use super::editor::{Editor, LayerNames};
 use super::file_actions::{new_document, pick_image_file};
 use super::i18n::text as tr;
 use super::preview::PreviewState;
@@ -480,7 +480,7 @@ impl App {
 impl DocumentTab {
     pub(super) fn new(document: Document, name: String, project_path: Option<PathBuf>) -> Self {
         Self {
-            editor: Editor::new(document),
+            editor: Editor::with_names(document, translated_layer_names()),
             name,
             project_path,
             zoom: None,
@@ -522,5 +522,14 @@ impl DocumentTab {
         self.stroke_gesture = None;
         self.zoom_drag = None;
         self.pan_gesture = None;
+    }
+}
+
+/// Layer names in the interface language of the moment they are created.
+fn translated_layer_names() -> LayerNames {
+    LayerNames {
+        numbered: |number| i18n::format_logical("layer-number", &[&number]),
+        copy: |original| i18n::format_logical("layer-copy", &[&original]),
+        paste_preview: || i18n::logical_text("paste-in-progress").to_owned(),
     }
 }

@@ -2,6 +2,7 @@
 //! region that can differ from the previous frame is rendered, composited, and
 //! uploaded.
 
+use super::engine_messages::{MISSING_ACTIVE_LAYER, failed};
 use std::io;
 
 use openpaintr::{CompositeCache, Pixel, try_vec_with_capacity};
@@ -115,7 +116,7 @@ impl PreviewState {
         let source = editor
             .document
             .layer_pixels(layer)
-            .ok_or_else(|| io::Error::other(super::i18n::text("missing-active-layer")))?;
+            .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))?;
         let selection = editor.selection.as_ref();
         let revisions: Vec<u64> = (0..editor.document.layer_count())
             .filter_map(|index| editor.document.layer_revision(index))

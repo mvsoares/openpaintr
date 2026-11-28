@@ -1,4 +1,3 @@
-use super::i18n::text as tr;
 use openpaintr::{Pixel, mul_u8};
 
 use super::{
@@ -16,10 +15,10 @@ pub enum AlphaMatchMode {
 impl AlphaMatchMode {
     pub const ALL: [Self; 2] = [Self::Premultiplied, Self::Straight];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Premultiplied => tr("premultiplied-alpha"),
-            Self::Straight => tr("straight-alpha"),
+            Self::Premultiplied => "premultiplied-alpha",
+            Self::Straight => "straight-alpha",
         }
     }
 }
@@ -34,10 +33,10 @@ pub enum StrokeBlend {
 impl StrokeBlend {
     pub const ALL: [Self; 2] = [Self::Normal, Self::Overwrite];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Normal => tr("composite-stroke"),
-            Self::Overwrite => tr("overwrite"),
+            Self::Normal => "composite-stroke",
+            Self::Overwrite => "overwrite",
         }
     }
 }
@@ -67,16 +66,16 @@ impl FillPattern {
         Self::Grid,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Solid => tr("solid-color"),
-            Self::Horizontal => tr("horizontal-lines"),
-            Self::Vertical => tr("vertical-lines"),
-            Self::DiagonalUp => tr("diagonal-up"),
-            Self::DiagonalDown => tr("diagonal-down"),
-            Self::Checker => tr("checkerboard"),
-            Self::Dots => tr("dots"),
-            Self::Grid => tr("grid"),
+            Self::Solid => "solid-color",
+            Self::Horizontal => "horizontal-lines",
+            Self::Vertical => "vertical-lines",
+            Self::DiagonalUp => "diagonal-up",
+            Self::DiagonalDown => "diagonal-down",
+            Self::Checker => "checkerboard",
+            Self::Dots => "dots",
+            Self::Grid => "grid",
         }
     }
 

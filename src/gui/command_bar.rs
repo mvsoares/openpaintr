@@ -95,7 +95,7 @@ impl App {
                         t.affine.degrees,
                     );
                     ui.label(theme.muted_label(tr("transform-field")));
-                    ui.label(theme.section_label(target.short_label()));
+                    ui.label(theme.section_label(tr(target.short_label_key())));
                     if target != TransformTarget::Mask {
                         let prev = method;
                         geometry_dialogs::resampling_selector(ui, &mut method);

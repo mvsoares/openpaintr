@@ -9,7 +9,7 @@ pub struct Diagnostic {
 /// A stable localization key with its English fallback text, which matches
 /// `translations/en-us.json` (checked by a test).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Message {
+pub struct Message {
     pub key: &'static str,
     pub text: &'static str,
 }
@@ -57,7 +57,8 @@ pub(crate) mod msg {
 }
 
 impl Diagnostic {
-    pub(crate) fn io(kind: io::ErrorKind, message: Message) -> io::Error {
+    /// An I/O error that carries `message`, for the interface to translate.
+    pub fn io(kind: io::ErrorKind, message: Message) -> io::Error {
         io::Error::new(
             kind,
             Self {

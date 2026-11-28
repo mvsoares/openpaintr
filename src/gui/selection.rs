@@ -1,5 +1,5 @@
 use super::app_settings::AaMode;
-use super::i18n::text as tr;
+use super::engine_messages::{INVALID_MASK_SIZE, invalid_input};
 use std::{collections::VecDeque, io, sync::Arc};
 
 use gfx::path::Path as GfxPath;
@@ -39,12 +39,12 @@ impl Combine {
         Self::Xor,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Replace => tr("replace"),
-            Self::Add => tr("add"),
-            Self::Subtract => tr("subtract"),
-            Self::Intersect => tr("intersect"),
+            Self::Replace => "replace",
+            Self::Add => "add",
+            Self::Subtract => "subtract",
+            Self::Intersect => "intersect",
             Self::Xor => "XOR",
         }
     }
@@ -120,8 +120,7 @@ impl Mask {
     }
 
     fn empty(size: Point) -> io::Result<Self> {
-        let inner = TMask::new(size.0, size.1)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, tr("invalid-mask-size")))?;
+        let inner = TMask::new(size.0, size.1).ok_or_else(|| invalid_input(INVALID_MASK_SIZE))?;
         Ok(Self { inner })
     }
 

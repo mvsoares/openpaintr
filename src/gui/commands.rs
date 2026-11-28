@@ -166,7 +166,7 @@ impl App {
                 };
                 let selected = self.tab().editor.selected;
                 let result = geometry::orthogonal(&self.tab().editor.document, operation);
-                self.install_geometry(result, selected, operation.label());
+                self.install_geometry(result, selected, operation.label_key());
             }
             Flatten => {
                 let result = self

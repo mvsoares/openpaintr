@@ -1,4 +1,4 @@
-use super::i18n::text as tr;
+use super::scripts;
 use std::{fs, path::Path, sync::Arc};
 
 use eframe::egui::{
@@ -16,7 +16,6 @@ use super::{
     app_settings::{AaMode, TextStyle},
     canvas::overlays::paint_dashed_line,
     glyph_outlines::OutlineFonts,
-    i18n,
     preview::{self, Paint},
     selection::{Point, Selection},
     session::{
@@ -39,11 +38,11 @@ pub enum TextAlign {
 impl TextAlign {
     pub const ALL: [Self; 3] = [Self::Left, Self::Center, Self::Right];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Left => tr("left-align"),
-            Self::Center => tr("center-align"),
-            Self::Right => tr("right-align"),
+            Self::Left => "left-align",
+            Self::Center => "center-align",
+            Self::Right => "right-align",
         }
     }
 
@@ -64,15 +63,17 @@ pub struct FontCatalog {
     outlines: OutlineFonts,
 }
 
-/// Built-in family IDs; shown through `family_label` translations.
+/// Built-in family IDs; [`family_label_key`] gives their translations.
 pub const DEFAULT_FAMILY: &str = "Default (Sans)";
 pub const MONOSPACE_FAMILY: &str = "Monospace";
 
-pub fn family_label(family: &str) -> &str {
+/// The translation key of a built-in family's name; other families are shown
+/// by their own names.
+pub fn family_label_key(family: &str) -> Option<&'static str> {
     match family {
-        DEFAULT_FAMILY => tr("default-sans"),
-        MONOSPACE_FAMILY => tr("monospace"),
-        name => name,
+        DEFAULT_FAMILY => Some("default-sans"),
+        MONOSPACE_FAMILY => Some("monospace"),
+        _ => None,
     }
 }
 
@@ -84,11 +85,13 @@ impl Default for FontCatalog {
 
 impl FontCatalog {
     pub fn new() -> Self {
-        Self::for_locale(i18n::Locale::default())
+        Self::preferring(false)
     }
 
-    pub fn for_locale(locale: i18n::Locale) -> Self {
-        let mut defs = i18n::fonts(locale);
+    /// The fonts of the system and the bundled ones, with Chinese forms of
+    /// shared characters first if `simplified_chinese`.
+    pub fn preferring(simplified_chinese: bool) -> Self {
+        let mut defs = scripts::fonts(simplified_chinese);
         let mut families = vec![DEFAULT_FAMILY.to_owned(), MONOSPACE_FAMILY.to_owned()];
         // Family name, regular file, and bold file.
         let candidates = [
@@ -200,7 +203,7 @@ impl FontCatalog {
         let text = if session.text.is_empty() {
             " ".to_owned()
         } else {
-            i18n::display(&session.text).into_owned()
+            scripts::display(&session.text).into_owned()
         };
         let color = Color32::WHITE;
         let line_w = (session.params.size_px * 0.075).max(1.0);

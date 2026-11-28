@@ -4,6 +4,7 @@ use super::dialogs::modal;
 use super::geometry::Resampling;
 use super::i18n::text as tr;
 use super::selection::Point;
+use super::widgets::translated;
 use super::widgets::{dimension_inputs, enum_combo, max_canvas_side, max_texture_side};
 use super::{App, geometry};
 use eframe::egui;
@@ -33,7 +34,7 @@ pub(super) fn resampling_selector(ui: &mut egui::Ui, method: &mut Resampling) {
         None,
         method,
         &Resampling::ALL,
-        Resampling::label,
+        translated(Resampling::label_key),
     );
 }
 

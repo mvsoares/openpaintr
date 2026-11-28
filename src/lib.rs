@@ -14,8 +14,8 @@ mod parallel;
 mod pdn_io;
 mod png_io;
 
-pub use diagnostic::Diagnostic;
-use diagnostic::{Message, msg};
+use diagnostic::msg;
+pub use diagnostic::{Diagnostic, Message};
 pub use layer::{BlendMode, LayerMeta, LayerProps};
 pub(crate) use limits::check_layer_pixel_limit;
 pub use limits::{MAX_IMAGE_SIDE, MAX_PIXELS, check_image_dimensions, image_too_large};

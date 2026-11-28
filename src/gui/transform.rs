@@ -1,4 +1,3 @@
-use super::i18n::text as tr;
 use eframe::egui::{self, CursorIcon, PointerButton, Vec2, vec2};
 
 use super::{
@@ -20,11 +19,11 @@ pub enum TransformTarget {
 }
 
 impl TransformTarget {
-    pub fn short_label(self) -> &'static str {
+    pub fn short_label_key(self) -> &'static str {
         match self {
-            Self::Mask => tr("move-selection"),
-            Self::Pixels => tr("move-pixels"),
-            Self::Layer => tr("transform-layer"),
+            Self::Mask => "move-selection",
+            Self::Pixels => "move-pixels",
+            Self::Layer => "transform-layer",
         }
     }
 }

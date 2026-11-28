@@ -371,3 +371,28 @@ fn phase1_five_workflows_end_to_end() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn new_layer_names_and_engine_errors_follow_the_interface_language() -> io::Result<()> {
+    for locale in i18n::Locale::all() {
+        let mut driver = TestDriver::new(Document::new(8, 8)?);
+        driver.app.locale = locale;
+        locale.with(|| -> io::Result<()> {
+            let editor = &mut driver.app.tab_mut().editor;
+            editor.add_layer()?;
+            editor.duplicate_layer(1)?;
+            let numbered = i18n::format_logical("layer-number", &[&2]);
+            let copy = i18n::format_logical("layer-copy", &[&numbered]);
+            assert_eq!(editor.document.layer_name(1), Some(numbered.as_str()));
+            assert_eq!(editor.document.layer_name(2), Some(copy.as_str()));
+            // An error of the editing engine, shown in this language.
+            let error = editor
+                .commit_layer_preview(Vec::new(), "gradient")
+                .expect_err("a preview of the wrong size");
+            assert_eq!(i18n::error_message(&error), tr("invalid-preview-size"));
+            assert_eq!(error.to_string(), "Invalid preview size");
+            Ok(())
+        })?;
+    }
+    Ok(())
+}

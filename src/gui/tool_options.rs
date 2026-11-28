@@ -10,6 +10,7 @@ use super::vector_tools::{
     ShapeParams,
 };
 use super::widgets::enum_combo;
+use super::widgets::translated;
 use super::{App, MAX_BRUSH_DIAMETER, MAX_OUTLINE_THICKNESS, text_tool, tool_icons, tools};
 use eframe::egui;
 use eframe::egui::RichText;
@@ -101,7 +102,7 @@ impl App {
             Some(125.0),
             &mut self.tool_settings.alpha_match,
             &AlphaMatchMode::ALL,
-            AlphaMatchMode::label,
+            translated(AlphaMatchMode::label_key),
         );
     }
 
@@ -139,7 +140,7 @@ impl App {
             Some(110.0),
             pattern,
             &FillPattern::ALL,
-            FillPattern::label,
+            translated(FillPattern::label_key),
         )
     }
 
@@ -154,7 +155,7 @@ impl App {
             Some(90.0),
             blend,
             &StrokeBlend::ALL,
-            StrokeBlend::label,
+            translated(StrokeBlend::label_key),
         )
     }
 
@@ -166,7 +167,7 @@ impl App {
             Some(115.0),
             &mut p.shape,
             &GradientShape::ALL,
-            GradientShape::label,
+            translated(GradientShape::label_key),
         );
         changed |= enum_combo(
             ui,
@@ -174,7 +175,7 @@ impl App {
             Some(96.0),
             &mut p.repeat,
             &GradientRepeat::ALL,
-            GradientRepeat::label,
+            translated(GradientRepeat::label_key),
         );
         changed |= enum_combo(
             ui,
@@ -182,7 +183,7 @@ impl App {
             Some(98.0),
             &mut p.channel_mode,
             &GradientChannelMode::ALL,
-            GradientChannelMode::label,
+            translated(GradientChannelMode::label_key),
         );
         changed |= ui.checkbox(&mut p.dither, tr("dither")).changed();
         changed | Self::blend_selector(ui, "grad_blend", &mut p.blend)
@@ -196,7 +197,7 @@ impl App {
             Some(100.0),
             &mut p.kind,
             &CurveKind::ALL,
-            CurveKind::label,
+            translated(CurveKind::label_key),
         );
         changed |= ui
             .add(egui::Slider::new(&mut p.thickness, 1..=MAX_OUTLINE_THICKNESS).suffix(" px"))
@@ -207,7 +208,7 @@ impl App {
             Some(105.0),
             &mut p.dash,
             &DashPreset::ALL,
-            DashPreset::label,
+            translated(DashPreset::label_key),
         );
         changed |= enum_combo(
             ui,
@@ -215,7 +216,7 @@ impl App {
             Some(96.0),
             &mut p.start_cap,
             &LineCapStyle::ALL,
-            LineCapStyle::label,
+            translated(LineCapStyle::label_key),
         );
         changed |= enum_combo(
             ui,
@@ -223,7 +224,7 @@ impl App {
             Some(96.0),
             &mut p.end_cap,
             &LineCapStyle::ALL,
-            LineCapStyle::label,
+            translated(LineCapStyle::label_key),
         );
         changed | Self::blend_selector(ui, "line_blend", &mut p.blend)
     }
@@ -234,12 +235,12 @@ impl App {
         tool_icons::paint_shape_icon(ui, p.kind);
         egui::ComboBox::from_id_salt("shape_kind")
             .width(132.0)
-            .selected_text(p.kind.label())
+            .selected_text(tr(p.kind.label_key()))
             .show_ui(ui, |ui| {
                 for fam in ShapeFamily::ALL {
-                    ui.label(RichText::new(fam.label()).strong().size(11.0));
+                    ui.label(RichText::new(tr(fam.label_key())).strong().size(11.0));
                     for k in ShapeKind::ALL.iter().copied().filter(|k| k.family() == fam) {
-                        ui.selectable_value(&mut p.kind, k, k.label());
+                        ui.selectable_value(&mut p.kind, k, tr(k.label_key()));
                     }
                     ui.separator();
                 }
@@ -251,7 +252,7 @@ impl App {
             Some(120.0),
             &mut p.fill_mode,
             &ShapeFillMode::ALL,
-            ShapeFillMode::label,
+            translated(ShapeFillMode::label_key),
         );
         changed |= ui
             .add(egui::Slider::new(&mut p.thickness, 1..=MAX_OUTLINE_THICKNESS).suffix(" px"))
@@ -278,10 +279,10 @@ impl App {
         let prev_f = p.family.clone();
         egui::ComboBox::from_id_salt("text_family")
             .width(115.0)
-            .selected_text(text_tool::family_label(&p.family))
+            .selected_text(family_name(&p.family))
             .show_ui(ui, |ui| {
                 for fam in families {
-                    ui.selectable_value(&mut p.family, fam.clone(), text_tool::family_label(fam));
+                    ui.selectable_value(&mut p.family, fam.clone(), family_name(fam));
                 }
             });
         changed |= p.family != prev_f;
@@ -313,7 +314,7 @@ impl App {
             Some(82.0),
             &mut p.align,
             &TextAlign::ALL,
-            TextAlign::label,
+            translated(TextAlign::label_key),
         );
         changed | Self::blend_selector(ui, "text_blend", &mut p.blend)
     }
@@ -330,4 +331,8 @@ pub(super) fn labeled_slider<N: egui::emath::Numeric>(
 ) -> egui::Response {
     ui.label(theme.muted_label(tr(label_key)));
     ui.add(egui::Slider::new(value, range).suffix(suffix))
+}
+
+fn family_name(family: &str) -> &str {
+    text_tool::family_label_key(family).map_or(family, tr)
 }

@@ -1,4 +1,3 @@
-use super::i18n::text as tr;
 use eframe::egui::{self, Color32, Stroke, Vec2, vec2};
 use gfx::gradient::{
     GF_ALPHA_MODE, GF_DITHER, GR_NONE, GR_REFLECT, GR_WRAP, GT_CONICAL, GT_DIAMOND, GT_LINEAR,
@@ -37,15 +36,15 @@ impl GradientShape {
         Self::SpiralCcw,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Linear => tr("linear"),
-            Self::LinearReflected => tr("reflected-linear"),
-            Self::Diamond => tr("diamond"),
-            Self::Radial => tr("radial"),
-            Self::Conical => tr("conical"),
-            Self::SpiralCw => tr("spiral-clockwise"),
-            Self::SpiralCcw => tr("spiral-counterclockwise"),
+            Self::Linear => "linear",
+            Self::LinearReflected => "reflected-linear",
+            Self::Diamond => "diamond",
+            Self::Radial => "radial",
+            Self::Conical => "conical",
+            Self::SpiralCw => "spiral-clockwise",
+            Self::SpiralCcw => "spiral-counterclockwise",
         }
     }
 
@@ -73,11 +72,11 @@ pub enum GradientRepeat {
 impl GradientRepeat {
     pub const ALL: [Self; 3] = [Self::None, Self::Wrap, Self::Reflect];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::None => tr("no-repeat"),
-            Self::Wrap => tr("repeat"),
-            Self::Reflect => tr("reflect"),
+            Self::None => "no-repeat",
+            Self::Wrap => "repeat",
+            Self::Reflect => "reflect",
         }
     }
 
@@ -100,10 +99,10 @@ pub enum GradientChannelMode {
 impl GradientChannelMode {
     pub const ALL: [Self; 2] = [Self::Colors, Self::Transparency];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Colors => tr("colors"),
-            Self::Transparency => tr("transparency"),
+            Self::Colors => "colors",
+            Self::Transparency => "transparency",
         }
     }
 }

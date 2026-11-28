@@ -1,5 +1,4 @@
 use super::app_settings::AaMode;
-use super::i18n::text as tr;
 use std::ops::Range;
 
 use eframe::egui::{self, Color32, Stroke, Vec2, vec2};
@@ -83,10 +82,10 @@ pub enum CurveKind {
 impl CurveKind {
     pub const ALL: [Self; 2] = [Self::CubicBezier, Self::Spline];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::CubicBezier => tr("bezier"),
-            Self::Spline => tr("spline"),
+            Self::CubicBezier => "bezier",
+            Self::Spline => "spline",
         }
     }
 }
@@ -110,13 +109,13 @@ impl DashPreset {
         Self::DashDotDot,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Solid => tr("solid-line"),
-            Self::Dash => tr("dashed-line"),
-            Self::Dot => tr("dotted-line"),
-            Self::DashDot => tr("dash-dot"),
-            Self::DashDotDot => tr("dash-dot-dot"),
+            Self::Solid => "solid-line",
+            Self::Dash => "dashed-line",
+            Self::Dot => "dotted-line",
+            Self::DashDot => "dash-dot",
+            Self::DashDotDot => "dash-dot-dot",
         }
     }
 
@@ -150,13 +149,13 @@ impl LineCapStyle {
         Self::ArrowFilled,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Flat => tr("flat-cap"),
-            Self::Round => tr("round-cap"),
-            Self::Square => tr("square-cap"),
-            Self::Arrow => tr("open-arrow"),
-            Self::ArrowFilled => tr("filled-arrow"),
+            Self::Flat => "flat-cap",
+            Self::Round => "round-cap",
+            Self::Square => "square-cap",
+            Self::Arrow => "open-arrow",
+            Self::ArrowFilled => "filled-arrow",
         }
     }
 
@@ -182,11 +181,11 @@ pub enum ShapeFillMode {
 impl ShapeFillMode {
     pub const ALL: [Self; 3] = [Self::Outline, Self::Fill, Self::Both];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Outline => tr("outline"),
-            Self::Fill => tr("fill"),
-            Self::Both => tr("outline-fill"),
+            Self::Outline => "outline",
+            Self::Fill => "fill",
+            Self::Both => "outline-fill",
         }
     }
 }
@@ -209,13 +208,13 @@ impl ShapeFamily {
         Self::Freeform,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Basic => tr("basic-shapes"),
-            Self::Polygons => tr("polygons-stars"),
-            Self::Arrows => tr("arrows"),
-            Self::Symbols => tr("symbols-callouts"),
-            Self::Freeform => tr("freeform-v3"),
+            Self::Basic => "basic-shapes",
+            Self::Polygons => "polygons-stars",
+            Self::Arrows => "arrows",
+            Self::Symbols => "symbols-callouts",
+            Self::Freeform => "freeform-v3",
         }
     }
 }
@@ -312,34 +311,34 @@ impl ShapeKind {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Self::Rectangle => tr("rectangle"),
-            Self::RoundedRect => tr("rounded-rectangle"),
-            Self::Ellipse => tr("ellipse"),
-            Self::Diamond => tr("diamond"),
-            Self::Trapezoid => tr("trapezoid"),
-            Self::Parallelogram => tr("parallelogram"),
-            Self::Triangle => tr("triangle"),
-            Self::RightTriangle => tr("right-triangle"),
-            Self::Pentagon => tr("pentagon"),
-            Self::Hexagon => tr("hexagon"),
-            Self::Star4 => tr("star-four"),
-            Self::Star5 => tr("star-five"),
-            Self::Star6 => tr("star-six"),
-            Self::ArrowRight => tr("arrow-right"),
-            Self::ArrowLeft => tr("arrow-left"),
-            Self::ArrowUp => tr("arrow-up"),
-            Self::ArrowDown => tr("arrow-down"),
-            Self::DoubleArrow => tr("arrow-double"),
-            Self::Chevron => tr("chevron"),
-            Self::Heart => tr("heart"),
-            Self::Lightning => tr("lightning"),
-            Self::Cross => tr("cross"),
-            Self::Checkmark => tr("check-mark"),
-            Self::CalloutRect => tr("rect-callout"),
-            Self::CalloutOval => tr("oval-callout"),
-            Self::Freeform => tr("freeform"),
+            Self::Rectangle => "rectangle",
+            Self::RoundedRect => "rounded-rectangle",
+            Self::Ellipse => "ellipse",
+            Self::Diamond => "diamond",
+            Self::Trapezoid => "trapezoid",
+            Self::Parallelogram => "parallelogram",
+            Self::Triangle => "triangle",
+            Self::RightTriangle => "right-triangle",
+            Self::Pentagon => "pentagon",
+            Self::Hexagon => "hexagon",
+            Self::Star4 => "star-four",
+            Self::Star5 => "star-five",
+            Self::Star6 => "star-six",
+            Self::ArrowRight => "arrow-right",
+            Self::ArrowLeft => "arrow-left",
+            Self::ArrowUp => "arrow-up",
+            Self::ArrowDown => "arrow-down",
+            Self::DoubleArrow => "arrow-double",
+            Self::Chevron => "chevron",
+            Self::Heart => "heart",
+            Self::Lightning => "lightning",
+            Self::Cross => "cross",
+            Self::Checkmark => "check-mark",
+            Self::CalloutRect => "rect-callout",
+            Self::CalloutOval => "oval-callout",
+            Self::Freeform => "freeform",
         }
     }
 }
