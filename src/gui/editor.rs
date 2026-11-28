@@ -53,7 +53,9 @@ impl LayerChanges {
 
     fn note(&mut self, edit: &Edit) {
         match edit {
-            Edit::Raster { layer, .. } | Edit::LayerPixels { layer, .. } => {
+            Edit::Raster { layer, .. }
+            | Edit::RasterRect { layer, .. }
+            | Edit::LayerPixels { layer, .. } => {
                 self.layers.insert(*layer);
             }
             Edit::Document { .. }
@@ -74,11 +76,68 @@ pub struct DirtyState {
 
 type PixelChange = (Point, Pixel, Pixel);
 
+/// The selection that applying an edit exchanges with the current one, when the
+/// edit changes it.
+type SelectionSwap = Option<Option<Selection>>;
+
+/// How a change to a layer's pixels is kept in the history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Storage {
+    /// Each changed pixel with its position: 16 bytes apiece.
+    Sparse,
+    /// The bounding rectangle of the change: 4 bytes per pixel of it.
+    Rect,
+    /// The whole layer, which is exchanged without copying.
+    Layer,
+}
+
+impl Storage {
+    fn for_change(changed: usize, rect: Bounds, canvas: Point) -> Self {
+        let (width, height) = bounds_size(rect);
+        let area = u64::from(width) * u64::from(height);
+        if (changed as u64) * 4 < area {
+            Self::Sparse
+        } else if area * 10 >= u64::from(canvas.0) * u64::from(canvas.1) * 9 {
+            Self::Layer
+        } else {
+            Self::Rect
+        }
+    }
+}
+
+/// The rectangle around `points`, `None` without any.
+fn bounds_of(points: impl IntoIterator<Item = Point>) -> Option<Bounds> {
+    points.into_iter().fold(None, |bounds, (x, y)| {
+        let (min, max) = bounds.unwrap_or(((x, y), (x, y)));
+        Some(((min.0.min(x), min.1.min(y)), (max.0.max(x), max.1.max(y))))
+    })
+}
+
+/// A copy of the pixels of `rect` in a layer `stride` pixels wide.
+fn copy_rect(pixels: &[Pixel], stride: u32, (min, max): Bounds) -> io::Result<Vec<Pixel>> {
+    let (width, height) = bounds_size((min, max));
+    let mut copy = try_vec_with_capacity(width as usize * height as usize)?;
+    for y in min.1..=max.1 {
+        let start = y as usize * stride as usize + min.0 as usize;
+        copy.extend_from_slice(&pixels[start..start + width as usize]);
+    }
+    Ok(copy)
+}
+
 enum Edit {
     Raster {
         label: &'static str,
         layer: usize,
         pixels: Vec<PixelChange>,
+        selection: SelectionSwap,
+    },
+    /// Applying it exchanges `other` with that rectangle of the layer.
+    RasterRect {
+        label: &'static str,
+        layer: usize,
+        rect: Bounds,
+        other: Vec<Pixel>,
+        selection: SelectionSwap,
     },
     Selection {
         label: &'static str,
@@ -95,7 +154,7 @@ enum Edit {
         label: &'static str,
         layer: usize,
         other: Vec<Pixel>,
-        other_selection: Option<Selection>,
+        selection: SelectionSwap,
     },
     LayerInserted {
         label: &'static str,
@@ -134,6 +193,7 @@ impl Edit {
     fn label(&self) -> &str {
         match self {
             Self::Raster { label, .. }
+            | Self::RasterRect { label, .. }
             | Self::Selection { label, .. }
             | Self::Document { label, .. }
             | Self::LayerPixels { label, .. }
@@ -148,6 +208,7 @@ impl Edit {
     fn approx_bytes(&self) -> usize {
         match self {
             Self::Raster { pixels, .. } => pixels.len() * mem::size_of::<PixelChange>() + 64,
+            Self::RasterRect { other, .. } => other.len() * mem::size_of::<Pixel>() + 128,
             Self::Selection { .. } => 256,
             Self::Document { other, .. } => {
                 let (w, h) = other.dimensions();
@@ -175,7 +236,12 @@ impl Edit {
     fn apply(&mut self, editor: &mut Editor, redo: bool) -> io::Result<()> {
         let document = &mut editor.document;
         match self {
-            Self::Raster { layer, pixels, .. } => {
+            Self::Raster {
+                layer,
+                pixels,
+                selection,
+                ..
+            } => {
                 for &((x, y), before, after) in pixels.iter() {
                     editor
                         .document
@@ -183,6 +249,20 @@ impl Edit {
                     editor.mark_dirty_point((x, y));
                 }
                 editor.selected = *layer;
+                editor.swap_selection(selection);
+            }
+            Self::RasterRect {
+                layer,
+                rect,
+                other,
+                selection,
+                ..
+            } => {
+                document.swap_layer_region(*layer, rect.0, rect.1, other)?;
+                editor.mark_dirty_point(rect.0);
+                editor.mark_dirty_point(rect.1);
+                editor.selected = *layer;
+                editor.swap_selection(selection);
             }
             Self::Selection { before, after, .. } => {
                 editor.selection = if redo { after.clone() } else { before.clone() };
@@ -201,12 +281,12 @@ impl Edit {
             Self::LayerPixels {
                 layer,
                 other,
-                other_selection,
+                selection,
                 ..
             } => {
                 document.swap_layer_pixels(*layer, other)?;
                 editor.selected = *layer;
-                mem::swap(&mut editor.selection, other_selection);
+                editor.swap_selection(selection);
                 editor.mark_full_refresh();
             }
             Self::LayerInserted {
@@ -658,22 +738,143 @@ impl Editor {
         });
     }
 
-    fn commit_raster_changes(
+    fn swap_selection(&mut self, swap: &mut SelectionSwap) {
+        if let Some(other) = swap {
+            mem::swap(&mut self.selection, other);
+        }
+    }
+
+    /// Applies and records new pixel values for the active layer, optionally
+    /// replacing the selection too.
+    fn commit_changes(
         &mut self,
-        pixels: Vec<PixelChange>,
+        changes: Vec<PixelChange>,
         label: &'static str,
     ) -> io::Result<bool> {
-        if pixels.is_empty() {
+        let Some(rect) = bounds_of(changes.iter().map(|change| change.0)) else {
             return Ok(false);
-        }
-        let mut edit = Edit::Raster {
-            label,
-            layer: self.selected,
-            pixels,
         };
+        let size = self.document.dimensions();
+        let layer = self.selected;
+        let edit = match Storage::for_change(changes.len(), rect, size) {
+            Storage::Sparse => Edit::Raster {
+                label,
+                layer,
+                pixels: changes,
+                selection: None,
+            },
+            storage => {
+                let area = match storage {
+                    Storage::Rect => rect,
+                    _ => ((0, 0), (size.0 - 1, size.1 - 1)),
+                };
+                let source = self
+                    .document
+                    .layer_pixels(layer)
+                    .ok_or_else(|| io::Error::other(tr("missing-active-layer")))?;
+                let mut other = copy_rect(source, size.0, area)?;
+                let width = bounds_size(area).0;
+                for ((x, y), _, after) in changes {
+                    other[((y - area.0.1) * width + (x - area.0.0)) as usize] = after;
+                }
+                match storage {
+                    Storage::Rect => Edit::RasterRect {
+                        label,
+                        layer,
+                        rect,
+                        other,
+                        selection: None,
+                    },
+                    _ => Edit::LayerPixels {
+                        label,
+                        layer,
+                        other,
+                        selection: None,
+                    },
+                }
+            }
+        };
+        self.apply_and_record(edit)?;
+        Ok(true)
+    }
+
+    /// Replaces the active layer's pixels, keeping in the history only what the
+    /// change needs. Records an entry even if nothing differs.
+    fn commit_buffer(
+        &mut self,
+        after: Vec<Pixel>,
+        selection: SelectionSwap,
+        label: &'static str,
+    ) -> io::Result<()> {
+        self.finish_stroke();
+        let size = self.document.dimensions();
+        let layer = self.selected;
+        let source = self
+            .document
+            .layer_pixels(layer)
+            .ok_or_else(|| io::Error::other(tr("missing-active-layer")))?;
+        if after.len() != source.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                tr("invalid-preview-size"),
+            ));
+        }
+        let position = |index: usize| {
+            (
+                (index % size.0 as usize) as u32,
+                (index / size.0 as usize) as u32,
+            )
+        };
+        let differences = || {
+            source
+                .iter()
+                .zip(&after)
+                .enumerate()
+                .filter(|(_, (before, after))| before != after)
+        };
+        let mut changed = 0;
+        let rect = bounds_of(differences().map(|(index, _)| {
+            changed += 1;
+            position(index)
+        }));
+        let storage = rect.map_or(Storage::Sparse, |rect| {
+            Storage::for_change(changed, rect, size)
+        });
+        let edit = match (storage, rect) {
+            (Storage::Rect, Some(rect)) => Edit::RasterRect {
+                label,
+                layer,
+                rect,
+                other: copy_rect(&after, size.0, rect)?,
+                selection,
+            },
+            (Storage::Layer, _) => Edit::LayerPixels {
+                label,
+                layer,
+                other: after,
+                selection,
+            },
+            _ => {
+                let mut pixels = try_vec_with_capacity(changed)?;
+                pixels.extend(
+                    differences()
+                        .map(|(index, (&before, &after))| (position(index), before, after)),
+                );
+                Edit::Raster {
+                    label,
+                    layer,
+                    pixels,
+                    selection,
+                }
+            }
+        };
+        self.apply_and_record(edit)
+    }
+
+    fn apply_and_record(&mut self, mut edit: Edit) -> io::Result<()> {
         edit.apply(self, true)?;
         self.record(edit);
-        Ok(true)
+        Ok(())
     }
 
     pub fn sample_buffer(&self, composite: bool) -> io::Result<Cow<'_, [Pixel]>> {
@@ -1013,7 +1214,7 @@ impl Editor {
             })?;
         }
         if changed {
-            self.replace_layer_pixels(pixels, self.selection.clone(), "bucket")?;
+            self.commit_buffer(pixels, None, "bucket")?;
         }
         Ok(changed)
     }
@@ -1024,30 +1225,15 @@ impl Editor {
         label: &'static str,
     ) -> io::Result<bool> {
         self.finish_stroke();
-        let size = self.document.dimensions();
         let source = self
             .document
             .layer_pixels(self.selected)
             .ok_or_else(|| io::Error::other(tr("missing-active-layer")))?;
-        if after_pixels.len() != source.len() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                tr("invalid-preview-size"),
-            ));
-        }
-        let mut pixels = Vec::new();
-        for (idx, (&before, &after)) in source.iter().zip(&after_pixels).enumerate() {
-            if before != after {
-                let x = (idx % size.0 as usize) as u32;
-                let y = (idx / size.0 as usize) as u32;
-                pixels.try_reserve(1).map_err(io::Error::other)?;
-                pixels.push(((x, y), before, after));
-            }
-        }
-        if pixels.is_empty() {
+        if *after_pixels == *source {
             return Ok(false);
         }
-        self.commit_raster_changes(pixels, label)
+        self.commit_buffer(after_pixels, None, label)?;
+        Ok(true)
     }
 
     fn edit_selection(&mut self, color: Pixel, label: &'static str) -> io::Result<bool> {
@@ -1083,7 +1269,7 @@ impl Editor {
                 }
             }
         }
-        self.commit_raster_changes(pixels, label)
+        self.commit_changes(pixels, label)
     }
 
     pub fn replace_geometry(
@@ -1137,8 +1323,7 @@ impl Editor {
         } else {
             let size = self.document.dimensions();
             let pixels = try_vec_filled(size.0 as usize * size.1 as usize, Pixel::default())?;
-            self.replace_layer_pixels(pixels, None, "cut")
-                .map(|()| true)
+            self.commit_buffer(pixels, None, "cut").map(|()| true)
         }
     }
 
@@ -1157,24 +1342,6 @@ impl Editor {
         Ok(())
     }
 
-    fn replace_layer_pixels(
-        &mut self,
-        pixels: Vec<Pixel>,
-        selection: Option<Selection>,
-        label: &'static str,
-    ) -> io::Result<()> {
-        self.finish_stroke();
-        let mut edit = Edit::LayerPixels {
-            label,
-            layer: self.selected,
-            other: pixels,
-            other_selection: selection,
-        };
-        edit.apply(self, true)?;
-        self.record(edit);
-        Ok(())
-    }
-
     pub fn orthogonal_layer(&mut self, operation: geometry::Orthogonal) -> io::Result<()> {
         let size = self.document.dimensions();
         let source = self.document.layer_pixels(self.selected).unwrap();
@@ -1185,7 +1352,7 @@ impl Editor {
                 pixels.push(geometry::pixel(source, size, i64::from(sx), i64::from(sy)));
             }
         }
-        self.replace_layer_pixels(pixels, self.selection.clone(), operation.label())
+        self.commit_buffer(pixels, None, operation.label())
     }
 
     pub fn transform_mask(&mut self, transform: Affine) -> io::Result<()> {
@@ -1333,7 +1500,7 @@ impl Editor {
     ) -> io::Result<()> {
         let pixels = self.preview_floating(floating, transform, method)?;
         let selection = self.transformed_mask(transform)?;
-        self.replace_layer_pixels(pixels, selection, "paste")
+        self.commit_buffer(pixels, Some(selection), "paste")
     }
 
     pub fn apply_transform(
@@ -1348,11 +1515,11 @@ impl Editor {
         }
         let pixels = self.transform_pixels(transform, method, use_selection, clone_source)?;
         let selection = if use_selection {
-            self.transformed_mask(transform)?
+            Some(self.transformed_mask(transform)?)
         } else {
-            self.selection.clone()
+            None
         };
-        self.replace_layer_pixels(
+        self.commit_buffer(
             pixels,
             selection,
             if use_selection {
@@ -1583,14 +1750,79 @@ impl Editor {
         };
         let label = stroke.spec.label();
         let layer = stroke.layer;
-        let pixels = stroke.into_changes();
-        if !pixels.is_empty() {
-            self.record(Edit::Raster {
+        let changes = stroke.into_changes();
+        if !changes.is_empty()
+            && let Err(error) = self.record_applied(label, layer, changes)
+        {
+            // Without memory for the compact form, nothing is recorded.
+            debug_assert!(false, "stroke history: {error}");
+        }
+    }
+
+    /// Records changes that the layer already shows.
+    fn record_applied(
+        &mut self,
+        label: &'static str,
+        layer: usize,
+        changes: Vec<PixelChange>,
+    ) -> io::Result<()> {
+        let size = self.document.dimensions();
+        let Some(rect) = bounds_of(changes.iter().map(|change| change.0)) else {
+            return Ok(());
+        };
+        let storage = Storage::for_change(changes.len(), rect, size);
+        let area = match storage {
+            Storage::Sparse => {
+                self.record(Edit::Raster {
+                    label,
+                    layer,
+                    pixels: changes,
+                    selection: None,
+                });
+                return Ok(());
+            }
+            Storage::Rect => rect,
+            Storage::Layer => ((0, 0), (size.0 - 1, size.1 - 1)),
+        };
+        // The history keeps what the area held before.
+        let pixels = self
+            .document
+            .layer_pixels(layer)
+            .ok_or_else(|| io::Error::other(tr("missing-active-layer")));
+        let other = pixels.and_then(|pixels| copy_rect(pixels, size.0, area));
+        let mut other = match other {
+            Ok(other) => other,
+            // The sparse form needs no further memory.
+            Err(_) => {
+                self.record(Edit::Raster {
+                    label,
+                    layer,
+                    pixels: changes,
+                    selection: None,
+                });
+                return Ok(());
+            }
+        };
+        let width = bounds_size(area).0;
+        for ((x, y), before, _) in changes {
+            other[((y - area.0.1) * width + (x - area.0.0)) as usize] = before;
+        }
+        self.record(match storage {
+            Storage::Rect => Edit::RasterRect {
                 label,
                 layer,
-                pixels,
-            });
-        }
+                rect,
+                other,
+                selection: None,
+            },
+            _ => Edit::LayerPixels {
+                label,
+                layer,
+                other,
+                selection: None,
+            },
+        });
+        Ok(())
     }
 
     fn record(&mut self, edit: Edit) {
@@ -1705,6 +1937,69 @@ mod tests {
 
     /// Pins the undo contents of a merge, whose blending architecture plan
     /// item 2.1 rewrites.
+    #[test]
+    fn history_stores_only_what_a_change_needs() -> io::Result<()> {
+        let size = (2560_u32, 1440_u32);
+        let mut editor = Editor::new(Document::new(size.0, size.1)?);
+        let blank = editor.document.layer_pixels(0).expect("layer").to_vec();
+
+        // A change to every pixel keeps one copy of the layer.
+        let gradient: Vec<Pixel> = (0..size.0 * size.1)
+            .map(|i| Pixel([(i % 251) as u8, (i / size.0) as u8, 90, 255]))
+            .collect();
+        editor.commit_layer_preview(gradient.clone(), "gradient")?;
+        assert!(editor.last_undo_entry_bytes().expect("entry") <= 14_800_000);
+        assert!(editor.undo()?);
+        assert_eq!(editor.document.layer_pixels(0).expect("layer"), blank);
+        assert!(editor.redo()?);
+        assert_eq!(editor.document.layer_pixels(0).expect("layer"), gradient);
+
+        // A bucket fill of a small square keeps only the square.
+        let mut editor = Editor::new(Document::new(size.0, size.1)?);
+        let black = Pixel([0, 0, 0, 255]);
+        for y in 700..720 {
+            for x in 1200..1220 {
+                editor.document.set_pixel(0, x, y, black)?;
+            }
+        }
+        let before = editor.document.layer_pixels(0).expect("layer").to_vec();
+        assert!(fill_exact(
+            &mut editor,
+            (1210, 710),
+            Pixel([200, 0, 0, 255])
+        )?);
+        assert!(editor.last_undo_entry_bytes().expect("entry") <= 4096);
+        let after = editor.document.layer_pixels(0).expect("layer").to_vec();
+        assert_ne!(after, before);
+        assert!(editor.undo()?);
+        assert_eq!(editor.document.layer_pixels(0).expect("layer"), before);
+        assert!(editor.redo()?);
+        assert_eq!(editor.document.layer_pixels(0).expect("layer"), after);
+
+        // A sparse change keeps its pixels, not the area around them.
+        let mut sparse = after.clone();
+        for index in [0, sparse.len() - 1] {
+            sparse[index] = black;
+        }
+        editor.commit_layer_preview(sparse, "gradient")?;
+        assert!(editor.last_undo_entry_bytes().expect("entry") <= 128);
+        Ok(())
+    }
+
+    #[test]
+    fn storage_follows_the_density_and_size_of_a_change() {
+        let canvas = (100, 100);
+        let rect = ((10, 10), (29, 29));
+        // A quarter of the box is the threshold between sparse and dense.
+        assert_eq!(Storage::for_change(99, rect, canvas), Storage::Sparse);
+        assert_eq!(Storage::for_change(100, rect, canvas), Storage::Rect);
+        let most = ((0, 0), (99, 89));
+        assert_eq!(Storage::for_change(9000, most, canvas), Storage::Layer);
+        let less = ((0, 0), (99, 88));
+        assert_eq!(Storage::for_change(8900, less, canvas), Storage::Rect);
+        assert_eq!(Storage::for_change(10, most, canvas), Storage::Sparse);
+    }
+
     #[test]
     fn merge_undo_and_redo_restore_both_layers_byte_for_byte() -> io::Result<()> {
         for (visible, opacity) in [(true, 255), (true, 101), (false, 77)] {

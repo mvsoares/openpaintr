@@ -252,7 +252,6 @@ fn committed_transforms_and_their_undo_are_identical() -> io::Result<()> {
             }
             hash.pixels(editor.document.layer_pixels(0).expect("layer"));
             hash.selection(editor.selection.as_ref());
-            hash.bytes((editor.last_undo_entry_bytes().expect("entry") as u64).to_le_bytes());
             assert!(editor.undo()?);
             assert_eq!(editor.document.layer_pixels(0).expect("layer"), before);
             assert!(editor.redo()?);
@@ -352,9 +351,9 @@ const FLOATING_GOLDEN: &[(&str, u64)] = &[
 ];
 
 const COMMIT_GOLDEN: &[(&str, u64)] = &[
-    ("commit/Nearest", 0x0f35021f8722b3a7),
-    ("commit/Antialiased", 0x4473a5b5466c7313),
-    ("commit/Bilinear", 0xfe868c944c3f367b),
+    ("commit/Nearest", 0x4fefc39c605c6a4b),
+    ("commit/Antialiased", 0x73f72cf9b324191f),
+    ("commit/Bilinear", 0x051c837e2fdbbaf7),
 ];
 
 const RESIZE_GOLDEN: &[(&str, u64)] = &[

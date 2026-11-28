@@ -324,6 +324,31 @@ impl Document {
         Ok(())
     }
 
+    /// Exchanges the pixels from `min` to `max`, both included, with `pixels`,
+    /// which holds them row by row.
+    pub fn swap_layer_region(
+        &mut self,
+        layer: usize,
+        min: (u32, u32),
+        max: (u32, u32),
+        pixels: &mut [Pixel],
+    ) -> io::Result<()> {
+        if min.0 > max.0 || min.1 > max.1 || max.0 >= self.width || max.1 >= self.height {
+            return Err(invalid_input(msg::INVALID_LAYER_SIZE));
+        }
+        let (width, height) = (max.0 - min.0 + 1, max.1 - min.1 + 1);
+        if pixels.len() as u64 != u64::from(width) * u64::from(height) {
+            return Err(invalid_input(msg::INVALID_LAYER_SIZE));
+        }
+        let stride = self.width as usize;
+        let layer = self.layer_mut(layer)?;
+        for (row, y) in pixels.chunks_exact_mut(width as usize).zip(min.1..) {
+            let start = y as usize * stride + min.0 as usize;
+            layer.pixels[start..start + row.len()].swap_with_slice(row);
+        }
+        Ok(())
+    }
+
     pub fn remap(
         &self,
         width: u32,
