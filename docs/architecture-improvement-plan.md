@@ -503,7 +503,7 @@ This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend")
 - [x] 4.2 Composite cache for sessions and gestures
 - [x] 4.3 Session dirty rectangles
 - [x] 4.4 Data parallelism
-- [ ] 5.1 Split `src/gui/mod.rs`
+- [x] 5.1 Split `src/gui/mod.rs`
 - [ ] 5.2 `ToolController` trait
 - [ ] 5.3 `ToolSettings`
 - [ ] 5.4 Typed core API
