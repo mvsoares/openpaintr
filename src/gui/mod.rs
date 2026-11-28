@@ -1323,8 +1323,8 @@ impl App {
                                     .corner_radius(6)
                                     .inner_margin(egui::Margin::symmetric(8, 3))
                             };
-                            let tab_resp = frame
-                                .show(ui, |ui| {
+                            let dropped = reorderable_item(ui, ("tab_dnd", index), index, |ui| {
+                                frame.show(ui, |ui| {
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 5.0;
                                         if let Some(tid) = thumb_id {
@@ -1379,14 +1379,10 @@ impl App {
                                         {
                                             close_idx = Some(index);
                                         }
-                                        label_resp
-                                    })
-                                    .inner
-                                })
-                                .inner;
-                            if let Some(pair) =
-                                dnd_reorder(ui, tab_resp.rect, ("tab_dnd", index), index)
-                            {
+                                    });
+                                });
+                            });
+                            if let Some(pair) = dropped {
                                 reorder = Some(pair);
                             }
                         }
@@ -1692,8 +1688,8 @@ impl App {
                                 .map(|t| (t.id(), t.size_vec2()));
                             let active = layer == selected;
                             let pill = theme.pill_frame(active, 6, egui::Margin::symmetric(5, 3));
-                            let row_resp = pill
-                                .show(ui, |ui| {
+                            let dropped = reorderable_item(ui, ("layer_dnd", layer), layer, |ui| {
+                                pill.show(ui, |ui| {
                                     ui.set_min_width(ui.available_width());
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 5.0;
@@ -1771,14 +1767,10 @@ impl App {
                                             self.finish_opacity();
                                             self.tab_mut().editor.selected = layer;
                                         }
-                                        label_resp
-                                    })
-                                    .inner
-                                })
-                                .inner;
-                            if let Some(pair) =
-                                dnd_reorder(ui, row_resp.rect, ("layer_dnd", layer), layer)
-                            {
+                                    });
+                                });
+                            });
+                            if let Some(pair) = dropped {
                                 move_pair = Some(pair);
                             }
                         }
@@ -4121,15 +4113,22 @@ fn pick_image_file(title: &str) -> Option<PathBuf> {
         .pick_file()
 }
 
-fn dnd_reorder(
+/// Shows an item that can be dragged onto another one to reorder them, and
+/// returns the move when one is dropped here. The item senses drags beneath its
+/// contents, so the buttons inside it keep their clicks.
+fn reorderable_item(
     ui: &mut egui::Ui,
-    rect: Rect,
     id: impl std::hash::Hash,
     index: usize,
+    contents: impl FnOnce(&mut egui::Ui),
 ) -> Option<(usize, usize)> {
-    let drag = ui.interact(rect, ui.id().with(id), egui::Sense::drag());
-    drag.dnd_set_drag_payload(index);
-    drag.dnd_release_payload::<usize>()
+    let item = egui::UiBuilder::new()
+        .id_salt(id)
+        .sense(egui::Sense::drag());
+    let response = ui.scope_builder(item, contents).response;
+    response.dnd_set_drag_payload(index);
+    response
+        .dnd_release_payload::<usize>()
         .map(|from| (*from, index))
         .filter(|(from, to)| from != to)
 }
@@ -4805,6 +4804,138 @@ mod tests {
                 ],
             );
         }
+    }
+
+    /// Where the frame drew `text`, top to bottom and left to right.
+    fn text_rects(output: &egui::FullOutput, text: &str) -> Vec<Rect> {
+        fn find(shape: &egui::Shape, text: &str, found: &mut Vec<Rect>) {
+            match shape {
+                egui::Shape::Text(shape) if shape.galley.text() == text => {
+                    found.push(Rect::from_min_size(shape.pos, shape.galley.size()));
+                }
+                egui::Shape::Vec(shapes) => {
+                    shapes.iter().for_each(|shape| find(shape, text, found));
+                }
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        for clipped in &output.shapes {
+            find(&clipped.shape, text, &mut found);
+        }
+        found.sort_by(|a, b| {
+            (a.top(), a.left())
+                .partial_cmp(&(b.top(), b.left()))
+                .unwrap()
+        });
+        found
+    }
+
+    /// Presses at `from`, moves there in steps, and releases.
+    fn drag_slowly(driver: &mut TestDriver, from: egui::Pos2, to: egui::Pos2) {
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut frames = vec![vec![egui::Event::PointerMoved(from), button(from, true)]];
+        for step in [0.25, 0.5, 0.75, 1.0] {
+            frames.push(vec![egui::Event::PointerMoved(from.lerp(to, step))]);
+        }
+        frames.push(vec![button(to, false)]);
+        frames.push(Vec::new());
+        for events in frames {
+            driver.run(egui::Modifiers::NONE, events);
+        }
+    }
+
+    #[test]
+    fn layer_rows_select_toggle_open_and_reorder() -> io::Result<()> {
+        let mut driver = TestDriver::new(Document::new(64, 48)?);
+        let editor = &mut driver.app.tab_mut().editor;
+        editor.document.set_layer_name(0, "Bottom")?;
+        editor.add_layer()?;
+        editor.document.set_layer_name(1, "Top")?;
+        driver.step();
+        let output = driver.step();
+        let row = |name: &str| text_rects(&output, name)[0].center();
+        let (top, bottom) = (row("Top"), row("Bottom"));
+        let left = PointerButton::Primary;
+        let none = egui::Modifiers::NONE;
+        assert_eq!(driver.app.tab().editor.selected, 1);
+
+        // Far enough apart in time not to count as a double click.
+        let pause = |driver: &mut TestDriver| {
+            for _ in 0..12 {
+                driver.step();
+            }
+        };
+        driver.click(bottom, left, none);
+        assert_eq!(driver.app.tab().editor.selected, 0);
+        pause(&mut driver);
+        driver.click(top, left, none);
+        assert_eq!(driver.app.tab().editor.selected, 1);
+
+        // The eye of the bottom row, left of its thumbnail and name.
+        let eye = (0..80)
+            .map(|step| bottom - vec2(f32::from(step as u16) * 2.0, 0.0))
+            .find(|&pos| {
+                pause(&mut driver);
+                driver.click(pos, left, none);
+                driver.app.tab().editor.document.layer_properties(0) == Some((false, 255))
+            });
+        assert!(eye.is_some(), "no visibility button");
+
+        // Dragging a row's name onto another row reorders the layers.
+        pause(&mut driver);
+        drag_slowly(&mut driver, top, bottom);
+        let name = |driver: &TestDriver, layer| {
+            driver
+                .app
+                .tab()
+                .editor
+                .document
+                .layer_name(layer)
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(name(&driver, 0), "Top");
+
+        // A double click opens the layer's properties.
+        pause(&mut driver);
+        driver.click(bottom, left, none);
+        driver.click(bottom, left, none);
+        assert!(driver.app.layer_dialog.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn document_tabs_switch_reorder_and_close() -> io::Result<()> {
+        let mut driver = TestDriver::new(Document::new(64, 48)?);
+        for name in ["First", "Second"] {
+            driver
+                .app
+                .open_in_new_tab(Document::new(64, 48)?, name.into(), None);
+        }
+        assert_eq!((driver.app.tabs.len(), driver.app.active_tab), (2, 1));
+        driver.step();
+        let output = driver.step();
+        let tab = |name: &str| text_rects(&output, name)[0].center();
+        let (first, second) = (tab("First"), tab("Second"));
+        let left = PointerButton::Primary;
+        let none = egui::Modifiers::NONE;
+
+        driver.click(first, left, none);
+        assert_eq!(driver.app.active_tab, 0);
+        drag_slowly(&mut driver, second, first - vec2(8.0, 0.0));
+        assert_eq!(driver.app.tabs[0].title(), "Second");
+        let output = driver.step();
+        let close = text_rects(&output, "×")[0].center();
+        driver.click(close, left, none);
+        assert_eq!(driver.app.tabs.len(), 1);
+        assert_eq!(driver.app.tabs[0].title(), "First");
+        Ok(())
     }
 
     #[test]
