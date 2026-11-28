@@ -1,19 +1,18 @@
-use super::colors::paint_color_swatch;
 use super::gradient_tool::{GradientChannelMode, GradientParams, GradientRepeat, GradientShape};
 use super::i18n::text as tr;
-use super::mouse_shortcuts::MouseAction;
 use super::session::ActiveSession;
 use super::text_tool::{TextAlign, TextParams};
 use super::theme::Theme;
 use super::tolerance::{AlphaMatchMode, FillPattern, StrokeBlend};
+use super::tools::ToolContext;
 use super::vector_tools::{
     CurveKind, DashPreset, LineCapStyle, LineCurveParams, ShapeFamily, ShapeFillMode, ShapeKind,
     ShapeParams,
 };
 use super::widgets::enum_combo;
-use super::{App, MAX_BRUSH_DIAMETER, MAX_OUTLINE_THICKNESS, Tool, i18n, text_tool, tool_icons};
+use super::{App, MAX_BRUSH_DIAMETER, MAX_OUTLINE_THICKNESS, text_tool, tool_icons, tools};
 use eframe::egui;
-use eframe::egui::{RichText, vec2};
+use eframe::egui::RichText;
 
 impl App {
     pub(super) fn gradient_params(&self) -> GradientParams {
@@ -84,122 +83,21 @@ impl App {
     pub(super) fn tool_options(&mut self, ui: &mut egui::Ui, compact: bool, wrap_wand: bool) {
         let theme = self.settings.theme;
         ui.label(theme.muted_label(tr("tool-field")));
-        tool_icons::paint_small_tool(ui, self.tool);
+        let mut controller = tools::controller(self.tool);
+        tool_icons::paint_small_tool(ui, controller.tool());
         ui.label(theme.section_label(self.tool.label()));
 
         ui.spacing_mut().slider_width = if compact { 50.0 } else { 80.0 };
-        match self.tool {
-            Tool::Brush | Tool::Eraser | Tool::CloneStamp => {
-                ui.add_space(4.0);
-                self.brush_size_controls(ui, "size-field", "hardness-field");
-                labeled_slider(ui, theme, "spacing-field", &mut self.spacing, 1..=200, "%");
-                if self.tool == Tool::Brush {
-                    Self::pattern_selector(ui, "brush_pattern", &mut self.fill_pattern);
-                }
-                if self.tool != Tool::Eraser {
-                    Self::blend_selector(ui, "stroke_blend", &mut self.stroke_blend);
-                }
-                if self.tool == Tool::CloneStamp {
-                    let hint = self.tab().clone_anchor.map_or_else(
-                        || {
-                            i18n::format(
-                                "clone-source-unset",
-                                &[&self.shortcuts.mouse_hint(MouseAction::CloneSetAnchor)],
-                            )
-                        },
-                        |(x, y)| i18n::format("clone-source", &[&x, &y]),
-                    );
-                    ui.label(RichText::new(hint).size(11.5).color(theme.text_muted()));
-                }
-            }
-            Tool::Pencil => {
-                ui.add_space(6.0);
-                labeled_slider(
-                    ui,
-                    theme,
-                    "size-field",
-                    &mut self.pencil_diameter,
-                    1..=MAX_BRUSH_DIAMETER,
-                    " px",
-                );
-                Self::blend_selector(ui, "pencil_blend", &mut self.stroke_blend);
-            }
-            Tool::Bucket => {
-                if !wrap_wand {
-                    ui.add_space(4.0);
-                    self.bucket_options(ui);
-                }
-            }
-            Tool::Recolor => {
-                ui.add_space(4.0);
-                self.brush_size_controls(ui, "short-size-field", "short-hardness-field");
-                let target = self.recolor_target.unwrap_or(self.palette.secondary());
-                let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::hover());
-                paint_color_swatch(
-                    ui.painter(),
-                    Some(&self.checker),
-                    r,
-                    target,
-                    3.0,
-                    egui::Stroke::new(1.0_f32, theme.border_color()),
-                );
-                if !wrap_wand {
-                    self.tolerance_options(ui, "recolor_alpha");
-                }
-            }
-            Tool::Eyedropper => {
-                ui.add_space(6.0);
-                ui.checkbox(&mut self.eyedropper_composite, tr("sample-composite"));
-                ui.checkbox(&mut self.eyedropper_stay, tr("stay-eyedropper"));
-            }
-            Tool::Gradient => {
-                let mut params = self.gradient_params();
-                if Self::gradient_controls(ui, &mut params) {
-                    self.set_gradient_params(params);
-                }
-            }
-            Tool::LineCurve => {
-                let mut params = self.line_curve_params();
-                if Self::line_curve_controls(ui, &mut params) {
-                    self.set_line_curve_params(params);
-                }
-            }
-            Tool::DrawShape => {
-                let mut params = self.shape_params();
-                if Self::shape_controls(ui, &mut params) {
-                    self.set_shape_params(params);
-                }
-            }
-            Tool::Text => {
-                let mut params = self.text_params();
-                if Self::text_controls(ui, &self.font_catalog.families, &mut params) {
-                    self.set_text_params(params);
-                }
-            }
-            Tool::Select(_) | Tool::Lasso | Tool::Wand => {
-                ui.add_space(6.0);
-                ui.label(theme.muted_label(tr("mode-field")));
-                self.combine_selector(ui);
-                labeled_slider(
-                    ui,
-                    theme,
-                    "feather-field",
-                    &mut self.selection_feather,
-                    0..=100,
-                    "%",
-                )
-                .on_hover_text(tr("feather-help"));
-                if self.tool == Tool::Wand && !wrap_wand {
-                    ui.add_space(4.0);
-                    self.wand_options(ui);
-                }
-            }
-            Tool::Pan | Tool::Zoom => {}
-        }
+        controller.options_ui(ui, &mut ToolContext { app: self }, wrap_wand);
     }
 
     /// Diameter and hardness sliders shared by the brush-like tools.
-    fn brush_size_controls(&mut self, ui: &mut egui::Ui, size_key: &str, hardness_key: &str) {
+    pub(super) fn brush_size_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        size_key: &str,
+        hardness_key: &str,
+    ) {
         let theme = self.settings.theme;
         labeled_slider(
             ui,
@@ -214,12 +112,7 @@ impl App {
 
     /// Tolerance-based options moved to a second toolbar row on narrow windows.
     pub(super) fn wrapped_tool_options(&mut self, ui: &mut egui::Ui) {
-        match self.tool {
-            Tool::Wand => self.wand_options(ui),
-            Tool::Bucket => self.bucket_options(ui),
-            Tool::Recolor => self.tolerance_options(ui, "recolor_alpha_wrap"),
-            _ => {}
-        }
+        tools::controller(self.tool).wrapped_options_ui(ui, &mut ToolContext { app: self });
     }
 
     pub(super) fn session_commit_buttons(&mut self, ui: &mut egui::Ui) {
@@ -239,7 +132,7 @@ impl App {
         }
     }
 
-    fn tolerance_options(&mut self, ui: &mut egui::Ui, id_salt: &str) {
+    pub(super) fn tolerance_options(&mut self, ui: &mut egui::Ui, id_salt: &str) {
         let theme = self.settings.theme;
         labeled_slider(
             ui,
@@ -259,13 +152,13 @@ impl App {
         );
     }
 
-    fn wand_options(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn wand_options(&mut self, ui: &mut egui::Ui) {
         self.tolerance_options(ui, "wand_alpha");
         ui.checkbox(&mut self.wand_contiguous, tr("contiguous-feminine"));
         ui.checkbox(&mut self.wand_composite, tr("sample-composite"));
     }
 
-    fn bucket_options(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn bucket_options(&mut self, ui: &mut egui::Ui) {
         self.tolerance_options(ui, "bucket_alpha");
         Self::pattern_selector(ui, "bucket_pattern", &mut self.fill_pattern);
         Self::blend_selector(ui, "bucket_blend", &mut self.stroke_blend);
@@ -273,7 +166,11 @@ impl App {
         ui.checkbox(&mut self.bucket_composite, tr("sample-composite"));
     }
 
-    fn pattern_selector(ui: &mut egui::Ui, id_salt: &str, pattern: &mut FillPattern) -> bool {
+    pub(super) fn pattern_selector(
+        ui: &mut egui::Ui,
+        id_salt: &str,
+        pattern: &mut FillPattern,
+    ) -> bool {
         enum_combo(
             ui,
             id_salt,
@@ -284,7 +181,11 @@ impl App {
         )
     }
 
-    fn blend_selector(ui: &mut egui::Ui, id_salt: &str, blend: &mut StrokeBlend) -> bool {
+    pub(super) fn blend_selector(
+        ui: &mut egui::Ui,
+        id_salt: &str,
+        blend: &mut StrokeBlend,
+    ) -> bool {
         enum_combo(
             ui,
             id_salt,
@@ -457,7 +358,7 @@ impl App {
 }
 
 /// A muted field label followed by its slider.
-fn labeled_slider<N: egui::emath::Numeric>(
+pub(super) fn labeled_slider<N: egui::emath::Numeric>(
     ui: &mut egui::Ui,
     theme: Theme,
     label_key: &str,

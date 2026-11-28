@@ -33,6 +33,7 @@ mod thumbnails;
 mod tolerance;
 mod tool_icons;
 mod tool_options;
+mod tools;
 mod transform;
 mod vector_tools;
 mod view;

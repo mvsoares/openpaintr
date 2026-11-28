@@ -6,7 +6,7 @@ use super::shortcuts::Command;
 use super::transform::TransformTarget;
 use super::widgets::{dimension_inputs, max_canvas_side};
 use super::workspace::Action;
-use super::{App, Tool, geometry_dialogs, i18n, tool_icons};
+use super::{App, geometry_dialogs, i18n, tool_icons, tools};
 use eframe::egui;
 use eframe::egui::{RichText, vec2};
 
@@ -34,7 +34,7 @@ impl App {
     pub(super) fn command_bar(&mut self, ui: &mut egui::Ui) {
         use tool_icons::{ActionIcon, icon_button};
         let compact = ui.available_width() < 850.0;
-        let wrap_wand = matches!(self.tool, Tool::Wand | Tool::Bucket | Tool::Recolor)
+        let wrap_wand = tools::controller(self.tool).wraps_options()
             && !self.has_active_session()
             && ui.available_width() < 1120.0;
         ui.horizontal(|ui| {

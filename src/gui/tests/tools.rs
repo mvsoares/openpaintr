@@ -855,3 +855,29 @@ fn hand_pan_and_wheel_clamp_without_flicker_and_allow_overscroll() -> io::Result
     }
     Ok(())
 }
+
+#[test]
+fn every_tool_has_its_own_controller() {
+    let controllers = [
+        Tool::Brush,
+        Tool::Pencil,
+        Tool::Bucket,
+        Tool::Eraser,
+        Tool::Eyedropper,
+        Tool::CloneStamp,
+        Tool::Recolor,
+        Tool::Gradient,
+        Tool::LineCurve,
+        Tool::DrawShape,
+        Tool::Text,
+        Tool::Select(Shape::Rectangle),
+        Tool::Select(Shape::Ellipse),
+        Tool::Lasso,
+        Tool::Wand,
+        Tool::Pan,
+        Tool::Zoom,
+    ];
+    for tool in controllers {
+        assert_eq!(tools_controller(tool).tool(), tool);
+    }
+}
