@@ -520,7 +520,7 @@ This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend")
 - [x] 5.2 `ToolController` trait
 - [x] 5.3 `ToolSettings`
 - [x] 5.4 Typed core API
-- [ ] 5.5 Decouple the domain from i18n
+- [x] 5.5 Decouple the domain from i18n
 - [ ] 5.6 Cargo workspace with separate core, engine, CLI, and GUI crates
 - [ ] 5.7 CLI on the engine
 - [ ] 6.1 Copy-on-write tiled layers
