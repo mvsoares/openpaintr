@@ -252,6 +252,23 @@ Switching to Adobe, creating a custom profile, and restoring its binding after a
 
   Opening the dialog copies the document, so its peak `VmHWM` on the PDN case rose from `270,304 kB` to `394,460 kB`.
 
+  Plan items 3.1 to 3.4 change what undo history stores. Before and after, three alternating rounds of 5 runs on the same machine (median of the round medians):
+
+  | Case | Undo entry, typical (bytes) | Undo entry, large (bytes) | Time, typical (ms) | Time, large (ms) |
+  | --- | --- | --- | --- | --- |
+  | Gradient commit | `7,680,064` → `1,920,128` | `58,982,464` → `14,745,728` | `25.07` → `23.81` | `224.98` → `207.01` |
+  | Layer transform commit | `1,920,128` → `1,920,128` | `14,745,728` → `14,745,728` | `4.77` → `4.82` | `58.95` → `60.05` |
+  | Rotate/Zoom commit | `1,920,128` → `1,920,128` | `14,745,728` → `14,745,728` | `5.54` → `5.68` | `68.01` → `68.97` |
+  | Floating paste commit, 64×64 | `1,920,128` → `33,936` | `14,745,728` → `40,256` | `4.25` → `4.42` | `52.76` → `50.87` |
+  | Star shape commit | `1,797,536` → `1,351,360` | `13,509,632` → `10,311,928` | `3.54` → `3.41` | `50.86` → `52.97` |
+  | Bucket fill, contiguous | `1,920,128` → `1,920,128` | `14,745,728` → `14,745,728` | `21.22` → `20.99` | `176.70` → `173.48` |
+  | Bucket fill, global | `1,920,128` → `1,920,128` | `14,745,728` → `14,745,728` | `4.62` → `4.80` | `35.14` → `36.93` |
+  | Brush stroke (time per frame) | `4,546` → `2,264` | `4,546` → `2,264` | `0.15` → `0.15` | `0.17` → `0.17` |
+  | Clone Stamp, release | `80,128` → `80,128` | `237,152` → `237,152` | `0.16` → `0.13` | `0.34` → `0.28` |
+  | Clone Stamp, stroke start | — | — | `0.19` → `0.14` | `1.02` → `0.16` |
+
+  Gradient entries on the large document fall from about 59 MB to 14.7 MB, and the entry for a 64×64 paste from 14.7 MB to about 40 kB. A bucket fill of a uniform layer changes every pixel, so its entry still keeps one copy of the layer; a small fill keeps only its rectangle. All open documents now share one history budget.
+
 **Acceptance criteria** — Publish the format and metadata support matrix, test file and clipboard integration on Wayland and X11, and record reproducible interactive benchmarks.
 
 ### Formats shown in the Paint.NET 5.2 Open dialog
