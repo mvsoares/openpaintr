@@ -21,9 +21,14 @@ pub fn avg16_u8(sum: u32) -> u8 {
     ((sum + 8) / 16).min(255) as u8
 }
 
+/// Levels this close below a half count as a half. Some geometry covers exactly
+/// half a level, and the last bits of its floating-point computation differ
+/// between processors; without this, so would the rounded pixel.
+const TIE_TOLERANCE: f64 = 1e-9;
+
 #[inline]
 pub fn coverage_to_u8(cov: f64) -> u8 {
-    (cov * 255.0).round().clamp(0.0, 255.0) as u8
+    (cov * 255.0 + TIE_TOLERANCE).round().clamp(0.0, 255.0) as u8
 }
 
 pub fn sample_offsets() -> impl Iterator<Item = (f64, f64)> {
@@ -478,6 +483,18 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
+
+    #[test]
+    fn half_levels_round_up_despite_floating_point_noise() {
+        // Values computed for pixels that cover exactly half a level.
+        assert_eq!(coverage_to_u8(42.499_999_999_999_986 / 255.0), 43);
+        assert_eq!(coverage_to_u8(212.499_999_999_999_91 / 255.0), 213);
+        assert_eq!(coverage_to_u8(42.5 / 255.0), 43);
+        // Anything farther from the half rounds as usual.
+        assert_eq!(coverage_to_u8(42.499 / 255.0), 42);
+        assert_eq!(coverage_to_u8(0.0), 0);
+        assert_eq!(coverage_to_u8(1.0), 255);
+    }
 
     #[test]
     fn diagonal_capsule_uses_ssaa_partial_coverage() {

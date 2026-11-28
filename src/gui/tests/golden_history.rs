@@ -343,11 +343,11 @@ fn random_edit_sequences_undo_and_redo_exactly() -> io::Result<()> {
         }
         assert_eq!(editor.undo_len() + 1, states.len(), "seed {seed}");
     }
-    if trace.0 != 0x774c_fd5c_3eb5_95ac {
+    if trace.0 != 0xd023_ae98_a02d_0b9a {
         println!("{}", steps.join("\n"));
     }
     assert_eq!(
-        trace.0, 0x774c_fd5c_3eb5_95ac,
+        trace.0, 0xd023_ae98_a02d_0b9a,
         "behavior changed; actual: {:#018x}",
         trace.0
     );
