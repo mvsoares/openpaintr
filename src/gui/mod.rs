@@ -1784,6 +1784,10 @@ impl App {
                                 self.finish_opacity();
                                 self.tab_mut().editor.selected = layer;
                             }
+                            // The active row stands out already.
+                            if !active && row.dragged_by(PointerButton::Primary) {
+                                paint_drag_outline(ui.painter(), row.rect, theme.text_muted());
+                            }
                             if let Some(pair) = dropped {
                                 move_pair = Some(pair);
                             }
@@ -4148,6 +4152,39 @@ fn reorderable_item(
     (response, dropped)
 }
 
+/// A soft dashed border, rounded like a layer row, around an item being
+/// dragged.
+fn paint_drag_outline(painter: &egui::Painter, rect: Rect, color: Color32) {
+    const RADIUS: f32 = 6.0;
+    const CORNER_STEPS: u8 = 6;
+    let rect = rect.shrink(0.5);
+    let inner = rect.shrink(RADIUS);
+    // Each corner's center and the quarter turn where its arc starts, going
+    // clockwise from the top right.
+    let corners = [
+        (inner.right_top(), 3.0),
+        (inner.right_bottom(), 0.0),
+        (inner.left_bottom(), 1.0),
+        (inner.left_top(), 2.0),
+    ];
+    let mut points: Vec<egui::Pos2> = corners
+        .into_iter()
+        .flat_map(|(center, start)| {
+            (0..=CORNER_STEPS).map(move |step| {
+                let turns = start + f32::from(step) / f32::from(CORNER_STEPS);
+                center + RADIUS * Vec2::angled(turns * std::f32::consts::FRAC_PI_2)
+            })
+        })
+        .collect();
+    points.extend(points.first().copied());
+    painter.extend(egui::Shape::dashed_line(
+        &points,
+        egui::Stroke::new(1.0_f32, color),
+        4.0,
+        3.0,
+    ));
+}
+
 fn new_document(width: u32, height: u32) -> io::Result<Document> {
     let mut document = Document::new(width, height)?;
     document.set_layer_name(0, i18n::logical_text("background"))?;
@@ -4938,6 +4975,78 @@ mod tests {
             driver.click(pos, left, none);
             driver.click(pos, left, none);
             assert!(driver.app.layer_dialog.is_some(), "{pos:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_dragged_inactive_layer_is_outlined_until_released() -> io::Result<()> {
+        fn dashes(shape: &egui::Shape, color: Color32, found: &mut Vec<Rect>) {
+            match shape {
+                egui::Shape::Path(path)
+                    if path.stroke.color == egui::epaint::ColorMode::Solid(color) =>
+                {
+                    found.push(Rect::from_points(&path.points));
+                }
+                egui::Shape::LineSegment { points, stroke } if stroke.color == color => {
+                    found.push(Rect::from_points(points));
+                }
+                egui::Shape::Vec(shapes) => {
+                    shapes.iter().for_each(|shape| dashes(shape, color, found));
+                }
+                _ => {}
+            }
+        }
+        let mut driver = TestDriver::new(Document::new(64, 48)?);
+        let editor = &mut driver.app.tab_mut().editor;
+        editor.document.set_layer_name(0, "Bottom")?;
+        editor.add_layer()?;
+        editor.document.set_layer_name(1, "Top")?;
+        let color = driver.app.settings.theme.text_muted();
+        driver.step();
+        let output = driver.step();
+        let top = text_rects(&output, "Top")[0].center();
+        let bottom = text_rects(&output, "Bottom")[0].center();
+        // The outline pieces that surround the row at `center`.
+        let outline = |output: &egui::FullOutput, center: egui::Pos2| {
+            let mut found = Vec::new();
+            for clipped in &output.shapes {
+                dashes(&clipped.shape, color, &mut found);
+            }
+            let row = Rect::from_center_size(center, vec2(320.0, 36.0));
+            found
+                .into_iter()
+                .filter(|dash| row.contains_rect(*dash) && dash.size().max_elem() <= 5.0)
+                .count()
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let none = egui::Modifiers::NONE;
+
+        // Dragging the inactive row, then the active one.
+        for (from, to, active, outlined) in [(bottom, top, 1, true), (top, bottom, 1, false)] {
+            driver.app.tab_mut().editor.selected = active;
+            for _ in 0..12 {
+                driver.step();
+            }
+            let idle = driver.step();
+            assert_eq!(outline(&idle, from), 0);
+            driver.run(
+                none,
+                vec![egui::Event::PointerMoved(from), button(from, true)],
+            );
+            driver.run(none, vec![egui::Event::PointerMoved(from.lerp(to, 0.5))]);
+            let dragging = driver.run(none, vec![egui::Event::PointerMoved(to)]);
+            assert_eq!(outline(&dragging, from) > 10, outlined, "{from:?}");
+            // Only the dragged row is outlined, not the one under the pointer.
+            assert_eq!(outline(&dragging, to), 0);
+            driver.run(none, vec![button(to, false)]);
+            let released = driver.step();
+            assert_eq!(outline(&released, from) + outline(&released, to), 0);
         }
         Ok(())
     }
