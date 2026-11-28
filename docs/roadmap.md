@@ -269,6 +269,54 @@ Switching to Adobe, creating a custom profile, and restoring its binding after a
 
   Gradient entries on the large document fall from about 59 MB to 14.7 MB, and the entry for a 64×64 paste from 14.7 MB to about 40 kB. A bucket fill of a uniform layer changes every pixel, so its entry still keeps one copy of the layer; a small fill keeps only its rectangle. All open documents now share one history budget.
 
+  Plan items 4.2 to 4.4, large document (2560×1440, 8 layers), median frame or action time in ms; three alternating rounds of 3 runs on an i7-13700K (8 performance and 8 efficiency cores, 24 threads). "Before" precedes item 4.2; "1 thread" includes 4.2 and 4.3; the other columns add 4.4:
+
+  | Case | Before | 1 thread | 2 | 4 | 8 | All |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Open PDN | `76.33` | `76.57` | `60.51` | `52.11` | `48.58` | `46.81` |
+  | Export PNG | `48.58` | `48.63` | `33.94` | `24.65` | `21.21` | `19.55` |
+  | Transform layer, preview frame | `60.32` | `35.71` | `19.50` | `11.92` | `10.17` | `7.81` |
+  | Rotate/Zoom, preview frame | `63.61` | `39.66` | `23.87` | `14.48` | `12.18` | `8.58` |
+  | Floating paste 64×64, preview frame | `39.23` | `0.31` | `0.31` | `0.32` | `0.32` | `0.31` |
+  | Gradient linear, preview frame | `202.29` | `180.37` | `94.02` | `50.26` | `28.43` | `20.36` |
+  | Gradient conical, preview frame | `261.82` | `237.33` | `123.37` | `64.97` | `35.69` | `25.91` |
+  | Star shape, preview frame | `39.12` | `3.93` | `3.36` | `2.98` | `2.81` | `2.97` |
+  | Freeform shape, preview frame | `40.10` | `4.46` | `3.90` | `3.54` | `3.62` | `4.00` |
+  | Text 24 px, typing frame | `37.38` | `0.18` | `0.17` | `0.18` | `0.19` | `0.18` |
+  | Transform layer, commit | `60.60` | `59.78` | `33.60` | `20.04` | `15.11` | `15.01` |
+  | Gradient linear, commit | `207.44` | `214.97` | `115.19` | `64.89` | `41.53` | `31.40` |
+  | Star shape, commit | `52.63` | `50.97` | `35.55` | `26.12` | `22.50` | `20.63` |
+  | Bucket global, click | `36.99` | `37.09` | `21.87` | `12.66` | `8.40` | `6.85` |
+  | Redraw after a bucket fill | `39.33` | `39.53` | `23.78` | `15.69` | `11.90` | `10.27` |
+  | Bucket contiguous, click | `173.08` | `174.20` | `185.87` | `186.22` | `185.59` | `186.53` |
+  | Magic Wand, click (contiguous) | `73.05` | `72.62` | `71.25` | `70.92` | `71.37` | `71.08` |
+
+  The same on the typical document (800×600, 4 layers):
+
+  | Case | Before | 1 thread | 2 | 4 | 8 | All |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Open PDN | `7.79` | `7.85` | `7.20` | `7.76` | `6.65` | `6.43` |
+  | Export PNG | `4.05` | `4.02` | `3.28` | `3.03` | `2.93` | `2.64` |
+  | Transform layer, preview frame | `5.27` | `4.68` | `2.56` | `1.53` | `1.55` | `1.42` |
+  | Rotate/Zoom, preview frame | `5.63` | `5.16` | `2.77` | `1.67` | `1.21` | `1.37` |
+  | Floating paste 64×64, preview frame | `2.70` | `0.28` | `0.30` | `0.29` | `0.30` | `0.29` |
+  | Gradient linear, preview frame | `23.62` | `23.39` | `12.46` | `6.97` | `3.83` | `2.67` |
+  | Gradient conical, preview frame | `31.34` | `30.65` | `16.36` | `8.74` | `5.05` | `3.29` |
+  | Star shape, preview frame | `2.48` | `0.65` | `0.64` | `0.71` | `0.73` | `0.57` |
+  | Freeform shape, preview frame | `2.55` | `0.73` | `0.65` | `0.77` | `0.78` | `0.74` |
+  | Text 24 px, typing frame | `2.29` | `0.16` | `0.16` | `0.23` | `0.16` | `0.16` |
+  | Transform layer, commit | `4.91` | `5.05` | `2.97` | `1.78` | `1.83` | `1.95` |
+  | Gradient linear, commit | `23.86` | `24.44` | `13.05` | `7.17` | `4.26` | `2.96` |
+  | Star shape, commit | `3.34` | `3.37` | `2.90` | `2.86` | `2.16` | `2.09` |
+  | Bucket global, click | `4.83` | `4.82` | `3.08` | `2.04` | `1.36` | `1.10` |
+  | Redraw after a bucket fill | `2.26` | `2.23` | `1.66` | `1.29` | `1.48` | `1.11` |
+  | Bucket contiguous, click | `20.90` | `21.07` | `22.46` | `22.57` | `22.60` | `22.36` |
+  | Magic Wand, click (contiguous) | `7.76` | `7.76` | `7.66` | `7.79` | `7.83` | `7.73` |
+
+  Longest preview frame on the large document, ms (median of the rounds), before → all threads: transform layer `66.8` → `15.6`; rotate/zoom `67.0` → `16.2`; floating paste 64×64 `40.5` → `0.4`; gradient linear `205.8` → `27.5`; gradient conical `263.7` → `30.1`; star shape `43.0` → `9.2`; freeform shape `45.7` → `11.4`; text 24 px `38.6` → `0.3`.
+
+  Peak memory changes by about 1 MB or less on the large document. Magic Wand and contiguous bucket fills run on one thread; the contiguous bucket fill measured about 7% slower (`175` → `187` ms) in the build with item 4.4, although its algorithm did not change, with the same result when pinned to one performance core.
+
 **Acceptance criteria** — Publish the format and metadata support matrix, test file and clipboard integration on Wayland and X11, and record reproducible interactive benchmarks.
 
 ### Formats shown in the Paint.NET 5.2 Open dialog
