@@ -289,6 +289,9 @@ fn edit(editor: &mut Editor, random: &mut Random) -> io::Result<&'static str> {
 #[test]
 fn random_edit_sequences_undo_and_redo_exactly() -> io::Result<()> {
     let mut trace = Hash::EMPTY;
+    // One line per step, printed if the result changes, to find where two
+    // runs first differ.
+    let mut steps = Vec::new();
     for seed in 1..=60_u64 {
         let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         let mut editor = Editor::new(Document::new(SIZE.0, SIZE.1)?);
@@ -306,6 +309,7 @@ fn random_edit_sequences_undo_and_redo_exactly() -> io::Result<()> {
             }
             let name = edit(&mut editor, &mut random)?;
             let now = state(&editor);
+            steps.push(format!("{seed} {step} {name} {:016x}", now.0));
             if editor.undo_len() == position {
                 assert_eq!(
                     now, states[position],
@@ -338,6 +342,9 @@ fn random_edit_sequences_undo_and_redo_exactly() -> io::Result<()> {
             trace.bytes([editor.selected as u8]);
         }
         assert_eq!(editor.undo_len() + 1, states.len(), "seed {seed}");
+    }
+    if trace.0 != 0x774c_fd5c_3eb5_95ac {
+        println!("{}", steps.join("\n"));
     }
     assert_eq!(
         trace.0, 0x774c_fd5c_3eb5_95ac,
