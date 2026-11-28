@@ -126,6 +126,26 @@ impl App {
             tab.zoom = Some(next);
             tab.view.scroll_to = Some((space - scaled) * 0.5 + doc_point * next - available * 0.5);
         };
+        // The scroll offset at which zooming from `from` to `to` keeps what is in
+        // the middle of the view there, so a centered image grows and shrinks
+        // evenly on all sides.
+        let anchored = |from: f32, to: f32, offset: Vec2| {
+            // The middle of the view, and where the image starts, both from the
+            // corner of the panel when it is not scrolled.
+            let middle = (available + insets) * 0.5;
+            let start = |zoom: f32| (canvas_space(pixels * zoom) - pixels * zoom + insets) * 0.5;
+            let point = (middle - start(from) + offset) / from;
+            let mut zoomed = point * to - middle + start(to);
+            // A centered axis stays exactly centered: scroll offsets are rounded
+            // to screen pixels, and the error would add up from zoom to zoom.
+            let center = |zoom: f32| (canvas_space(pixels * zoom) - available) * 0.5;
+            for axis in 0..2 {
+                if (offset[axis] - center(from)[axis]).abs() < 1.5 {
+                    zoomed[axis] = center(to)[axis];
+                }
+            }
+            zoomed
+        };
         let fit_selection = std::mem::take(&mut self.tab_mut().view.fit_selection);
         if fit_selection
             && let Some((min, max)) = self
@@ -145,7 +165,7 @@ impl App {
         let panel_rect = ui.available_rect_before_wrap();
         if !modal_open {
             let hover_pos = ui.input(|input| input.pointer.hover_pos());
-            if let Some(pos) = hover_pos.filter(|p| panel_rect.contains(*p)) {
+            if hover_pos.is_some_and(|pos| panel_rect.contains(pos)) {
                 let line_scroll_speed = ui
                     .ctx()
                     .options(|options| options.input_options.line_scroll_speed);
@@ -204,16 +224,10 @@ impl App {
                     let current = self.tab().zoom.unwrap_or(fit);
                     let next = (current * 1.0025_f32.powf(magnify).clamp(0.5, 2.0))
                         .clamp(MIN_ZOOM, MAX_ZOOM);
-                    let origin = |gain: f32| {
-                        let scaled = pixels * gain;
-                        let space = canvas_space(scaled);
-                        panel_rect.min + (space - scaled) * 0.5 + insets * 0.5
-                    };
                     let tab = self.tab_mut();
                     let mut offset = tab.view.scroll_to.unwrap_or(tab.view.offset);
                     if magnify != 0.0 {
-                        let document_point = (pos - origin(current) + offset) / current;
-                        offset = document_point * next - (pos - origin(next));
+                        offset = anchored(current, next, offset);
                         tab.zoom = Some(next);
                     }
                     let target_zoom = tab.zoom.unwrap_or(fit);
@@ -251,6 +265,13 @@ impl App {
             space = space.max(canvas_space(preview_px));
         }
         let max_offset = (space - available).max(Vec2::ZERO);
+        // Zooming from a menu, a shortcut, or the status bar. Zooming that aims
+        // at a point has set where to scroll already.
+        let tab = self.tab_mut();
+        if tab.view.centered && tab.view.scroll_to.is_none() && zoom != tab.display_zoom {
+            let offset = anchored(tab.display_zoom, zoom, tab.view.offset);
+            tab.view.scroll_to = Some(offset.clamp(Vec2::ZERO, max_offset));
+        }
         if !self.tab().view.centered {
             let tab = self.tab_mut();
             tab.view.centered = true;

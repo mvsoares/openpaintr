@@ -943,3 +943,72 @@ fn resizing_the_window_centers_the_image_and_keeps_its_zoom() -> io::Result<()> 
     }
     Ok(())
 }
+
+#[test]
+fn zooming_grows_and_shrinks_a_centered_image_evenly() -> io::Result<()> {
+    for rulers in [false, true] {
+        let mut driver = TestDriver::new(Document::new(640, 480)?);
+        driver.app.tab_mut().view.rulers = rulers;
+        driver.app.tab_mut().zoom = Some(0.5);
+        for _ in 0..4 {
+            driver.step();
+        }
+        let (start, _) = canvas_and_fills(&mut driver);
+        let middle = start.center();
+        // The pointer is off center, near the image's top left corner.
+        let pointer = start.left_top() + vec2(20.0, 20.0);
+        let wheel = |driver: &mut TestDriver, delta: f32| {
+            driver.run(
+                egui::Modifiers::CTRL,
+                vec![
+                    egui::Event::PointerMoved(pointer),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: vec2(0.0, delta),
+                        modifiers: egui::Modifiers::CTRL,
+                    },
+                ],
+            );
+        };
+        let check = |driver: &mut TestDriver, what: &str| {
+            for _ in 0..3 {
+                driver.step();
+            }
+            let (canvas, _) = canvas_and_fills(driver);
+            // Positions are rounded to screen pixels; the error must not add up
+            // over dozens of zoom steps.
+            assert!(
+                (canvas.center() - middle).length() < 2.0,
+                "{what}, rulers {rulers}: {:?} instead of {middle:?}",
+                canvas.center()
+            );
+            let zoom = driver.app.tab().display_zoom;
+            assert!((canvas.width() - 640.0 * zoom).abs() < 1.0, "{what}");
+        };
+        // From smaller than the view to much larger and back.
+        for step in 0..14 {
+            let before = driver.app.tab().display_zoom;
+            wheel(&mut driver, 200.0);
+            check(&mut driver, "wheel in");
+            assert!(step > 8 || driver.app.tab().display_zoom > before);
+        }
+        for _ in 0..16 {
+            wheel(&mut driver, -200.0);
+            check(&mut driver, "wheel out");
+        }
+        for command in [
+            Command::ActualSize,
+            Command::ZoomIn,
+            Command::ZoomIn,
+            Command::ZoomIn,
+            Command::ZoomIn,
+            Command::ZoomOut,
+            Command::Fit,
+            Command::ActualSize,
+        ] {
+            driver.app.execute_command(&driver.ctx.clone(), command);
+            check(&mut driver, command.label());
+        }
+    }
+    Ok(())
+}

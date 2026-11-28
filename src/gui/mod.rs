@@ -980,7 +980,9 @@ impl App {
                                 .color(self.settings.theme.text_primary()),
                             |ui| {
                                 if ui.button(tr("fit-window")).clicked() {
-                                    self.tab_mut().zoom = None;
+                                    let tab = self.tab_mut();
+                                    tab.zoom = None;
+                                    tab.view.centered = false;
                                     ui.close();
                                 }
                                 if ui.button(tr("zoom-actual")).clicked() {

@@ -118,6 +118,7 @@ impl App {
             Fit => {
                 let tab = self.tab_mut();
                 tab.zoom = None;
+                tab.view.centered = false;
                 tab.view.fit_selection = false;
             }
             FitSelection => {
