@@ -187,6 +187,8 @@
   "height": "Hauteur",
   "hexagon": "Hexagone",
   "history": "Historique",
+  "history-memory": "Mémoire de l’historique",
+  "history-memory-auto": "Automatique ({0})",
   "horizontal-lines": "Lignes horizontales",
   "image": "Image",
   "image-copied": "Image copiée",

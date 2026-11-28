@@ -487,7 +487,7 @@ pub enum LayerDialogAction {
     Cancel,
 }
 
-fn format_bytes(bytes: usize) -> String {
+pub(super) fn format_bytes(bytes: usize) -> String {
     if bytes < 1024 {
         format!("{bytes} B")
     } else if bytes < 1024 * 1024 {

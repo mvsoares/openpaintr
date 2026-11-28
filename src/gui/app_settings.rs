@@ -5,7 +5,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::{i18n::text as tr, theme::Theme};
+use super::{history_budget::HistoryMemory, i18n::text as tr, theme::Theme};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -63,6 +63,8 @@ pub struct GlobalSettings {
     pub theme: Theme,
     #[serde(default)]
     pub text_style: TextStyle,
+    #[serde(default)]
+    pub history_memory: HistoryMemory,
 }
 
 impl GlobalSettings {
@@ -104,14 +106,15 @@ mod tests {
         let path = dir.path().join("openpaintr").join("settings.json");
 
         for mode in AaMode::ALL {
-            for (theme, text_style) in [
-                (Theme::Light, TextStyle::Smooth),
-                (Theme::Dark, TextStyle::Sharp),
+            for (theme, text_style, history_memory) in [
+                (Theme::Light, TextStyle::Smooth, HistoryMemory::Gib2),
+                (Theme::Dark, TextStyle::Sharp, HistoryMemory::Mib512),
             ] {
                 let saved = GlobalSettings {
                     antialiasing: mode,
                     theme,
                     text_style,
+                    history_memory,
                 };
                 saved.save_at(&path)?;
                 assert_eq!(GlobalSettings::load_at(&path)?, saved);
@@ -127,6 +130,7 @@ mod tests {
                 antialiasing: AaMode::Ssaa4x4,
                 theme: Theme::Light,
                 text_style: TextStyle::Sharp,
+                history_memory: HistoryMemory::Automatic,
             }
         );
         Ok(())

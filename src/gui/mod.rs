@@ -9,6 +9,7 @@ mod flash;
 mod geometry;
 mod glyph_outlines;
 mod gradient_tool;
+mod history_budget;
 mod i18n;
 mod icon_atlas;
 mod mouse_shortcuts;
@@ -47,12 +48,13 @@ use app_settings::{AaMode, GlobalSettings, TextStyle};
 use colors::{ColorPalette, PaletteAction, paint_color_swatch};
 use dialogs::{
     LayerDialogAction, LayerPropertiesDialog, RecentFiles, SaveDialogAction, SaveFormat,
-    SaveOptionsDialog, modal,
+    SaveOptionsDialog, format_bytes, modal,
 };
 use editor::{Editor, LayerMeta, StrokeSpec};
 use gradient_tool::{
     GradientChannelMode, GradientParams, GradientRepeat, GradientSession, GradientShape, snap_if,
 };
+use history_budget::{HistoryBudget, HistoryMemory};
 use i18n::text as tr;
 use mouse_shortcuts::{MouseAction, Scope, Trigger};
 use phase2::SizeDialog;
@@ -141,6 +143,7 @@ pub fn run() -> io::Result<()> {
         options,
         Box::new(move |creation| {
             let mut app = App::with_settings(&creation.egui_ctx, document, GlobalSettings::load());
+            app.history_budget = app.settings.history_memory.budget();
             #[cfg(target_os = "linux")]
             app.clipboard.attach_window(creation);
             app.locale = locale;
@@ -286,6 +289,8 @@ struct DocumentTab {
     zoom_drag: Option<(PointerButton, egui::Pos2, f32, bool)>,
     image: Option<TextureHandle>,
     thumbnails: Thumbnails,
+    /// Orders tabs by when each was last active; the largest is the latest.
+    activated: u64,
     selection_gesture: Option<SelectionGesture>,
     selection_path: Vec<Point>,
     stroke_gesture: Option<StrokeGesture>,
@@ -309,6 +314,7 @@ impl DocumentTab {
             zoom_drag: None,
             image: None,
             thumbnails: Thumbnails::default(),
+            activated: 0,
             selection_gesture: None,
             selection_path: Vec::new(),
             stroke_gesture: None,
@@ -384,6 +390,7 @@ struct App {
     font_catalog: FontCatalog,
     settings: GlobalSettings,
     checker: TextureHandle,
+    history_budget: HistoryBudget,
     notice: Option<(String, bool)>,
     error_flash: Option<flash::Flash>,
     pending_close: Option<PendingClose>,
@@ -455,6 +462,7 @@ impl App {
             font_catalog: FontCatalog::new(),
             settings,
             checker,
+            history_budget: HistoryBudget::default(),
             notice: None,
             error_flash: None,
             pending_close: None,
@@ -876,6 +884,11 @@ impl App {
         self.shortcut_item(ui, Exit, true);
     }
 
+    fn set_history_memory(&mut self, choice: HistoryMemory) {
+        self.settings.history_memory = choice;
+        self.history_budget = choice.budget();
+    }
+
     fn save_settings(&mut self) {
         self.notice = None;
         let error = self.locale.with(|| {
@@ -979,6 +992,26 @@ impl App {
                                     self.settings.antialiasing = mode;
                                     self.save_settings();
                                     self.tab_mut().editor.mark_full_refresh();
+                                }
+                                ui.close();
+                                ui.ctx().request_repaint();
+                            }
+                        }
+                    });
+                    ui.menu_button(tr("history-memory"), |ui| {
+                        for choice in HistoryMemory::ALL {
+                            let label = choice.fixed_size().map_or_else(
+                                || {
+                                    let size = format_bytes(choice.budget().limit);
+                                    i18n::format("history-memory-auto", &[&size])
+                                },
+                                str::to_owned,
+                            );
+                            let chosen = self.settings.history_memory == choice;
+                            if ui.selectable_label(chosen, label).clicked() {
+                                if !chosen {
+                                    self.set_history_memory(choice);
+                                    self.save_settings();
                                 }
                                 ui.close();
                                 ui.ctx().request_repaint();
@@ -2153,6 +2186,31 @@ impl App {
         };
         let result = self.tab_mut().editor.fill_selection(color, label);
         self.finish_change(result);
+    }
+
+    /// Keeps the histories of all documents within the shared budget, forgetting
+    /// the oldest entries of the least recently active documents first. Every
+    /// document keeps its latest entry.
+    fn trim_histories(&mut self) {
+        let latest = self.tabs.iter().map(|tab| tab.activated).max().unwrap_or(0);
+        let active = &mut self.tabs[self.active_tab];
+        if active.activated == 0 || active.activated < latest {
+            active.activated = latest + 1;
+        }
+        let mut used: usize = self.tabs.iter().map(|tab| tab.editor.history_bytes()).sum();
+        if used <= self.history_budget.limit {
+            return;
+        }
+        let mut order: Vec<usize> = (0..self.tabs.len()).collect();
+        order.sort_by_key(|&index| self.tabs[index].activated);
+        for index in order {
+            while used > self.history_budget.limit {
+                let Some(freed) = self.tabs[index].editor.drop_oldest_entry() else {
+                    break;
+                };
+                used -= freed;
+            }
+        }
     }
 
     /// Redraws the thumbnails of what changed in the active document.
@@ -4577,6 +4635,7 @@ impl App {
                     ctx.request_repaint();
                 }
             });
+        self.trim_histories();
         // After the canvas, whose composite the tab thumbnail samples.
         self.refresh_thumbnails(ctx);
         self.color_dropdown_popup(ctx, ribbon);
@@ -5036,6 +5095,61 @@ mod tests {
         let mut pdn = Vec::new();
         document.write_pdn_with_effort(&mut pdn, 1)?;
         assert_eq!(wait_for_estimate(&driver, &mut dialog), Some(pdn.len()));
+        Ok(())
+    }
+
+    #[test]
+    fn the_history_budget_is_shared_and_spares_the_active_document() -> io::Result<()> {
+        let mut driver = TestDriver::new(Document::new(512, 512)?);
+        // The first one replaces the untouched default tab.
+        for _ in 0..5 {
+            driver
+                .app
+                .open_in_new_tab(Document::new(512, 512)?, "more".into(), None);
+        }
+        assert_eq!(driver.app.tabs.len(), 5);
+        // Room for twelve full-layer entries of one MiB each.
+        let mib = 1024 * 1024;
+        driver.app.history_budget = HistoryBudget {
+            limit: 12 * mib + 4096,
+        };
+        let used =
+            |app: &App| -> usize { app.tabs.iter().map(|tab| tab.editor.history_bytes()).sum() };
+        let entries = |app: &App| -> Vec<usize> {
+            app.tabs.iter().map(|tab| tab.editor.undo_len()).collect()
+        };
+        // Each tab in turn makes six large edits.
+        for index in 0..5 {
+            driver.app.switch_tab(index);
+            driver.step();
+            for step in 0..6_u8 {
+                let editor = &mut driver.app.tab_mut().editor;
+                editor.fill_selection(Pixel::default(), "fill-selection")?;
+                let pixels = vec![Pixel([step, index as u8, 7, 255]); 512 * 512];
+                editor.commit_layer_preview(pixels, "gradient")?;
+                driver.step();
+                assert!(used(&driver.app) <= driver.app.history_budget.limit);
+            }
+        }
+        // The least recently active tabs gave up their history first, each
+        // keeping one entry, and the active tab kept all of its own.
+        assert_eq!(entries(&driver.app), [1, 1, 1, 3, 6]);
+        assert!(driver.app.tab_mut().editor.undo()?);
+
+        // Going back to the first tab makes it the one to spare.
+        driver.app.switch_tab(0);
+        driver.step();
+        // Four single entries, and five plus an undone one in the fifth tab.
+        driver.app.history_budget = HistoryBudget { limit: 8 * mib };
+        driver.step();
+        let after = entries(&driver.app);
+        assert_eq!(after[0], 1);
+        assert_eq!(after[1..4], [1, 1, 1]);
+        assert!(after[4] > 1, "{after:?}");
+
+        // A choice in Settings applies at once.
+        driver.app.set_history_memory(HistoryMemory::Mib512);
+        assert_eq!(driver.app.history_budget.limit, 512 * mib);
         Ok(())
     }
 

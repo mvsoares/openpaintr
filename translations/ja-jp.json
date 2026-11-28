@@ -187,6 +187,8 @@
   "height": "高さ",
   "hexagon": "六角形",
   "history": "履歴",
+  "history-memory": "履歴メモリ",
+  "history-memory-auto": "自動（{0}）",
   "horizontal-lines": "水平線",
   "image": "画像",
   "image-copied": "画像をコピーしました",

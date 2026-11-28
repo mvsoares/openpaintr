@@ -187,6 +187,8 @@
   "height": "Höhe",
   "hexagon": "Sechseck",
   "history": "Verlauf",
+  "history-memory": "Verlaufsspeicher",
+  "history-memory-auto": "Automatisch ({0})",
   "horizontal-lines": "Horizontale Linien",
   "image": "Bild",
   "image-copied": "Bild kopiert",

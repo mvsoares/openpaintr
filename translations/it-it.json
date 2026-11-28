@@ -187,6 +187,8 @@
   "height": "Altezza",
   "hexagon": "Esagono",
   "history": "Cronologia",
+  "history-memory": "Memoria della cronologia",
+  "history-memory-auto": "Automatica ({0})",
   "horizontal-lines": "Linee orizzontali",
   "image": "Immagine",
   "image-copied": "Immagine copiata",

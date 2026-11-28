@@ -187,6 +187,8 @@
   "height": "Высота",
   "hexagon": "Шестиугольник",
   "history": "История",
+  "history-memory": "Память истории",
+  "history-memory-auto": "Автоматически ({0})",
   "horizontal-lines": "Горизонтальные линии",
   "image": "Изображение",
   "image-copied": "Изображение скопировано",

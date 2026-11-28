@@ -187,6 +187,8 @@
   "height": "高度",
   "hexagon": "六边形",
   "history": "历史记录",
+  "history-memory": "历史记录内存",
+  "history-memory-auto": "自动（{0}）",
   "horizontal-lines": "水平线",
   "image": "图像",
   "image-copied": "已复制图像",

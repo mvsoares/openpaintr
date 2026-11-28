@@ -17,7 +17,6 @@ use super::{
     tolerance::{self, AlphaMatchMode, FillPattern, StrokeBlend},
 };
 
-const MAX_HISTORY_BYTES: usize = 512 * 1024 * 1024;
 const TILE_SHIFT: u32 = 6;
 const TILE_SIDE: usize = 64;
 
@@ -646,6 +645,22 @@ impl Editor {
     #[cfg(test)]
     pub fn undo_bytes(&self) -> usize {
         self.undo_bytes
+    }
+
+    /// Bytes accounted for the whole history, undone entries included.
+    pub fn history_bytes(&self) -> usize {
+        self.undo_bytes + self.redo.iter().map(|entry| entry.bytes).sum::<usize>()
+    }
+
+    /// Forgets the oldest entry, keeping at least one, and returns the bytes it
+    /// accounted for.
+    pub fn drop_oldest_entry(&mut self) -> Option<usize> {
+        if self.undo.len() <= 1 {
+            return None;
+        }
+        let dropped = self.undo.pop_front()?;
+        self.undo_bytes -= dropped.bytes;
+        Some(dropped.bytes)
     }
 
     /// Bytes accounted for the newest undo entry.
@@ -1578,7 +1593,6 @@ impl Editor {
         self.undo_bytes += entry.bytes;
         self.revision = entry.after;
         self.undo.push_back(entry);
-        self.trim_history();
         Ok(true)
     }
 
@@ -1870,15 +1884,6 @@ impl Editor {
             bytes,
         });
         self.redo.clear();
-        self.trim_history();
-    }
-
-    fn trim_history(&mut self) {
-        while self.undo.len() > 1 && self.undo_bytes > MAX_HISTORY_BYTES {
-            if let Some(dropped) = self.undo.pop_front() {
-                self.undo_bytes -= dropped.bytes;
-            }
-        }
     }
 }
 

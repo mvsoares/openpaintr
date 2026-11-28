@@ -187,6 +187,8 @@
   "height": "الارتفاع",
   "hexagon": "سداسي",
   "history": "السجل",
+  "history-memory": "ذاكرة السجل",
+  "history-memory-auto": "تلقائي ({0})",
   "horizontal-lines": "الخطوط الأفقية",
   "image": "صورة",
   "image-copied": "تم نسخ الصورة",
