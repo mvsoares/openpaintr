@@ -4,7 +4,7 @@ use gfx::gradient::{
     GF_ALPHA_MODE, GF_DITHER, GR_NONE, GR_REFLECT, GR_WRAP, GT_CONICAL, GT_DIAMOND, GT_LINEAR,
     GT_LINEAR_REFLECTED, GT_RADIAL, GT_SPIRAL_CCW, GT_SPIRAL_CW, Grad, grad_alpha_span, grad_span,
 };
-use openpaintr::Pixel;
+use openpaintr::{Pixel, for_each_row_with};
 
 use super::{
     paint_dashed_line,
@@ -180,7 +180,6 @@ impl GradientSession {
         selection: Option<&Selection>,
     ) -> Vec<Pixel> {
         let w = size.0 as usize;
-        let h = size.1 as usize;
         let mut out = base_layer.to_vec();
         let (col_a, col_b) = if self.swapped {
             (self.secondary, self.primary)
@@ -203,73 +202,76 @@ impl GradientSession {
             ex: f64::from(self.end.x) * 4.0,
             ey: f64::from(self.end.y) * 4.0,
         };
-        let row_bytes = w * 4 * 4;
-        let mut sub_row = vec![0u8; row_bytes];
-        let mut alpha_row = vec![0u8; w * 4];
-        let mut acc_rgba = vec![[0u32; 4]; w];
-        for y in 0..h {
-            acc_rgba.fill([0; 4]);
-            for sy in 0..4 {
-                let gy = (y as i32) * 4 + sy;
-                match self.params.channel_mode {
-                    GradientChannelMode::Colors => {
-                        grad_span(&mut sub_row, 0, gy, &grad);
-                        for (x, acc) in acc_rgba.iter_mut().enumerate() {
-                            for sx in 0..4 {
-                                let off = (x * 4 + sx) * 4;
-                                // gfx uses BGRA in little-endian memory (FMT_ARGB)
-                                let Pixel([r, g, b, a]) = Pixel::from_bgra(
-                                    sub_row[off..off + 4].try_into().expect("4 bytes"),
-                                );
-                                let a32 = u32::from(a);
-                                acc[0] += u32::from(r) * a32;
-                                acc[1] += u32::from(g) * a32;
-                                acc[2] += u32::from(b) * a32;
-                                acc[3] += a32;
+        // Each row is computed on its own, with scratch buffers per thread.
+        let scratch = || (vec![0u8; w * 4 * 4], vec![0u8; w * 4], vec![[0u32; 4]; w]);
+        for_each_row_with(
+            &mut out,
+            w,
+            scratch,
+            |(sub_row, alpha_row, acc_rgba), y, row| {
+                acc_rgba.fill([0; 4]);
+                for sy in 0..4 {
+                    let gy = (y as i32) * 4 + sy;
+                    match self.params.channel_mode {
+                        GradientChannelMode::Colors => {
+                            grad_span(sub_row, 0, gy, &grad);
+                            for (x, acc) in acc_rgba.iter_mut().enumerate() {
+                                for sx in 0..4 {
+                                    let off = (x * 4 + sx) * 4;
+                                    // gfx uses BGRA in little-endian memory (FMT_ARGB)
+                                    let Pixel([r, g, b, a]) = Pixel::from_bgra(
+                                        sub_row[off..off + 4].try_into().expect("4 bytes"),
+                                    );
+                                    let a32 = u32::from(a);
+                                    acc[0] += u32::from(r) * a32;
+                                    acc[1] += u32::from(g) * a32;
+                                    acc[2] += u32::from(b) * a32;
+                                    acc[3] += a32;
+                                }
+                            }
+                        }
+                        GradientChannelMode::Transparency => {
+                            grad_alpha_span(alpha_row, 0, gy, &grad);
+                            for (x, acc) in acc_rgba.iter_mut().enumerate() {
+                                for sx in 0..4 {
+                                    acc[3] += u32::from(alpha_row[x * 4 + sx]);
+                                }
                             }
                         }
                     }
-                    GradientChannelMode::Transparency => {
-                        grad_alpha_span(&mut alpha_row, 0, gy, &grad);
-                        for (x, acc) in acc_rgba.iter_mut().enumerate() {
-                            for sx in 0..4 {
-                                acc[3] += u32::from(alpha_row[x * 4 + sx]);
-                            }
+                }
+                for x in 0..w {
+                    let cov = selection.map_or(255, |sel| sel.coverage_u8((x as u32, y as u32)));
+                    if cov == 0 {
+                        continue;
+                    }
+                    let base = base_layer[y * w + x];
+                    match self.params.channel_mode {
+                        GradientChannelMode::Colors => {
+                            let sum_a = acc_rgba[x][3];
+                            let fg = if sum_a == 0 {
+                                Pixel::default()
+                            } else {
+                                let avg_a = super::stroke_raster::avg16_u8(sum_a);
+                                Pixel([
+                                    ((acc_rgba[x][0] + sum_a / 2) / sum_a).min(255) as u8,
+                                    ((acc_rgba[x][1] + sum_a / 2) / sum_a).min(255) as u8,
+                                    ((acc_rgba[x][2] + sum_a / 2) / sum_a).min(255) as u8,
+                                    avg_a,
+                                ])
+                            };
+                            row[x] = tolerance::blend_covered(fg, base, cov, self.params.blend);
+                        }
+                        GradientChannelMode::Transparency => {
+                            let ramp = super::stroke_raster::avg16_u8(acc_rgba[x][3]);
+                            let fg = base.scale_alpha(ramp);
+                            row[x] =
+                                tolerance::blend_covered(fg, base, cov, StrokeBlend::Overwrite);
                         }
                     }
                 }
-            }
-            for x in 0..w {
-                let cov = selection.map_or(255, |sel| sel.coverage_u8((x as u32, y as u32)));
-                if cov == 0 {
-                    continue;
-                }
-                let base = base_layer[y * w + x];
-                match self.params.channel_mode {
-                    GradientChannelMode::Colors => {
-                        let sum_a = acc_rgba[x][3];
-                        let fg = if sum_a == 0 {
-                            Pixel::default()
-                        } else {
-                            let avg_a = super::stroke_raster::avg16_u8(sum_a);
-                            Pixel([
-                                ((acc_rgba[x][0] + sum_a / 2) / sum_a).min(255) as u8,
-                                ((acc_rgba[x][1] + sum_a / 2) / sum_a).min(255) as u8,
-                                ((acc_rgba[x][2] + sum_a / 2) / sum_a).min(255) as u8,
-                                avg_a,
-                            ])
-                        };
-                        out[y * w + x] = tolerance::blend_covered(fg, base, cov, self.params.blend);
-                    }
-                    GradientChannelMode::Transparency => {
-                        let ramp = super::stroke_raster::avg16_u8(acc_rgba[x][3]);
-                        let fg = base.scale_alpha(ramp);
-                        out[y * w + x] =
-                            tolerance::blend_covered(fg, base, cov, StrokeBlend::Overwrite);
-                    }
-                }
-            }
-        }
+            },
+        );
         out
     }
 

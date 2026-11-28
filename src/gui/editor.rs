@@ -3,9 +3,12 @@ use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap, VecDeque},
     io, mem,
+    sync::atomic::{AtomicBool, Ordering},
 };
 
-use openpaintr::{Document, LayerData, Pixel, mul_u8, try_vec_filled, try_vec_with_capacity};
+use openpaintr::{
+    Document, LayerData, Pixel, for_each_row, mul_u8, try_vec_filled, try_vec_with_capacity,
+};
 
 use super::selection::{Bounds, Point, Selection, Shape, bounds_size};
 use super::{
@@ -1217,19 +1220,21 @@ impl Editor {
         };
 
         if !contiguous {
-            for y in 0..size.1 {
-                for x in 0..size.0 {
-                    let point = (x, y);
+            let any = AtomicBool::new(false);
+            for_each_row(&mut pixels, size.0 as usize, |y, row| {
+                for (x, pixel) in (0..).zip(row) {
+                    let point = (x, y as u32);
                     if matches(point) {
-                        let i = index(point);
-                        let after = paint_at(point, source[i], coverage(point));
-                        if after != source[i] {
-                            pixels[i] = after;
-                            changed = true;
+                        let before = source[index(point)];
+                        let after = paint_at(point, before, coverage(point));
+                        if after != before {
+                            *pixel = after;
+                            any.store(true, Ordering::Relaxed);
                         }
                     }
                 }
-            }
+            });
+            changed = any.into_inner();
         } else {
             Selection::visit_connected(size, seed, matches, |point| {
                 let i = index(point);
@@ -1450,8 +1455,8 @@ impl Editor {
         transform: Affine,
         method: Resampling,
         content: Option<Area>,
-        at: impl Fn(i64, i64) -> Pixel,
-        base_at: Option<impl Fn(u32, u32) -> Pixel>,
+        at: impl Fn(i64, i64) -> Pixel + Sync,
+        base_at: Option<impl Fn(u32, u32) -> Pixel + Sync>,
         (min, max): Bounds,
     ) -> io::Result<Vec<Pixel>> {
         let size = self.document.dimensions();
@@ -1459,14 +1464,15 @@ impl Editor {
         // Only these pixels can receive content.
         let reach = content.map(|content| transform.destination(content, size));
         let (width, height) = bounds_size((min, max));
-        let mut out = try_vec_with_capacity(width as usize * height as usize)?;
+        let mut out = try_vec_filled(width as usize * height as usize, Pixel::default())?;
         let untouched = |x: u32, y: u32| {
             base_at
                 .as_ref()
                 .map_or_else(Pixel::default, |base_at| base_at(x, y))
         };
         let end = max.0 + 1;
-        for y in min.1..=max.1 {
+        for_each_row(&mut out, width as usize, |index, row| {
+            let y = min.1 + index as u32;
             let columns = reach
                 .as_ref()
                 .filter(|reach| reach.y.contains(&y))
@@ -1474,26 +1480,22 @@ impl Editor {
             // The reachable columns inside the requested ones.
             let start = columns.start.clamp(min.0, end);
             let columns = start..columns.end.clamp(start, end);
-            out.extend((min.0..columns.start).map(|x| untouched(x, y)));
-            for x in columns.clone() {
-                let fg = geometry::resample(&at, |pt| transform.inverse(pt), (x, y), method);
-                let Some(base_at) = &base_at else {
-                    out.push(fg);
+            for (x, out) in (min.0..).zip(row) {
+                if !columns.contains(&x) {
+                    *out = untouched(x, y);
                     continue;
+                }
+                let fg = geometry::resample(&at, |pt| transform.inverse(pt), (x, y), method);
+                *out = match &base_at {
+                    None => fg,
+                    Some(base_at) if fg.0[3] == 0 => base_at(x, y),
+                    Some(base_at) => fg.over(base_at(x, y), 255),
                 };
-                let base = base_at(x, y);
-                out.push(if fg.0[3] == 0 {
-                    base
-                } else {
-                    fg.over(base, 255)
-                });
             }
-            out.extend((columns.end..end).map(|x| untouched(x, y)));
-        }
+        });
         Ok(out)
     }
 
-    /// The canvas pixels that content in `area` can reach, `None` if none.
     pub fn destination_bounds(&self, transform: Affine, area: Area) -> Option<Bounds> {
         let size = self.document.dimensions();
         let reach = transform.prepared().destination(area, size);

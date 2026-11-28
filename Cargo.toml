@@ -6,8 +6,11 @@ publish = false
 description = "Editor raster em Rust para Linux"
 
 [features]
-default = ["gui"]
+default = ["gui", "parallel"]
+# Computes image rows on several threads.
+parallel = ["dep:rayon"]
 gui = ["dep:eframe", "dep:winit", "dep:rfd", "dep:tempfile", "dep:arboard", "dep:serde", "dep:serde_json", "dep:arabic_reshaper", "dep:unicode-bidi", "dep:wayland-client", "dep:image", "dep:url", "dep:ab_glyph"]
+rayon = ["dep:rayon"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"], optional = true }
@@ -30,6 +33,7 @@ arabic_reshaper = { version = "0.4.2", optional = true }
 unicode-bidi = { version = "0.3.18", optional = true }
 # Glyph outlines from the same font library egui lays text out with.
 ab_glyph = { version = "0.2.32", optional = true }
+rayon = { version = "1", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-client = { version = "0.31.15", features = ["system"], optional = true }

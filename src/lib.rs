@@ -9,6 +9,7 @@ use gfx::blendmode::{BM_NORMAL, BM_OPAC_SHIFT, bm_row_inplace};
 
 mod diagnostic;
 mod limits;
+mod parallel;
 mod pdn_io;
 mod png_io;
 
@@ -16,6 +17,7 @@ pub use diagnostic::Diagnostic;
 use diagnostic::{Message, msg};
 pub(crate) use limits::check_layer_pixel_limit;
 pub use limits::{MAX_IMAGE_SIDE, MAX_PIXELS, check_image_dimensions, image_too_large};
+pub use parallel::{for_each_row, for_each_row_with};
 pub use png_io::{DecodedPng, PngCompression, PngDepth, decode_png_rgba};
 
 pub const BLEND_MODES: [&str; 14] = [
@@ -664,9 +666,9 @@ impl Document {
 
     pub fn composite_rect(&self, min: (u32, u32), max: (u32, u32)) -> io::Result<Vec<Pixel>> {
         let mut composite = self.blank_region(min, max)?;
-        for layer in &self.layers {
-            self.blend_region(&mut composite, min, max, layer);
-        }
+        self.for_each_region_row(&mut composite, min, max, |_, row, start| {
+            Self::blend_rows(row, start, &self.layers);
+        });
         Ok(composite)
     }
 
@@ -700,33 +702,26 @@ impl Document {
             cache.below = Vec::new();
             if below.iter().any(|layer| layer.shows()) {
                 let (full_min, full_max) = ((0, 0), (self.width - 1, self.height - 1));
-                let mut base = self.blank_region(full_min, full_max)?;
-                for layer in below {
-                    self.blend_region(&mut base, full_min, full_max, layer);
-                }
-                cache.below = base;
+                cache.below = self.blank_region(full_min, full_max)?;
+                self.for_each_region_row(&mut cache.below, full_min, full_max, |_, row, start| {
+                    Self::blend_rows(row, start, below);
+                });
             }
             cache.key = Some(key);
         }
-        let width = max.0 - min.0 + 1;
-        if !cache.below.is_empty() {
-            for (row, y) in composite.chunks_exact_mut(width as usize).zip(min.1..) {
-                let start = y as usize * self.width as usize + min.0 as usize;
-                row.copy_from_slice(&cache.below[start..start + row.len()]);
+        let width = (max.0 - min.0 + 1) as usize;
+        let base = &cache.below;
+        self.for_each_region_row(&mut composite, min, max, |index, row, start| {
+            if !base.is_empty() {
+                row.copy_from_slice(&base[start..start + row.len()]);
             }
-        }
-        // The replacement pixels start at `min`.
-        if replaced.shows() {
-            for (row, source) in composite
-                .chunks_exact_mut(width as usize)
-                .zip(pixels.chunks_exact(width as usize))
-            {
+            // The replacement pixels start at `min`.
+            if replaced.shows() {
+                let source = &pixels[index * width..][..width];
                 blend_onto(row, source, replaced.blend, replaced.opacity);
             }
-        }
-        for above in &self.layers[layer + 1..] {
-            self.blend_region(&mut composite, min, max, above);
-        }
+            Self::blend_rows(row, start, &self.layers[layer + 1..]);
+        });
         Ok(composite)
     }
 
@@ -743,23 +738,28 @@ impl Document {
         try_vec_filled(count, Pixel::default())
     }
 
-    /// Blends the region of a layer onto `composite`.
-    fn blend_region(
+    /// Calls `row` with each row of a region buffer: its number in the region,
+    /// its pixels, and where it starts in a full layer.
+    fn for_each_region_row(
         &self,
-        composite: &mut [Pixel],
+        region: &mut [Pixel],
         min: (u32, u32),
         max: (u32, u32),
-        layer: &Layer,
+        row: impl Fn(usize, &mut [Pixel], usize) + Sync,
     ) {
-        if !layer.shows() {
-            return;
-        }
-        let width = (max.0 - min.0 + 1) as usize;
-        for (row, y) in composite.chunks_exact_mut(width).zip(min.1..) {
-            let start = y as usize * self.width as usize + min.0 as usize;
+        let stride = self.width as usize;
+        let first = min.1 as usize * stride + min.0 as usize;
+        for_each_row(region, (max.0 - min.0 + 1) as usize, |index, pixels| {
+            row(index, pixels, first + index * stride);
+        });
+    }
+
+    /// Blends the row of each of `layers` that begins at `start` onto `row`.
+    fn blend_rows(row: &mut [Pixel], start: usize, layers: &[Layer]) {
+        for layer in layers.iter().filter(|layer| layer.shows()) {
             blend_onto(
                 row,
-                &layer.pixels[start..start + width],
+                &layer.pixels[start..start + row.len()],
                 layer.blend,
                 layer.opacity,
             );

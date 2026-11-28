@@ -83,13 +83,15 @@ Use Rust 1.98 or later and Cargo. After downloading dependencies with `cargo fet
 
 ```sh
 cargo test --locked --offline
-cargo run --locked --offline --no-default-features -- demo openpaintr-demo.pam
-cargo run --locked --offline --no-default-features -- demo-png openpaintr-demo.png
-cargo run --locked --offline --no-default-features -- png input.png output.png
-cargo run --locked --offline --no-default-features -- pdn input.pdn output.png
+cargo run --locked --offline --no-default-features --features parallel -- demo openpaintr-demo.pam
+cargo run --locked --offline --no-default-features --features parallel -- demo-png openpaintr-demo.png
+cargo run --locked --offline --no-default-features --features parallel -- png input.png output.png
+cargo run --locked --offline --no-default-features --features parallel -- pdn input.pdn output.png
 ```
 
 Use a new output path for each run. The CLI preserves existing files.
+
+Image rows are processed on several threads through the default `parallel` feature. Results do not depend on the number of threads; set `RAYON_NUM_THREADS` to limit it.
 
 The `png` crate reads and writes PNGs. Static PNG import creates one 8-bit RGBA raster layer. PNG export flattens the visible layers into a single image and preserves transparency. Animated PNG (APNG) is pending.
 

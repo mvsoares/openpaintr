@@ -5,7 +5,7 @@ use std::{collections::VecDeque, io, sync::Arc};
 use gfx::path::Path as GfxPath;
 use gfx::raster::Raster;
 use gfx::tmask::{TM_ADD, TM_INTERSECT, TM_REPLACE, TM_SUB, TM_XOR, TMask};
-use openpaintr::Pixel;
+use openpaintr::{Pixel, for_each_row, try_vec_filled};
 
 pub type Point = (u32, u32);
 pub type Bounds = (Point, Point);
@@ -185,13 +185,6 @@ impl Selection {
         }
     }
 
-    pub fn from_predicate(
-        size: Point,
-        mut contains: impl FnMut(Point) -> bool,
-    ) -> io::Result<Self> {
-        Self::from_coverage(size, |pt| if contains(pt) { 255 } else { 0 })
-    }
-
     pub fn from_coverage(size: Point, mut coverage: impl FnMut(Point) -> u8) -> io::Result<Self> {
         let mut mask = Mask::empty(size)?;
         for ty in 0..mask.inner.tiles_y() {
@@ -277,14 +270,26 @@ impl Selection {
         tolerance_pct: u8,
         alpha_mode: super::tolerance::AlphaMatchMode,
         contiguous: bool,
-        mut sample: impl FnMut(Point) -> Pixel,
+        sample: impl Fn(Point) -> Pixel + Sync,
     ) -> io::Result<Self> {
         let reference = sample(seed);
         let mut matches = |point| {
             super::tolerance::color_matches(reference, sample(point), tolerance_pct, alpha_mode)
         };
         if !contiguous {
-            return Self::from_predicate(size, matches);
+            // Every pixel is compared on its own, so rows can run in parallel.
+            let width = size.0 as usize;
+            let mut found = try_vec_filled(width * size.1 as usize, 0_u8)?;
+            for_each_row(&mut found, width, |y, row| {
+                for (x, found) in (0..).zip(row) {
+                    let color = sample((x, y as u32));
+                    if super::tolerance::color_matches(reference, color, tolerance_pct, alpha_mode)
+                    {
+                        *found = 255;
+                    }
+                }
+            });
+            return Self::from_coverage(size, |(x, y)| found[y as usize * width + x as usize]);
         }
         let mask = Self::visit_connected(size, seed, &mut matches, |_| {})?;
         Ok(Self {

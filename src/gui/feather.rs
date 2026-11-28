@@ -1,5 +1,7 @@
 use std::io;
 
+use openpaintr::{for_each_row, for_each_row_with};
+
 use super::{app_settings::AaMode, selection::Point, stroke_raster};
 
 /// Each row first finds its nearest covered pixel horizontally. For each column,
@@ -8,7 +10,7 @@ pub fn expand(
     (width, height): Point,
     radius: f64,
     aa_mode: AaMode,
-    coverage: impl Fn(Point) -> u8,
+    coverage: impl Fn(Point) -> u8 + Sync,
     mut set: impl FnMut(Point, u8),
 ) -> io::Result<()> {
     let width = width as usize;
@@ -18,7 +20,7 @@ pub fn expand(
         .ok_or(io::ErrorKind::OutOfMemory)?;
     const EMPTY: u32 = u32::MAX;
     let mut nearest = openpaintr::try_vec_filled(area, EMPTY)?;
-    for (y, row) in nearest.chunks_exact_mut(width).enumerate() {
+    for_each_row(&mut nearest, width, |y, row| {
         let mut site = EMPTY;
         for (x, nearest) in row.iter_mut().enumerate() {
             if coverage((x as u32, y as u32)) > 0 {
@@ -36,10 +38,13 @@ pub fn expand(
                 *nearest = site;
             }
         }
-    }
+    });
 
-    let mut envelope = openpaintr::try_vec_with_capacity::<(usize, f64)>(height)?;
-    for x in 0..width {
+    // Columns are independent too. Their results are gathered column by column
+    // and handed to `set` afterwards, on this thread.
+    let mut values = openpaintr::try_vec_filled(area, 0_u8)?;
+    let scratch = || Vec::<(usize, f64)>::with_capacity(height);
+    for_each_row_with(&mut values, height, scratch, |envelope, x, column| {
         envelope.clear();
         let horizontal = |y| nearest[y * width + x];
         let cost = |y| (f64::from(horizontal(y)) - x as f64).powi(2);
@@ -59,11 +64,11 @@ pub fn expand(
             envelope.push((y, start));
         }
         if envelope.is_empty() {
-            continue;
+            return;
         }
 
         let mut index = 0;
-        for y in 0..height {
+        for (y, out) in column.iter_mut().enumerate() {
             while envelope
                 .get(index + 1)
                 .is_some_and(|&(_, start)| start < y as f64)
@@ -95,8 +100,13 @@ pub fn expand(
                 };
                 value = base.max(stroke_raster::coverage_to_u8(opacity));
             }
+            *out = value;
+        }
+    });
+    for (x, column) in values.chunks_exact(height.max(1)).enumerate() {
+        for (y, &value) in column.iter().enumerate() {
             if value > 0 {
-                set(point, value);
+                set((x as u32, y as u32), value);
             }
         }
     }
