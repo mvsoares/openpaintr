@@ -39,6 +39,8 @@ ignore = true
 # The GUI stack pulls in several major versions of some crates.
 multiple-versions = "warn"
 wildcards = "deny"
+# The workspace's own crates depend on each other by path, and none is published.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
