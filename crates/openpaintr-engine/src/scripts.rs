@@ -1,7 +1,7 @@
 //! Text in scripts egui cannot handle alone: fallback fonts and right-to-left
 //! order.
 
-use eframe::egui::{FontData, FontDefinitions};
+use epaint::text::{FontData, FontDefinitions};
 use std::borrow::Cow;
 use unicode_bidi::BidiInfo;
 
@@ -58,15 +58,15 @@ fn mirror_bracket(character: char) -> char {
 pub fn fonts(simplified_chinese: bool) -> FontDefinitions {
     const ARABIC: (&str, &[u8]) = (
         "noto-sans-arabic",
-        include_bytes!("../../assets/fonts/NotoSansArabic-Regular.ttf"),
+        include_bytes!("../../../assets/fonts/NotoSansArabic-Regular.ttf"),
     );
     const CHINESE: (&str, &[u8]) = (
         "noto-sans-sc",
-        include_bytes!("../../assets/fonts/NotoSansSC-Regular.ttf"),
+        include_bytes!("../../../assets/fonts/NotoSansSC-Regular.ttf"),
     );
     const JAPANESE: (&str, &[u8]) = (
         "noto-sans-jp",
-        include_bytes!("../../assets/fonts/NotoSansJP-Regular.ttf"),
+        include_bytes!("../../../assets/fonts/NotoSansJP-Regular.ttf"),
     );
     let mut definitions = FontDefinitions::default();
     let ordered = if simplified_chinese {

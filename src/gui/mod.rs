@@ -1,5 +1,4 @@
 mod app_settings;
-mod bucket_edges;
 mod canvas;
 mod clipboard;
 mod clipboard_actions;
@@ -7,49 +6,33 @@ mod colors;
 mod command_bar;
 mod commands;
 mod dialogs;
-mod drag;
-mod editor;
-mod engine_messages;
-mod feather;
 mod file_actions;
 mod flash;
-mod floating;
-mod geometry;
 mod geometry_dialogs;
-mod glyph_outlines;
-mod gradient_tool;
 mod history_budget;
 mod i18n;
 mod icon_atlas;
 mod menus;
 mod mouse_shortcuts;
-mod paint;
 mod panels;
 mod preview;
-mod render_settings;
-mod scripts;
-mod selection;
 mod session;
 mod session_handles;
 mod shortcuts;
 mod storage;
-mod stroke_raster;
-mod text_tool;
 mod theme;
 mod thumbnails;
-mod tolerance;
 mod tool_icons;
 mod tool_options;
 mod tool_settings;
 mod tools;
 mod transform;
-mod transform_state;
-mod vector_tools;
 mod view;
 mod widgets;
 mod window_chrome;
 mod workspace;
 
+// The engine's modules, under the names the interface knows them by.
 use app_settings::GlobalSettings;
 use colors::ColorPalette;
 use dialogs::{LayerPropertiesDialog, RecentFiles, SaveOptionsDialog};
@@ -63,6 +46,10 @@ use geometry_dialogs::SizeDialog;
 use history_budget::HistoryBudget;
 use i18n::text as tr;
 use openpaintr_core::{Document, Pixel};
+use openpaintr_engine::{
+    drag, editor, engine_messages, floating, geometry, gradient_tool, paint, render_settings,
+    scripts, selection, text_tool, tolerance, transform_state, vector_tools,
+};
 use panels::layers::LayerDrag;
 use selection::{Combine, Point, Selection, Shape};
 use session::ActiveSession;

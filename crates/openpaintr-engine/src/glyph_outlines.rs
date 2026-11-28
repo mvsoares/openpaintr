@@ -4,11 +4,8 @@
 use std::{borrow::Cow, collections::HashMap};
 
 use ab_glyph::{Font as _, FontArc, FontRef, FontVec, GlyphId, Outline, OutlineCurve, Point};
-use eframe::egui::{
-    Pos2,
-    emath::GuiRounding as _,
-    epaint::{FontFamily, text::FontDefinitions},
-};
+use emath::{GuiRounding as _, Pos2};
+use epaint::{FontFamily, text::FontDefinitions};
 use gfx::path::Path as GfxPath;
 
 pub struct OutlineFonts {

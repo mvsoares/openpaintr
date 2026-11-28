@@ -2,7 +2,7 @@ use std::io;
 
 use openpaintr_core::{for_each_row, for_each_row_with};
 
-use super::{app_settings::AaMode, selection::Point, stroke_raster};
+use super::{render_settings::AaMode, selection::Point, stroke_raster};
 
 /// Each row first finds its nearest covered pixel horizontally. For each column,
 /// the lower envelope of the row-distance parabolas gives the nearest site.

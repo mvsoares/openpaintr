@@ -1,6 +1,6 @@
 //! A transform being adjusted: what moves, and how.
 
-use eframe::egui::Vec2;
+use emath::Vec2;
 
 use super::{
     floating::Image,

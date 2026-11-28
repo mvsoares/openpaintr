@@ -1,7 +1,7 @@
-use super::app_settings::AaMode;
+use super::render_settings::AaMode;
 use std::ops::Range;
 
-use eframe::egui::{Vec2, vec2};
+use emath::{Vec2, vec2};
 use gfx::{
     dash::{
         DASH_COUNT, DASH_DASH, DASH_DASHDOT, DASH_DASHDOTDOT, DASH_DOT, DASH_SOLID, DStyle,
@@ -15,12 +15,12 @@ use gfx::{
 use openpaintr_core::Pixel;
 
 use super::{
+    drag::HandleDrag,
     geometry::Affine,
     gradient_tool::snap_if,
-    preview::{self, Paint},
+    paint::{self, Paint},
     selection::Bounds,
     selection::{Point, Selection},
-    session::HandleDrag,
     stroke_raster,
     tolerance::{FillPattern, StrokeBlend},
 };
@@ -627,7 +627,7 @@ impl LineCurveSession {
     ) -> Vec<Pixel> {
         let mut out = base_layer.to_vec();
         let paints = self.paints(size, aa_mode);
-        preview::apply(&mut out, preview::whole(size), selection, &paints);
+        paint::apply(&mut out, paint::whole(size), selection, &paints);
         out
     }
 
@@ -788,7 +788,7 @@ impl ShapeSession {
     ) -> Vec<Pixel> {
         let mut out = base_layer.to_vec();
         let paints = self.paints(size, aa_mode);
-        preview::apply(&mut out, preview::whole(size), selection, &paints);
+        paint::apply(&mut out, paint::whole(size), selection, &paints);
         out
     }
 

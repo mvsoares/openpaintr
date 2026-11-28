@@ -33,7 +33,7 @@ mod tests {
     #[test]
     fn fallback_messages_match_the_english_catalog() {
         let catalog: std::collections::BTreeMap<String, String> =
-            serde_json::from_str(include_str!("../../translations/en-us.json"))
+            serde_json::from_str(include_str!("../../../translations/en-us.json"))
                 .expect("valid catalog");
         for message in super::ALL {
             assert_eq!(

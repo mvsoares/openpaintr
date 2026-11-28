@@ -1,6 +1,6 @@
 use openpaintr_core::Pixel;
 
-use super::{app_settings::AaMode, selection::Point, stroke_raster};
+use super::{render_settings::AaMode, selection::Point, stroke_raster};
 
 pub const NEIGHBORS: [(i64, i64); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 

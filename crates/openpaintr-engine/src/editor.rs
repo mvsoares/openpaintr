@@ -15,11 +15,12 @@ use openpaintr_core::{
 
 use super::selection::{Bounds, Point, Selection, Shape, bounds_size};
 use super::{
-    app_settings::AaMode,
     bucket_edges,
-    clipboard::Image,
+    floating::Image,
     geometry::{self, Affine, Area, Resampling},
-    preview, stroke_raster,
+    paint,
+    render_settings::AaMode,
+    stroke_raster,
     tolerance::{self, AlphaMatchMode, FillPattern, StrokeBlend},
 };
 
@@ -674,10 +675,6 @@ pub struct Editor {
 
 impl Editor {
     /// An editor that names new layers in English.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the interface translates names")
-    )]
     pub fn new(document: Document) -> Self {
         Self::with_names(document, LayerNames::default())
     }
@@ -718,7 +715,7 @@ impl Editor {
         self.undo.len()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn undo_bytes(&self) -> usize {
         self.undo_bytes
     }
@@ -740,7 +737,7 @@ impl Editor {
     }
 
     /// Bytes accounted for the newest undo entry.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn last_undo_entry_bytes(&self) -> Option<usize> {
         self.undo.back().map(|entry| entry.bytes)
     }
@@ -1539,7 +1536,7 @@ impl Editor {
         use_selection: bool,
         clone_source: bool,
     ) -> io::Result<Vec<Pixel>> {
-        let canvas = preview::whole(self.document.dimensions());
+        let canvas = paint::whole(self.document.dimensions());
         self.transform_region(transform, method, use_selection, clone_source, canvas)
     }
 
@@ -1593,7 +1590,7 @@ impl Editor {
         transform: Affine,
         method: Resampling,
     ) -> io::Result<Vec<Pixel>> {
-        let canvas = preview::whole(self.document.dimensions());
+        let canvas = paint::whole(self.document.dimensions());
         self.preview_floating_region(floating, transform, method, canvas)
     }
 
@@ -1712,12 +1709,12 @@ impl Editor {
         Ok(changed)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn begin_stroke(&mut self, color: Pixel, size: u32) {
         self.begin_stroke_with_aa(color, size, AaMode::default());
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn begin_stroke_with_aa(&mut self, color: Pixel, size: u32, aa_mode: AaMode) {
         let spec = StrokeSpec::Paint {
             primary: color,

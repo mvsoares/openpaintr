@@ -1,4 +1,4 @@
-use eframe::egui::{Vec2, vec2};
+use emath::{Vec2, vec2};
 use gfx::gradient::{
     GF_ALPHA_MODE, GF_DITHER, GR_NONE, GR_REFLECT, GR_WRAP, GT_CONICAL, GT_DIAMOND, GT_LINEAR,
     GT_LINEAR_REFLECTED, GT_RADIAL, GT_SPIRAL_CCW, GT_SPIRAL_CW, Grad, grad_alpha_span, grad_span,
@@ -6,8 +6,8 @@ use gfx::gradient::{
 use openpaintr_core::{Pixel, for_each_row_with};
 
 use super::{
+    drag::HandleDrag,
     selection::{Point, Selection},
-    session::HandleDrag,
     tolerance::{self, StrokeBlend},
 };
 

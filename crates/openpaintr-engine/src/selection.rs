@@ -1,5 +1,5 @@
-use super::app_settings::AaMode;
 use super::engine_messages::{INVALID_MASK_SIZE, invalid_input};
+use super::render_settings::AaMode;
 use std::{collections::VecDeque, io, sync::Arc};
 
 use gfx::path::Path as GfxPath;
@@ -209,7 +209,7 @@ impl Selection {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn lasso(size: Point, path: &[Point]) -> io::Result<Self> {
         Self::lasso_with_aa(size, path, AaMode::default())
     }
@@ -379,7 +379,7 @@ impl Selection {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn feather(self, size: Point, percent: u8) -> io::Result<Self> {
         let aa_mode = self.aa_mode;
         self.feather_with_aa(size, percent, aa_mode)

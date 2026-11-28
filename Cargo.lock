@@ -2049,6 +2049,7 @@ dependencies = [
  "jflib-gfx",
  "openpaintr-cli",
  "openpaintr-core",
+ "openpaintr-engine",
  "png",
  "rfd",
  "serde",
@@ -2080,6 +2081,21 @@ dependencies = [
  "png",
  "rayon",
  "serde_json",
+]
+
+[[package]]
+name = "openpaintr-engine"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "arabic_reshaper",
+ "emath",
+ "epaint",
+ "jflib-gfx",
+ "openpaintr-core",
+ "serde",
+ "serde_json",
+ "unicode-bidi",
 ]
 
 [[package]]

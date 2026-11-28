@@ -1,6 +1,6 @@
 //! A drag of one of a session's handles.
 
-use eframe::egui::Vec2;
+use emath::Vec2;
 
 /// State captured when a handle drag begins: the grabbed handle, a snapshot of
 /// the session state at that moment, and the world-space drag origin.

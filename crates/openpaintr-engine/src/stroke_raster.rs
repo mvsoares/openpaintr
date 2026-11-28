@@ -1,6 +1,6 @@
 use openpaintr_core::Pixel;
 
-use super::{app_settings::AaMode, selection::Point};
+use super::{render_settings::AaMode, selection::Point};
 
 const GRID: u16 = 4;
 pub const FULL: u16 = u16::MAX;

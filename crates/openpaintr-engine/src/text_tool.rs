@@ -1,23 +1,20 @@
 use super::scripts;
 use std::{fs, path::Path, sync::Arc};
 
-use eframe::egui::{
-    Align, Color32, Stroke, Vec2,
-    epaint::{
-        FontFamily, FontId,
-        text::{FontData, Fonts, Galley, Glyph, LayoutJob, LayoutSection, TextFormat},
-    },
-    vec2,
+use emath::{Align, Vec2, vec2};
+use epaint::{
+    Color32, FontFamily, FontId, Stroke,
+    text::{FontData, Fonts, Galley, Glyph, LayoutJob, LayoutSection, TextFormat},
 };
 use gfx::{RULE_NONZERO, path::Path as GfxPath};
 use openpaintr_core::Pixel;
 
 use super::{
-    app_settings::{AaMode, TextStyle},
+    drag::HandleDrag,
     glyph_outlines::OutlineFonts,
-    preview::{self, Paint},
+    paint::{self, Paint},
+    render_settings::{AaMode, TextStyle},
     selection::{Point, Selection},
-    session::HandleDrag,
     tolerance::StrokeBlend,
     vector_tools::{CoverageMask, rasterize_path_analytical, rasterize_path_ssaa, trace_path},
 };
@@ -366,7 +363,7 @@ impl TextSession {
     ) -> Vec<Pixel> {
         let mut out = base_layer.to_vec();
         let paints = self.paints(catalog, size, aa_mode, style);
-        preview::apply(&mut out, preview::whole(size), selection, &paints);
+        paint::apply(&mut out, paint::whole(size), selection, &paints);
         out
     }
 
