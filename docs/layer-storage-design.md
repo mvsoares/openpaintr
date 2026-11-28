@@ -1,10 +1,10 @@
 # Layer storage: design note for architecture plan item 6.1
 
-Status: **proposed, awaiting the project owner's decision.** No product code has changed.
+Status: **option A approved by the project owner.** [Item 6.1](architecture-improvement-plan.md#61-copy-on-write-layers) now describes it; the rest of this note records the evaluation.
 
 ## Goal
 
-[Item 6.1](architecture-improvement-plan.md#61-copy-on-write-tiled-layers) proposes layers cut into shared, copy-on-write tiles of 64 × 64 pixels, to make snapshots and history cheap and to prepare the plugin engine of phase 5.
+Item 6.1 first proposed layers cut into shared, copy-on-write tiles of 64 × 64 pixels, to make snapshots and history cheap and to prepare the plugin engine of phase 5.
 
 ## What the code does today
 
@@ -74,6 +74,6 @@ Option A changes the item: its acceptance would become
 2. Shared layer buffers in the core, with fallible copying on write, so that running out of memory stays an error. History memory accounting counts shared buffers once (rule C4).
 3. Snapshots in the save dialog; numbers after the change in the roadmap.
 
-## Decision requested
+## Decision
 
-Choose A, B, or C. B and C replace decision 8 or accept the costs above, and would update the item's acceptance.
+Option A.

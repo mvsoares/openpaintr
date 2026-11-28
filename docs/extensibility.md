@@ -2,7 +2,7 @@
 
 This guide describes the planned workflow for building, testing, and packaging a portable OpenPaintR **`.rpdn-plugin`**. A package is designed to run on **Linux, Windows, and macOS** (`x86_64` and `aarch64`).
 
-See the [plugin architecture](plugin-architecture.md) for the format and API specification. The runtime, SDK, and packaging commands are planned for phase 4.
+See the [plugin architecture](plugin-architecture.md) for the format and API specification. The runtime, SDK, and packaging commands are planned for phase 5. A package declares `"kind": "effect"` to appear under **Effects** or `"kind": "adjustment"` to appear under **Adjustments**; both reach the editor through the [operation registry](plugin-architecture.md#7-operation-registry).
 
 ---
 
@@ -331,7 +331,7 @@ cargo build --target wasm32-unknown-unknown --release
 cp target/wasm32-unknown-unknown/release/openpaintr_noise_effect.wasm plugin.wasm
 ```
 
-Package and validate with the OpenPaintR CLI planned for phase 4.
+Package and validate with the OpenPaintR CLI planned for phase 5.
 
 ```sh
 # Validate the manifest, WIT exports, and WGSL shaders through naga

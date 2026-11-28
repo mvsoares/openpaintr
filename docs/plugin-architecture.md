@@ -4,6 +4,8 @@ This document specifies the planned portable package format, hybrid execution mo
 
 > **Project rule** — Implement every effect in the **Effects** menu as a `.rpdn-plugin`, using the public API and minimal `rustpdn-plugin-sdk` available to third-party developers.
 
+Plugins reach the editor through the **operation registry** ([section 7](#7-operation-registry)), the same registry that holds the native adjustments. A plugin is one provider of registry entries among others: the menus, shortcuts, Repeat, previews, and history treat every entry alike.
+
 ## 1. Cross-platform goals and guarantees
 
 - **One package.** The same `.rpdn-plugin` file runs on **Windows, macOS, and Linux** (`x86_64` and `aarch64`) without recompilation or platform-specific `.dll`, `.so`, or `.dylib` files.
@@ -20,7 +22,9 @@ This document specifies the planned portable package format, hybrid execution mo
 ```mermaid
 flowchart LR
     PKG[".rpdn-plugin package (manifest.json + plugin.wasm + .wgsl)"] --> LOADER["PluginLoader (validation and cache)"]
-    LOADER --> UIHOST["PluginUiHost (egui light or dark theme)"]
+    LOADER -->|"Wasm provider"| REG["OperationRegistry (engine)"]
+    NATIVE["Native adjustments"] -->|"native provider"| REG
+    REG -->|"menus, shortcuts, Repeat"| UIHOST["PluginUiHost (egui light or dark theme)"]
     UIHOST -->|"ParamBag"| SESSION["EffectSession (debounce and cancellation)"]
     SESSION -->|"plan_render"| PLAN{"Execution mode"}
     PLAN -->|"CpuTiles"| WASM["Wasmtime sandbox (SIMD128)"]
@@ -88,8 +92,8 @@ my-effect.rpdn-plugin
 | `id` | `string` | Yes | Unique reverse-domain identifier (`[a-z0-9._-]+`). |
 | `name` / `version` | `string` | Yes | Catalog display name and plugin SemVer version. |
 | `api_version` | `string` | Yes | Expected plugin ABI version (`"1.0"`). |
-| `kind` | `string` | Yes | Use `"effect"` in phase 4. The values `"adjustment"` and `"filetype"` are reserved for phase 5. |
-| `menu.category` | `string` | Yes | Submenu under **Effects**, such as `"Blurs"`, `"Artistic"`, or `"Noise"`. |
+| `kind` | `string` | Yes | `"effect"` (listed under **Effects**) or `"adjustment"` (listed under **Adjustments**), both from phase 5. The value `"filetype"` is reserved for phase 5E. |
+| `menu.category` | `string` | Effects only | For an effect, the submenu under **Effects**, such as `"Blurs"`, `"Artistic"`, or `"Noise"`. For an adjustment, an optional submenu under **Adjustments**; without one, the entry is listed after the native adjustments. |
 | `menu.shortcut_action` | `string` | No | Stable identifier registered in `shortcuts.schema.json` when the effect has a default shortcut. |
 | `capabilities.pixel_format` | `string` | Yes | `"rgba8unorm"` or `"rgba32float"`, with explicit premultiplied or straight linear alpha. |
 | `capabilities.max_halo_px` | `u32` | Yes | Maximum neighborhood radius in pixels around each tile. |
@@ -109,6 +113,8 @@ At startup and on reload, `PluginLoader` searches these locations in order.
 When IDs collide, a newer SemVer package in the user directory can override an older package only with explicit consent. Official built-in plugins retain integrity verification.
 
 ## 4. ABI and WIT contract (`rustpdn:plugin@1.0.0`)
+
+> **Draft** — The contract stays open until the operation registry prototype runs. [Section 7.4](#74-draft-changes-to-the-wit-contract) lists the changes it proposes.
 
 The boundary between the host and `plugin.wasm` uses value types and linear buffers for WIT and Component Model compatibility and a stable binary representation.
 
@@ -330,7 +336,155 @@ The host provides the same behavior to all plugins.
 - **Live preview and cancellation.** A control change calls `validate_params`, cancels the previous job, and schedules a new render after a short debounce, such as 16–32 ms.
 - **Repeat last effect.** On **OK**, the host stores `(plugin_id, params)` in the session. **Repeat Last Effect** (`Ctrl+F` in the Paint.NET profile) applies them again without opening the dialog.
 
-## 7. Minimal plugin SDK (`rustpdn-plugin-sdk`)
+## 7. Operation registry
+
+> **Status** — Designed on paper together with the WIT contract, and not yet implemented. The interface is frozen only after the Invert Colors prototype ([section 7.5](#75-invert-colors-prototype)) runs through the Wasm path. [Roadmap item](roadmap.md#phase-5--plugin-engine-adjustments-effects-catalog-and-extensibility)
+
+Every adjustment and effect is an entry in one registry in `openpaintr-engine`. Providers add entries; nothing else does. The native adjustments are the first provider. The Wasm provider, which turns installed `.rpdn-plugin` packages into entries, follows with the plugin engine and changes neither the menus nor the host.
+
+The interface builds the **Adjustments** and **Effects** menus, the shortcut registrations, and Repeat from the registry, never from a fixed list. The command line lists and runs entries through the same registry, so both front ends call one implementation (architecture rule B1).
+
+### 7.1. Entries
+
+Each entry has three parts. All of them are plain data or engine code, with no windowing or widget type (rules A2 and B2).
+
+```rust
+/// What the menus, shortcuts, and command line know about an entry.
+pub struct OperationDescriptor {
+    /// Stable identifier, also the history and Repeat key. Native entries
+    /// use the reserved `openpaintr.` prefix; packages use their manifest `id`.
+    pub id: OperationId,
+    /// Translation key of the menu label. Native entries resolve it in the
+    /// bundled catalogs; plugin entries in the package's own translations.
+    pub label_key: LabelKey,
+    pub kind: OperationKind,
+    /// Submenu key, required for effects and optional for adjustments.
+    pub category: Option<CategoryKey>,
+    /// Stable action identifier in `shortcuts.schema.json`, with its default
+    /// binding in each profile.
+    pub shortcut_action: Option<ShortcutActionId>,
+    pub supports_repeat: bool,
+}
+
+pub enum OperationKind {
+    Adjustment,
+    Effect,
+}
+
+/// One entry: descriptor, parameter schema, and execution.
+pub trait Operation: Send + Sync {
+    fn descriptor(&self) -> &OperationDescriptor;
+
+    /// Declarative parameters (section 6). `UiSchema` and `ParamBag` move to
+    /// the engine as plain data; the interface renders them.
+    fn schema(&self) -> &UiSchema;
+
+    /// Native entries may name a dedicated dialog for controls the schema
+    /// cannot express, such as the Curves editor or the Levels histogram.
+    fn dialog(&self) -> DialogKind {
+        DialogKind::Schema
+    }
+
+    fn validate(&self, ctx: &OperationContext, params: ParamBag) -> Result<ParamBag, Diagnostic>;
+    fn plan(&self, ctx: &OperationContext, params: &ParamBag) -> Result<RenderPlan, Diagnostic>;
+
+    /// Optional global reduction over the source pixels, such as a histogram.
+    /// The host calls `reduce_tile` on every tile, then `finish_reduction`
+    /// once, and passes the result to every `render_tile` call.
+    fn reduction(&self) -> Option<&dyn Reduction> {
+        None
+    }
+
+    fn render_tile(
+        &self,
+        ctx: &OperationContext,
+        params: &ParamBag,
+        reduction: Option<&ReductionResult>,
+        region: TileRegion,
+        src: TileView<'_>,
+    ) -> Result<TileBuf, Diagnostic>;
+}
+
+pub trait Reduction: Send + Sync {
+    fn reduce_tile(&self, ctx: &OperationContext, params: &ParamBag, region: TileRegion, src: TileView<'_>)
+        -> Result<PartialReduction, Diagnostic>;
+    fn finish_reduction(&self, ctx: &OperationContext, params: &ParamBag, partials: Vec<PartialReduction>)
+        -> Result<ReductionResult, Diagnostic>;
+}
+
+/// A source of entries: the native adjustments, or the Wasm provider.
+pub trait OperationProvider {
+    fn entries(&self) -> Vec<Arc<dyn Operation>>;
+}
+```
+
+`PartialReduction` and `ReductionResult` are opaque bytes, so a Wasm entry and a native entry pass through the same host code.
+
+### 7.2. Registration and menus
+
+- Native providers register first. A package whose `id` starts with `openpaintr.`, or collides with a registered entry, is rejected with an actionable error; package precedence among themselves follows [section 3.2](#32-discovery-and-precedence).
+- **Adjustments** lists the native entries in Paint.NET 5.2 order, then a separator, then plugin adjustments: those with a `menu.category` in submenus, the rest directly.
+- **Effects** lists entries by category submenu, as in the Paint.NET 5.2 catalog.
+- Each `shortcut_action` is registered in the central shortcut system with its defaults from the Paint.NET and Adobe profiles. Saved customizations survive entries being added or removed (rule D6).
+
+### 7.3. Shared host
+
+One host in the engine runs every entry, whatever its provider. It validates parameters, holds the operation being adjusted as a session (rule C3), schedules cancelable asynchronous tile previews that redraw only changed tiles (rule C5), composites through the selection's `TMask` coverage ([section 5.3](#53-final-compositing-and-tmask-selection-coverage), rule C6), resets to defaults, records one history entry per commit with its memory accounted for (rule C4), and stores `(id, params)` for Repeat. The interface renders the schema or the entry's dialog and turns gestures into host calls.
+
+### 7.4. Draft changes to the WIT contract
+
+The prototype must confirm or revise these changes before `rustpdn:plugin@1.0.0` is frozen.
+
+```wit
+// Proposed additions to rustpdn:plugin@1.0.0 (draft).
+world operation-plugin {
+    use types.{effect-context, param-entry, render-plan, tile-region};
+
+    export describe-ui: func() -> list<u8>;
+    export validate-params: func(ctx: effect-context, params: list<param-entry>) -> result<list<param-entry>, string>;
+    export plan-render: func(ctx: effect-context, params: list<param-entry>) -> result<render-plan, string>;
+
+    // Called only when the manifest declares `capabilities.needs_reduction`.
+    export reduce-tile: func(
+        ctx: effect-context,
+        params: list<param-entry>,
+        region: tile-region,
+        src-pixels: list<u8>,
+    ) -> result<list<u8>, string>;
+    export finish-reduction: func(
+        ctx: effect-context,
+        params: list<param-entry>,
+        partials: list<list<u8>>,
+    ) -> result<list<u8>, string>;
+
+    export render-tile: func(
+        ctx: effect-context,
+        params: list<param-entry>,
+        region: tile-region,
+        src-pixels: list<u8>,
+        reduction: option<list<u8>>,
+    ) -> result<list<u8>, string>;
+}
+```
+
+Open questions for the prototype:
+- Whether the world is renamed from `effect-plugin` to `operation-plugin`, and `effect-context` to `operation-context`, now that adjustments use it too.
+- Whether the reduction exports are always present (and return an error when unused) or live in a second world, since a component cannot have optional exports.
+- The cost of crossing the boundary per `256 × 256` tile for an operation as cheap as Invert Colors, compared with the native entry, and whether larger tiles are needed for `max_halo_px = 0`.
+- Whether opaque bytes for reductions are enough, or a typed histogram record is worth adding.
+
+### 7.5. Invert Colors prototype
+
+Before the registry interface is frozen, Invert Colors runs through the Wasm path:
+1. A module built against a draft of `rustpdn-plugin-sdk`, exporting the draft world above.
+2. A minimal provider that loads it with `wasmtime` and registers it as an ordinary entry next to the native Invert Colors.
+3. A check that both entries produce identical pixels, with and without an antialiased selection, and a measurement of the per-tile overhead.
+
+The prototype has its own Cargo `[workspace]` and is not a member of the project's workspace, so it adds no dependency to the closed lists (rules A1 and A3). Adding `wasmtime` to a workspace crate belongs to the plugin engine item and needs the project owner's approval.
+
+**Findings** — Pending. Record the answers to the open questions here and update the contract in section 4.
+
+## 8. Minimal plugin SDK (`rustpdn-plugin-sdk`)
 
 The workspace will provide a `#![no_std]` crate with `alloc` at `crates/rustpdn-plugin-sdk`. It handles ABI serialization and raw Wasm pointers for plugin authors.
 

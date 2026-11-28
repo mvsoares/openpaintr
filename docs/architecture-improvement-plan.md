@@ -36,7 +36,7 @@ Recorded on November 27, 2026. The items below already reflect them.
 5. **English names everywhere.** The runtime files become `shortcuts.json`, `palette.txt`, and `recent.json` during the XDG migration, and the schema becomes `docs/shortcuts.schema.json` (item 1.4). Portuguese document names and internal egui IDs are renamed in a separate mechanical pull request (item 1.5).
 6. **The history budget is proportional to RAM.** One budget for all tabs: 25% of physical memory (read from `/proc/meminfo`), clamped between 512 MiB and 4 GiB, and adjustable in Settings (item 3.3).
 7. **`wgpu` becomes the renderer, with `glow` kept as a fallback.** `wgpu` is the target so that the UI and WGSL plugins share one device. A validation of one to two days gates the switch. `glow` stays compiled in and is selected automatically under WSL or when no usable `wgpu` adapter exists (item 6.4). The development environment moved from WSL2 to native Ubuntu 26.04, so the performance baseline is recorded again (item 0.3).
-8. **Copy-on-write tiles are 64 × 64**, aligned with `TMask` and `StrokeTile`. The design note for item 6.1 confirms the size with a benchmark.
+8. **Layers are shared whole and copied on write.** The first decision was 64 × 64 tiles, to be confirmed by a benchmark. The measurements in the [layer storage design note](layer-storage-design.md) did not confirm it, and the project owner chose shared layers. Tiles are reconsidered in phase 5.
 9. **CLI scope.** The first commands are `info` (with `--json`), `convert` (with `png` and `pdn` kept as aliases), `flatten`, `resize`, `canvas-size`, `rotate`, `flip`, `export-layer`, and batch mode with `--out-dir`. Arguments are parsed with `clap` derive from the first new command, so the same argument structs can later generate MCP tool schemas. CLI output stays in English, and `AGENTS.md` records this exception (item 5.7).
 
 ---
@@ -417,15 +417,13 @@ crates/openpaintr          # thin binary: main() dispatches to the CLI or, with 
 
 ## Stage 6 — Structural work aligned with phases 4 and 5
 
-### 6.1 Copy-on-write tiled layers
+### 6.1 Copy-on-write layers
 
-- **Change.** Start with a design note in `docs/` covering:
-  - tiles of 64 × 64 (decision 8), confirmed by a benchmark against 128 and 256, and storage as `Vec<Arc<Tile>>`, with `Arc::make_mut` on write;
-  - history entries holding tile `Arc`s, so a snapshot is a cheap clone of the tile list, and Clone Stamp and save snapshots become almost free;
-  - plugin tiles (256 × 256 with halos) assembled from 64 × 64 layer tiles, since plugins receive copies.
-  
-  Migrate through the region accessors from item 5.4. Then replace `RasterRect`, `LayerPixels`, and `Document` edits with tile snapshots, and account for memory as the bytes of unique tiles.
-- **Acceptance.** Undo memory equals the changed tiles. Benchmarks are no worse than after Stage 4.
+- **Change.** Following the [design note](layer-storage-design.md) (decision 8), each layer's pixels live in a shared buffer that is copied on the first write after sharing. Snapshots, duplicated layers, and empty layers share buffers. Running out of memory during such a copy is an error, not a crash. Reading stays a contiguous slice.
+- **Acceptance.**
+  - A document snapshot costs less than 0.1 ms and copies no pixels.
+  - A duplicated layer and any number of empty layers add no pixel memory until edited.
+  - History memory and benchmarks are no worse than after Stage 4.
 
 ### 6.2 Tiled display textures
 
@@ -438,7 +436,7 @@ crates/openpaintr          # thin binary: main() dispatches to the CLI or, with 
 - **Problem.** Opening, saving (PDN files up to 256 MiB), and exporting run inside the egui `update`, so the window freezes.
 - **Change.**
   - A worker thread for decoding, encoding and the atomic write, and export, with progress and cancellation.
-  - The worker receives a document snapshot (cheap after item 6.1, a clone before it), using `rfd::AsyncFileDialog` or portal calls off the UI thread.
+  - The worker receives a document snapshot (cheap after item 6.1), using `rfd::AsyncFileDialog` or portal calls off the UI thread.
   - While saving, conflicting actions on that tab are disabled and a second `Ctrl+S` waits for the first.
   - Requires `Document: Send` and item 4.1.
 - **Acceptance.** The UI keeps responding (frames under 50 ms) while saving the large workload. The existing atomic save, failure, and cancel tests pass.
@@ -523,7 +521,7 @@ This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend")
 - [x] 5.5 Decouple the domain from i18n
 - [x] 5.6 Cargo workspace with separate core, engine, CLI, and GUI crates
 - [x] 5.7 CLI on the engine
-- [ ] 6.1 Copy-on-write tiled layers
+- [ ] 6.1 Copy-on-write layers
 - [ ] 6.2 Tiled display textures
 - [ ] 6.3 Asynchronous I/O
 - [ ] 6.4 `wgpu` renderer with `glow` fallback
