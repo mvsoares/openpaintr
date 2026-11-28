@@ -1,0 +1,234 @@
+//! Selecting, filling, and moving selected pixels.
+
+use super::*;
+
+#[test]
+fn selection_overlay_tints_only_covered_pixels() -> io::Result<()> {
+    let ctx = egui::Context::default();
+    let canvas = Rect::from_min_size(pos2(0.0, 0.0), vec2(24.0, 24.0));
+    for mut selection in [
+        Selection::new(Shape::Rectangle, (4, 4), (19, 19)),
+        Selection::new(Shape::Ellipse, (4, 4), (19, 19)),
+        Selection::new_with_aa(Shape::Ellipse, (4, 4), (19, 19), AaMode::Ssaa4x4),
+        Selection::lasso((24, 24), &[(4, 4), (19, 4), (19, 19), (4, 19)])?,
+    ] {
+        for inverted in [false, true] {
+            selection.inverted = inverted;
+            let output = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(canvas),
+                    ..Default::default()
+                },
+                |ctx| {
+                    let painter = ctx.layer_painter(egui::LayerId::background());
+                    paint_selection_overlay(&painter, canvas, 1.0, (24, 24), &selection);
+                },
+            );
+            // At 100% zoom the rectangle and ellipse tint can be sampled pixel by pixel.
+            // Mask previews use 2×2 samples, so sample their grid origins.
+            let step = if matches!(selection.region, Region::Mask(_)) {
+                2
+            } else {
+                1
+            };
+            for y in (0..24).step_by(step) {
+                for x in (0..24).step_by(step) {
+                    let point = pos2(x as f32 + 0.5, y as f32 + 0.5);
+                    let alpha = output.shapes.iter().find_map(|shape| match &shape.shape {
+                        egui::Shape::Rect(rect) if rect.rect.contains(point) => Some(rect.fill.a()),
+                        egui::Shape::Mesh(mesh) => {
+                            mesh.vertices.as_chunks::<4>().0.iter().find_map(|quad| {
+                                Rect::from_min_max(quad[0].pos, quad[3].pos)
+                                    .contains(point)
+                                    .then(|| quad[0].color.a())
+                            })
+                        }
+                        _ => None,
+                    });
+                    assert_eq!(
+                        alpha.unwrap_or(0),
+                        selection.coverage_u8((x, y)).div_ceil(3),
+                        "wrong tint opacity at ({x}, {y}) for {selection:?}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn selection_tools_commit_soft_masks_that_fill_and_move_with_partial_alpha() -> io::Result<()> {
+    let ctx = egui::Context::default();
+    let size = (24, 24);
+    let mut app = App::new(&ctx, Document::new(size.0, size.1)?);
+    let color = Pixel([90, 60, 30, 255]);
+    app.selection_feather = 100;
+    let candidates = [
+        Selection::new(Shape::Rectangle, (7, 7), (14, 14)),
+        Selection::new(Shape::Ellipse, (7, 7), (14, 14)),
+        Selection::lasso(size, &[(7, 7), (14, 7), (14, 14), (7, 14)])?,
+        Selection::wand(
+            size,
+            (7, 7),
+            0,
+            AlphaMatchMode::Premultiplied,
+            true,
+            |(x, y)| {
+                if (7..=14).contains(&x) && (7..=14).contains(&y) {
+                    color
+                } else {
+                    Pixel::default()
+                }
+            },
+        )?,
+    ];
+    for candidate in candidates {
+        let point = (10, 15);
+        assert_eq!(candidate.coverage_u8(point), 0);
+        let preview = app.selection_candidate(candidate.clone(), Combine::Replace)?;
+        app.commit_selection_with(Ok(candidate), Combine::Replace, "Seleção");
+        let editor = &mut app.tab_mut().editor;
+        assert_eq!(editor.selection.as_ref(), Some(&preview));
+        let coverage = preview.coverage_u8(point);
+        assert!((1..255).contains(&coverage));
+        assert!(editor.fill_selection(color, "Preencher seleção")?);
+        assert_eq!(
+            editor.document.pixel(0, point.0, point.1).unwrap().0[3],
+            coverage
+        );
+        assert!(editor.undo()?);
+        let mut translate = geometry::Affine::centered(size);
+        translate.shift = (1.0, 2.0);
+        editor.transform_mask(translate)?;
+        assert_eq!(
+            editor
+                .selection
+                .as_ref()
+                .unwrap()
+                .coverage_u8((point.0 + 1, point.1 + 2)),
+            coverage,
+        );
+        assert!(editor.undo()?);
+        assert_eq!(editor.selection.as_ref(), Some(&preview));
+    }
+    Ok(())
+}
+
+#[test]
+fn click_outside_or_escape_deselects_and_bucket_click_fills() -> io::Result<()> {
+    let mut drv = TestDriver::new(Document::new(100, 100)?);
+    let center = pos2(556.0, 440.0);
+    let click = |drv: &mut TestDriver| {
+        drv.run(
+            egui::Modifiers::NONE,
+            vec![egui::Event::PointerMoved(center)],
+        );
+        drv.click(center, PointerButton::Primary, egui::Modifiers::NONE);
+    };
+    let selection = Selection::new(Shape::Rectangle, (0, 0), (4, 4));
+    for tool in [
+        Tool::Pan,
+        Tool::Brush,
+        Tool::Wand,
+        Tool::Select(Shape::Rectangle),
+        Tool::Bucket,
+    ] {
+        drv.app.activate_tool(tool);
+        drv.app
+            .tab_mut()
+            .editor
+            .set_selection(Some(selection.clone()), "Seleção");
+        click(&mut drv);
+        assert!(drv.app.tab().editor.selection.is_none(), "{}", tool.label());
+        assert!(
+            !drv.app.tab().editor.has_unsaved_edits(),
+            "{}",
+            tool.label()
+        );
+    }
+
+    drv.app
+        .tab_mut()
+        .editor
+        .set_selection(Some(selection), "Seleção");
+    drv.send_key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(drv.app.tab().editor.selection.is_none());
+    drv.app.activate_tool(Tool::Bucket);
+    click(&mut drv);
+    assert_eq!(
+        drv.app.tab().editor.document.pixel(0, 0, 0),
+        Some(drv.app.palette.primary())
+    );
+    Ok(())
+}
+
+#[test]
+fn floating_paste_commits_after_shift_and_constrains_square() -> io::Result<()> {
+    let context = egui::Context::default();
+    let mut app = App::new(&context, Document::new(8, 8)?);
+    let red = Pixel([220, 40, 40, 255]);
+    app.clipboard.put(clipboard::Image {
+        size: (2, 2),
+        origin: (1, 1),
+        pixels: vec![red; 4],
+    });
+    app.paste_from_clipboard(false);
+    assert!(
+        app.tab()
+            .session
+            .as_ref()
+            .is_some_and(ActiveSession::is_transform)
+    );
+    app.tab_mut()
+        .session
+        .as_mut()
+        .and_then(ActiveSession::as_transform_mut)
+        .unwrap()
+        .affine
+        .shift = (3.0, 2.0);
+    app.commit_active_session();
+    assert_eq!(app.tab().editor.document.pixel(0, 4, 3), Some(red));
+    assert_eq!(
+        app.tab().editor.document.pixel(0, 1, 1),
+        Some(Pixel::default())
+    );
+    assert_eq!(constrain_square_point((2, 2), (6, 4), (8, 8)), (6, 6));
+    Ok(())
+}
+
+#[test]
+fn selection_keyboard_events_fill_and_delete() -> io::Result<()> {
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, Document::new(4, 4)?);
+    app.tab_mut().editor.set_selection(
+        Some(Selection::new(Shape::Rectangle, (0, 0), (1, 1))),
+        "Seleção retangular",
+    );
+    for (key, expected) in [
+        (egui::Key::Backspace, app.palette.primary()),
+        (egui::Key::Delete, Pixel::default()),
+    ] {
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            for command in app.shortcuts.commands(ctx, false) {
+                app.execute_command(ctx, command);
+            }
+        });
+        assert_eq!(app.tab().editor.document.pixel(0, 0, 0), Some(expected));
+        assert_eq!(
+            app.tab().editor.document.pixel(0, 2, 2),
+            Some(Pixel::default())
+        );
+    }
+    Ok(())
+}

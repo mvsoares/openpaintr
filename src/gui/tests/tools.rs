@@ -1,0 +1,857 @@
+//! Tools, gestures, and tool options.
+
+use super::*;
+
+#[test]
+fn dragging_a_shape_uploads_only_what_it_covers() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(2048, 1440)?);
+    driver.step();
+    let mut session = ShapeSession::new(
+        vec2(100.0, 100.0),
+        vec2(160.0, 140.0),
+        Pixel([200, 0, 0, 255]),
+        Pixel([0, 200, 0, 255]),
+        ShapeParams {
+            thickness: 3,
+            ..ShapeParams::default()
+        },
+    );
+    // The sizes of the uploads to the document texture in one frame.
+    let uploads = |driver: &mut TestDriver| -> Vec<[usize; 2]> {
+        driver.app.tab_mut().editor.mark_full_refresh();
+        let output = driver.step();
+        let texture = driver.app.tab().image.as_ref().expect("texture").id();
+        output
+            .textures_delta
+            .set
+            .iter()
+            .filter(|(id, _)| *id == texture)
+            .map(|(_, delta)| delta.image.size())
+            .collect()
+    };
+    driver.app.tab_mut().session = Some(ActiveSession::Shape(session.clone()));
+    // The first preview frame covers the canvas.
+    assert_eq!(uploads(&mut driver), [[2048, 1440]]);
+    for step in 1..=5_u16 {
+        // Each move covers the old and the new 61 x 41 box, plus the
+        // outline and its antialiasing.
+        session.nudge(10.0, 4.0);
+        driver.app.tab_mut().session = Some(ActiveSession::Shape(session.clone()));
+        let sizes = uploads(&mut driver);
+        assert_eq!(sizes.len(), 1, "{step}");
+        let [width, height] = sizes[0];
+        assert!(
+            (71..=82).contains(&width) && (45..=56).contains(&height),
+            "{width} x {height}"
+        );
+    }
+    // Ending the session redraws the canvas.
+    driver.app.tab_mut().session = None;
+    assert_eq!(uploads(&mut driver), [[2048, 1440]]);
+    Ok(())
+}
+
+#[test]
+fn transform_keyboard_arrows_nudge_and_enter_commits() -> io::Result<()> {
+    let mut drv = TestDriver::new(Document::new(20, 20)?);
+    let red = Pixel([220, 40, 40, 255]);
+    drv.app.tab_mut().editor.document.set_pixel(0, 2, 2, red)?;
+    drv.app.tab_mut().editor.set_selection(
+        Some(Selection::new(Shape::Rectangle, (2, 2), (2, 2))),
+        "Seleção retangular",
+    );
+    drv.app.execute_command(&drv.ctx, Command::MovePixels);
+    assert!(
+        drv.app
+            .tab()
+            .session
+            .as_ref()
+            .is_some_and(ActiveSession::is_transform)
+    );
+
+    drv.send_key(egui::Key::ArrowRight, egui::Modifiers::NONE);
+    drv.send_key(egui::Key::ArrowDown, egui::Modifiers::CTRL);
+    assert_eq!(
+        drv.app
+            .tab()
+            .session
+            .as_ref()
+            .and_then(ActiveSession::as_transform)
+            .unwrap()
+            .affine
+            .shift,
+        (1.0, 10.0)
+    );
+    drv.send_key(egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(drv.app.tab().session.is_none());
+    assert_eq!(drv.app.tab().editor.document.pixel(0, 3, 12), Some(red));
+    assert_eq!(
+        drv.app.tab().editor.document.pixel(0, 2, 2),
+        Some(Pixel::default())
+    );
+
+    drv.app.tab_mut().editor.set_selection(
+        Some(Selection::new(Shape::Rectangle, (3, 12), (3, 12))),
+        "Seleção retangular",
+    );
+    drv.app.execute_command(&drv.ctx, Command::MovePixels);
+    drv.send_key(egui::Key::ArrowRight, egui::Modifiers::NONE);
+    drv.send_key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(drv.app.tab().session.is_none());
+    assert_eq!(drv.app.tab().editor.document.pixel(0, 3, 12), Some(red));
+
+    // Primary mouse click on the canvas commits the transform
+    drv.app.execute_command(&drv.ctx, Command::MovePixels);
+    drv.app
+        .tab_mut()
+        .session
+        .as_mut()
+        .and_then(ActiveSession::as_transform_mut)
+        .unwrap()
+        .nudge(2.0, 0.0);
+    let center = pos2(640.0, 400.0);
+    drv.run(
+        egui::Modifiers::NONE,
+        vec![egui::Event::PointerMoved(center)],
+    );
+    drv.click(center, PointerButton::Primary, egui::Modifiers::NONE);
+    assert!(drv.app.tab().session.is_none());
+    assert_eq!(drv.app.tab().editor.document.pixel(0, 5, 12), Some(red));
+    assert_eq!(
+        drv.app.tab().editor.document.pixel(0, 3, 12),
+        Some(Pixel::default())
+    );
+
+    // Escape cancels floating paste and also reverts the paste selection
+    drv.app.tab_mut().editor.set_selection(None, "Limpar");
+    drv.app.clipboard.put(clipboard::Image {
+        size: (2, 2),
+        origin: (0, 0),
+        pixels: vec![Pixel([0, 200, 0, 255]); 4],
+    });
+    drv.app.paste_from_clipboard(false);
+    assert!(
+        drv.app
+            .tab()
+            .session
+            .as_ref()
+            .is_some_and(ActiveSession::is_transform)
+    );
+    assert!(drv.app.tab().editor.selection.is_some());
+    drv.send_key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(drv.app.tab().session.is_none());
+    assert!(drv.app.tab().editor.selection.is_none());
+    assert_eq!(
+        drv.app.tab().editor.document.pixel(0, 0, 0),
+        Some(Pixel::default())
+    );
+    Ok(())
+}
+
+#[test]
+fn tolerance_is_shared_across_wand_bucket_and_recolor_with_alpha_modes() -> io::Result<()> {
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, Document::new(8, 8)?);
+    let trans_red = Pixel([255, 0, 0, 0]);
+    let trans_blue = Pixel([0, 0, 255, 0]);
+    let soft_blue = Pixel([40, 80, 200, 255]);
+    let near_soft_blue = Pixel([58, 94, 212, 255]);
+    app.tab_mut()
+        .editor
+        .document
+        .set_pixel(0, 0, 0, trans_red)?;
+    app.tab_mut()
+        .editor
+        .document
+        .set_pixel(0, 1, 0, trans_blue)?;
+    app.tab_mut()
+        .editor
+        .document
+        .set_pixel(0, 3, 3, soft_blue)?;
+    app.tab_mut()
+        .editor
+        .document
+        .set_pixel(0, 5, 5, near_soft_blue)?;
+
+    // 0% tolerance distinguishes Straight vs Premultiplied on zero-alpha pixels
+    app.color_tolerance = 0;
+    app.alpha_match = AlphaMatchMode::Premultiplied;
+    let wand_premul = app.wand((0, 0), true)?;
+    assert!(wand_premul.contains((1, 0)));
+
+    app.alpha_match = AlphaMatchMode::Straight;
+    let wand_straight = app.wand((0, 0), true)?;
+    assert!(!wand_straight.contains((1, 0)));
+
+    // Shared tolerance governs global bucket fill and composite sampling
+    app.color_tolerance = 20;
+    app.palette.set_primary(Pixel([20, 200, 60, 255]));
+    app.bucket_fill((3, 3), app.palette.primary(), false);
+    assert_eq!(
+        app.tab().editor.document.pixel(0, 5, 5),
+        Some(app.palette.primary())
+    );
+    assert!(app.tab_mut().editor.undo()?);
+
+    // Shared tolerance governs Recolor stroke and preserves shading
+    let tol = app.color_tolerance;
+    let alpha_mode = app.alpha_match;
+    let aa_mode = app.settings.antialiasing;
+    app.tab_mut().editor.begin_stroke_with(
+        StrokeSpec::Recolor {
+            target: soft_blue,
+            replacement: Pixel([200, 80, 40, 255]),
+            tolerance_pct: tol,
+            alpha_mode,
+            hardness: 100,
+            spacing: 15,
+        },
+        4,
+        aa_mode,
+    );
+    app.tab_mut().editor.draw_to(Some((5, 5)));
+    app.tab_mut().editor.finish_stroke();
+    let recolored = app.tab().editor.document.pixel(0, 5, 5).unwrap();
+    assert_ne!(recolored, near_soft_blue);
+    assert_eq!(recolored.0[0], 218);
+    assert!(app.tab_mut().editor.undo()?);
+    assert_eq!(
+        app.tab().editor.document.pixel(0, 5, 5),
+        Some(near_soft_blue)
+    );
+    Ok(())
+}
+
+#[test]
+fn eyedropper_samples_layer_or_composite_and_clone_stamp_copies_with_undo() -> io::Result<()> {
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, Document::new(16, 16)?);
+    let green = Pixel([30, 180, 70, 255]);
+    let yellow = Pixel([240, 220, 40, 255]);
+    app.tab_mut().editor.document.fill_layer(0, green)?;
+    app.tab_mut().editor.add_layer()?;
+    app.tab_mut().editor.document.set_pixel(1, 2, 2, yellow)?;
+
+    // Composite vs layer sampling
+    let comp = app.tab().editor.document.composite()?;
+    assert_eq!(comp[10 * 16 + 10], green);
+    assert_eq!(
+        app.tab().editor.document.pixel(1, 10, 10),
+        Some(Pixel::default())
+    );
+    // Clone stamp from layer 1 pixel (2, 2) to (8, 8)
+    let aa_mode = app.settings.antialiasing;
+    app.tab_mut().editor.begin_stroke_with(
+        StrokeSpec::Clone {
+            offset: (-6, -6),
+            blend: StrokeBlend::Normal,
+            hardness: 100,
+            spacing: 15,
+        },
+        3,
+        aa_mode,
+    );
+    app.tab_mut().editor.draw_to(Some((8, 8)));
+    app.tab_mut().editor.finish_stroke();
+    assert_eq!(app.tab().editor.document.pixel(1, 8, 8), Some(yellow));
+    assert!(app.tab_mut().editor.undo()?);
+    assert_eq!(
+        app.tab().editor.document.pixel(1, 8, 8),
+        Some(Pixel::default())
+    );
+    Ok(())
+}
+
+#[test]
+fn tool_params_share_blend_pattern_and_outline_thickness() -> io::Result<()> {
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, Document::new(8, 8)?);
+    assert_eq!(app.gradient_params(), GradientParams::default());
+    assert_eq!(app.line_curve_params(), LineCurveParams::default());
+    assert_eq!(app.shape_params(), ShapeParams::default());
+    assert_eq!(app.text_params(), TextParams::default());
+
+    app.set_shape_params(ShapeParams {
+        thickness: 7,
+        pattern: FillPattern::ALL[1],
+        blend: StrokeBlend::Overwrite,
+        corner_radius: 3.0,
+        ..app.shape_params()
+    });
+    assert_eq!(app.line_curve_params().thickness, 7);
+    assert_eq!(app.line_curve_params().blend, StrokeBlend::Overwrite);
+    assert_eq!(app.gradient_params().blend, StrokeBlend::Overwrite);
+    assert_eq!(app.text_params().blend, StrokeBlend::Overwrite);
+    assert_eq!(app.fill_pattern, FillPattern::ALL[1]);
+    assert_eq!(app.shape_params().corner_radius, 3.0);
+
+    app.set_line_curve_params(LineCurveParams {
+        thickness: 4,
+        blend: StrokeBlend::Normal,
+        ..app.line_curve_params()
+    });
+    assert_eq!(app.shape_params().thickness, 4);
+    assert_eq!(app.shape_params().blend, StrokeBlend::Normal);
+    assert_eq!(app.shape_params().corner_radius, 3.0);
+    Ok(())
+}
+
+#[test]
+fn interactive_gradient_line_shape_freeform_and_text_commit_cancel_undo() -> io::Result<()> {
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, Document::new(64, 48)?);
+    let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 800.0));
+    let send_events = |app: &mut App, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(rect),
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| app.ui_frame(ctx));
+    };
+    let key_evt = |key: egui::Key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+
+    // Gradient: Esc cancels, Enter commits
+    app.activate_tool(Tool::Gradient);
+    let grad_params = GradientParams {
+        shape: GradientShape::Linear,
+        repeat: GradientRepeat::None,
+        channel_mode: GradientChannelMode::Colors,
+        dither: false,
+        blend: StrokeBlend::Overwrite,
+    };
+    app.tab_mut().session = Some(ActiveSession::Gradient(GradientSession::new(
+        vec2(4.0, 4.0),
+        vec2(50.0, 4.0),
+        Pixel([200, 40, 40, 255]),
+        Pixel([40, 40, 200, 255]),
+        false,
+        grad_params,
+    )));
+    send_events(&mut app, vec![key_evt(egui::Key::Escape)]);
+    assert!(app.tab().session.is_none());
+    assert_eq!(
+        app.tab().editor.document.pixel(0, 10, 4),
+        Some(Pixel::default())
+    );
+
+    app.tab_mut().session = Some(ActiveSession::Gradient(GradientSession::new(
+        vec2(4.0, 4.0),
+        vec2(50.0, 4.0),
+        Pixel([200, 40, 40, 255]),
+        Pixel([40, 40, 200, 255]),
+        false,
+        grad_params,
+    )));
+    send_events(&mut app, vec![key_evt(egui::Key::Enter)]);
+    assert!(app.tab().session.is_none());
+    assert_ne!(
+        app.tab().editor.document.pixel(0, 25, 20),
+        Some(Pixel::default())
+    );
+    assert!(app.tab_mut().editor.undo()?);
+
+    // Line / Curve commits SSAA pixels + undo
+    app.activate_tool(Tool::LineCurve);
+    app.tab_mut().session = Some(ActiveSession::LineCurve(LineCurveSession::new(
+        vec2(6.0, 10.0),
+        vec2(54.0, 38.0),
+        Pixel([20, 20, 20, 255]),
+        LineCurveParams {
+            kind: CurveKind::CubicBezier,
+            thickness: 3,
+            dash: DashPreset::Solid,
+            start_cap: LineCapStyle::Flat,
+            end_cap: LineCapStyle::ArrowFilled,
+            blend: StrokeBlend::Normal,
+        },
+    )));
+    send_events(&mut app, vec![key_evt(egui::Key::Enter)]);
+    assert!(app.tab().session.is_none());
+    assert!(app.tab_mut().editor.undo()?);
+
+    // Shape Freeform commits + undo
+    let mut freeform = ShapeSession::new(
+        vec2(8.0, 8.0),
+        vec2(40.0, 40.0),
+        Pixel([10, 10, 10, 255]),
+        Pixel([180, 90, 220, 255]),
+        ShapeParams {
+            kind: ShapeKind::Freeform,
+            fill_mode: ShapeFillMode::Both,
+            thickness: 2,
+            corner_radius: 8.0,
+            pattern: FillPattern::Solid,
+            blend: StrokeBlend::Normal,
+        },
+    );
+    freeform.set_creation_bounds(vec2(8.0, 8.0), vec2(40.0, 12.0), false);
+    freeform.set_creation_bounds(vec2(8.0, 8.0), vec2(26.0, 40.0), false);
+    app.tab_mut().session = Some(ActiveSession::Shape(freeform));
+    send_events(&mut app, vec![key_evt(egui::Key::Enter)]);
+    assert!(app.tab().session.is_none());
+    assert_ne!(
+        app.tab().editor.document.pixel(0, 20, 20),
+        Some(Pixel::default())
+    );
+    assert!(app.tab_mut().editor.undo()?);
+
+    // Text: Event::Text("Oi") + Enter commits SSAA glyphs without triggering tool shortcuts
+    app.activate_tool(Tool::Text);
+    app.tab_mut().session = Some(ActiveSession::Text(TextSession::new(
+        vec2(4.0, 4.0),
+        Pixel([25, 25, 25, 255]),
+        TextParams {
+            family: text_tool::DEFAULT_FAMILY.into(),
+            size_px: 28.0,
+            bold: false,
+            italic: false,
+            underline: false,
+            strikethrough: false,
+            align: TextAlign::Left,
+            blend: StrokeBlend::Normal,
+        },
+    )));
+    send_events(&mut app, vec![egui::Event::Text("bt".into())]);
+    assert_eq!(app.tool, Tool::Text);
+    assert_eq!(
+        app.tab()
+            .session
+            .as_ref()
+            .and_then(ActiveSession::as_text)
+            .unwrap()
+            .text,
+        "bt"
+    );
+    send_events(&mut app, vec![key_evt(egui::Key::Enter)]);
+    assert!(app.tab().session.is_none());
+    let any_ink = (0..48)
+        .flat_map(|y| (0..64).map(move |x| (x, y)))
+        .any(|(x, y)| app.tab().editor.document.pixel(0, x, y).unwrap().0[3] > 0);
+    assert!(any_ink);
+    assert!(app.tab_mut().editor.undo()?);
+    Ok(())
+}
+
+#[test]
+fn wheel_gesture_adjusts_pixel_widths_and_the_active_vector_preview() -> io::Result<()> {
+    let mut drv = TestDriver::new(Document::new(64, 48)?);
+    drv.app.tab_mut().zoom = Some(2.0);
+    let no_modifiers = egui::Modifiers::NONE;
+    drv.step();
+    drv.step();
+    let pointer = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .unwrap()
+        .rect
+        .center();
+    let wheel = |drv: &mut TestDriver, lines, modifiers| {
+        drv.run(
+            modifiers,
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: vec2(0.0, lines),
+                modifiers,
+            }],
+        )
+    };
+    let assert_preview = |output: egui::FullOutput, radius, fill| {
+        assert_eq!(output.platform_output.cursor_icon, egui::CursorIcon::None);
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Circle(circle) if circle.center == pointer
+                && circle.radius == radius
+                && circle.fill == fill
+                && circle.stroke.color == Color32::WHITE
+        )));
+    };
+    let crosshair = |output: egui::FullOutput| {
+        assert_eq!(
+            output.platform_output.cursor_icon,
+            egui::CursorIcon::Crosshair
+        );
+    };
+    let outline = Color32::TRANSPARENT;
+    let resize = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
+    drv.app.activate_tool(Tool::Brush);
+    crosshair(drv.run(no_modifiers, vec![egui::Event::PointerMoved(pointer)]));
+    assert_preview(drv.run(resize, vec![]), 12.0, outline);
+    for tool in [Tool::Brush, Tool::Eraser, Tool::CloneStamp, Tool::Recolor] {
+        drv.app.activate_tool(tool);
+        drv.app.diameter = 12;
+        assert_preview(wheel(&mut drv, 1.0, resize), 13.0, outline);
+        assert_eq!(drv.app.diameter, 13, "{}", tool.label());
+        assert_preview(wheel(&mut drv, -2.0, resize), 11.0, outline);
+        assert_eq!(drv.app.diameter, 11, "{}", tool.label());
+    }
+    crosshair(drv.run(egui::Modifiers::CTRL, vec![]));
+
+    drv.app.activate_tool(Tool::Pencil);
+    assert_preview(wheel(&mut drv, -1.0, resize), 1.0, Color32::BLACK);
+    assert_eq!(drv.app.pencil_diameter, 1);
+    assert_preview(wheel(&mut drv, 4.0, resize), 5.0, outline);
+    assert_eq!(drv.app.pencil_diameter, 5);
+    assert_eq!(drv.app.diameter, 11);
+
+    drv.app.activate_tool(Tool::LineCurve);
+    drv.app.shape_thickness = 9;
+    drv.app.tab_mut().session = Some(ActiveSession::LineCurve(LineCurveSession::new(
+        vec2(10.0, 18.0),
+        vec2(40.0, 18.0),
+        drv.app.palette.primary(),
+        LineCurveParams {
+            kind: CurveKind::CubicBezier,
+            thickness: 2,
+            dash: DashPreset::Solid,
+            start_cap: LineCapStyle::Flat,
+            end_cap: LineCapStyle::Flat,
+            blend: StrokeBlend::Normal,
+        },
+    )));
+    let zoom = drv.app.tab().zoom;
+    assert_preview(wheel(&mut drv, 8.0, resize), 10.0, outline);
+    assert_eq!(drv.app.shape_thickness, 10);
+    assert_eq!(
+        *drv.app
+            .tab_mut()
+            .session
+            .as_mut()
+            .unwrap()
+            .stroke_size_target()
+            .unwrap(),
+        10
+    );
+    assert_eq!(
+        drv.app.tab().editor.document.pixel(0, 20, 21),
+        Some(Pixel::default())
+    );
+    assert_eq!(drv.app.tab().zoom, zoom);
+    drv.app.commit_active_session();
+    assert_ne!(
+        drv.app.tab().editor.document.pixel(0, 20, 21),
+        Some(Pixel::default())
+    );
+
+    drv.app.activate_tool(Tool::DrawShape);
+    drv.app.tab_mut().session = Some(ActiveSession::Shape(ShapeSession::new(
+        vec2(10.0, 10.0),
+        vec2(40.0, 40.0),
+        drv.app.palette.primary(),
+        drv.app.palette.secondary(),
+        ShapeParams {
+            kind: ShapeKind::Freeform,
+            fill_mode: ShapeFillMode::Both,
+            thickness: 10,
+            corner_radius: 0.0,
+            pattern: FillPattern::Solid,
+            blend: StrokeBlend::Normal,
+        },
+    )));
+    assert_preview(
+        wheel(&mut drv, 100.0, resize),
+        MAX_OUTLINE_THICKNESS as f32,
+        outline,
+    );
+    assert_eq!(drv.app.shape_thickness, MAX_OUTLINE_THICKNESS);
+    assert_eq!(
+        *drv.app
+            .tab_mut()
+            .session
+            .as_mut()
+            .unwrap()
+            .stroke_size_target()
+            .unwrap(),
+        MAX_OUTLINE_THICKNESS
+    );
+
+    drv.app.activate_tool(Tool::Bucket);
+    drv.run(resize, vec![]);
+    crosshair(wheel(&mut drv, 1.0, resize));
+    assert_eq!(drv.app.diameter, 11);
+    assert_eq!(drv.app.tab().zoom, zoom);
+    wheel(&mut drv, 1.0, egui::Modifiers::CTRL);
+    assert!(drv.app.tab().zoom > zoom);
+
+    drv.app.activate_tool(Tool::Brush);
+    drv.app.tab_mut().zoom = zoom;
+    drv.app.shortcuts.mouse =
+        mouse_shortcuts::MouseBindings::compile(&std::collections::BTreeMap::from([(
+            MouseAction::WheelStrokeSize.id().into(),
+            vec!["Alt+WheelX".into()],
+        )]))
+        .map_err(io::Error::other)?;
+    crosshair(drv.run(resize, vec![]));
+    assert_preview(drv.run(egui::Modifiers::ALT, vec![]), 11.0, outline);
+    crosshair(drv.step());
+    let outside_canvas = drv.run(
+        egui::Modifiers::ALT,
+        vec![egui::Event::PointerMoved(pos2(20.0, pointer.y))],
+    );
+    assert_ne!(
+        outside_canvas.platform_output.cursor_icon,
+        egui::CursorIcon::None
+    );
+    Ok(())
+}
+
+#[test]
+fn zoom_marquee_and_selection_relocate_mouse_bindings_exist_in_both_profiles() {
+    let shortcuts = Shortcuts::default();
+    assert_eq!(
+        MouseAction::ZoomMarquee.defaults(shortcuts::Base::PaintNet),
+        &["Left"]
+    );
+    assert_eq!(
+        MouseAction::ZoomScrubby.defaults(shortcuts::Base::Adobe),
+        &["Left"]
+    );
+    assert_eq!(
+        MouseAction::SelectionRelocate.defaults(shortcuts::Base::PaintNet),
+        &["Right"]
+    );
+    assert_eq!(
+        MouseAction::SelectionRelocate.defaults(shortcuts::Base::Adobe),
+        &["Space+Left"]
+    );
+    let _ = shortcuts.hint(Command::Text);
+}
+
+#[test]
+fn ctrl_double_click_bottom_right_enters_canvas_resize_and_commits_or_cancels() -> io::Result<()> {
+    let mut doc = Document::new(100, 80)?;
+    let red = Pixel([200, 40, 40, 255]);
+    doc.fill_layer(0, red)?;
+    let mut drv = TestDriver::new(doc);
+
+    drv.step();
+    drv.step();
+    let canvas_rect = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .unwrap()
+        .rect;
+    let corner = canvas_rect.right_bottom();
+
+    // Ctrl + Double-Click on bottom-right corner enters interactive canvas resize mode
+    for _ in 0..2 {
+        drv.click(corner, PointerButton::Primary, egui::Modifiers::CTRL);
+    }
+    assert!(
+        drv.app
+            .tab()
+            .session
+            .as_ref()
+            .is_some_and(|s| s.as_canvas_resize().is_some())
+    );
+    assert_eq!(
+        drv.app
+            .tab()
+            .session
+            .as_ref()
+            .and_then(ActiveSession::as_canvas_resize)
+            .unwrap()
+            .preview_size,
+        (100, 80)
+    );
+
+    // Dragging bottom-right corner outward updates preview_size; Esc cancels
+    let expanded = canvas_rect.min + vec2(130.0, 100.0);
+    drv.drag(corner, expanded);
+    assert_eq!(
+        drv.app
+            .tab()
+            .session
+            .as_ref()
+            .and_then(ActiveSession::as_canvas_resize)
+            .unwrap()
+            .preview_size,
+        (130, 100)
+    );
+    drv.send_key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(drv.app.tab().session.is_none());
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (100, 80));
+
+    // Let egui's multi-click streak reset before starting a fresh Ctrl + Double-Click
+    for _ in 0..10 {
+        drv.step();
+    }
+
+    // Re-enter via Ctrl + Double-Click, shrink canvas, and confirm with Ctrl rising edge
+    for _ in 0..2 {
+        drv.click(corner, PointerButton::Primary, egui::Modifiers::CTRL);
+    }
+    // Release initial Ctrl: must remain in resize mode
+    drv.step();
+    assert!(
+        drv.app
+            .tab()
+            .session
+            .as_ref()
+            .is_some_and(|s| s.as_canvas_resize().is_some())
+    );
+
+    let shrunk = canvas_rect.min + vec2(60.0, 60.0);
+    drv.drag(corner, shrunk);
+    assert_eq!(
+        drv.app
+            .tab()
+            .session
+            .as_ref()
+            .and_then(ActiveSession::as_canvas_resize)
+            .unwrap()
+            .preview_size,
+        (60, 60)
+    );
+    // Pressing Ctrl confirms the new canvas size and pushes one Undo step
+    drv.run(egui::Modifiers::CTRL, Vec::new());
+    assert!(drv.app.tab().session.is_none());
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (60, 60));
+    assert_eq!(drv.app.tab().editor.document.pixel(0, 10, 10), Some(red));
+    assert!(drv.app.tab_mut().editor.undo()?);
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (100, 80));
+
+    // Enter key also confirms a canvas resize
+    drv.app.tab_mut().session = Some(ActiveSession::CanvasResize(CanvasResizeSession {
+        original: (100, 80),
+        preview_size: (110, 90),
+        dragging: None,
+        prev_ctrl: false,
+    }));
+    drv.send_key(egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(drv.app.tab().session.is_none());
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (110, 90));
+    Ok(())
+}
+
+#[test]
+fn hand_pan_and_wheel_clamp_without_flicker_and_allow_overscroll() -> io::Result<()> {
+    let ctx = egui::Context::default();
+    let doc = Document::new(640, 480)?;
+    let mut app = App::new(&ctx, doc);
+    app.tool = Tool::Pan;
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 800.0));
+    let mut time = 0.0_f64;
+    let mut run = |app: &mut App, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        time += 0.016;
+        ctx.run(input, |ctx| app.ui_frame(ctx))
+    };
+
+    let _ = run(&mut app, Vec::new());
+    let texture_id = app.tab().image.as_ref().unwrap().id();
+    let painted_canvas = |output: egui::FullOutput| {
+        output
+            .shapes
+            .into_iter()
+            .find_map(|shape| match shape.shape {
+                egui::Shape::Mesh(mesh) if mesh.texture_id == texture_id => {
+                    Some(mesh.calc_bounds())
+                }
+                _ => None,
+            })
+            .expect("painted canvas")
+    };
+    let initial_rect = painted_canvas(run(&mut app, Vec::new()));
+    let start = initial_rect.center();
+    let _ = run(
+        &mut app,
+        vec![egui::Event::PointerMoved(start - vec2(80.0, 30.0))],
+    );
+
+    // Dragging with Hand tool pans even when the 640x480 canvas fits inside the viewport.
+    let pressed = run(
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(start),
+            egui::Event::PointerButton {
+                pos: start,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    assert_eq!(painted_canvas(pressed), initial_rect);
+    assert_eq!(painted_canvas(run(&mut app, Vec::new())), initial_rect);
+    for delta in [vec2(10.0, 6.0), vec2(25.0, 18.0), vec2(40.0, 30.0)] {
+        let rect = painted_canvas(run(
+            &mut app,
+            vec![egui::Event::PointerMoved(start + delta)],
+        ));
+        assert_eq!(rect, initial_rect.translate(delta));
+        assert_eq!(painted_canvas(run(&mut app, Vec::new())), rect);
+    }
+    let dragged = start + vec2(40.0, 30.0);
+    let _ = run(
+        &mut app,
+        vec![egui::Event::PointerButton {
+            pos: dragged,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    let _ = run(&mut app, Vec::new());
+    let panned_rect = ctx.read_response(egui::Id::new(CANVAS_ID)).unwrap().rect;
+    assert!(
+        (panned_rect.min.x - (initial_rect.min.x + 40.0)).abs() < 1.0
+            && (panned_rect.min.y - (initial_rect.min.y + 30.0)).abs() < 1.0,
+        "expected canvas to pan with overscroll margin: before={:?}, after={:?}",
+        initial_rect.min,
+        panned_rect.min
+    );
+
+    // Scrolling far past the max_offset limit clamps cleanly and never flickers on further input.
+    let _ = run(
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(panned_rect.center()),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(-10_000.0, -10_000.0),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let _ = run(&mut app, Vec::new());
+    let clamped_offset = app.tab().view.offset;
+    let clamped_rect = ctx.read_response(egui::Id::new(CANVAS_ID)).unwrap().rect;
+    // Repeatedly scrolling past the boundary must not overshoot or oscillate on any frame.
+    for _ in 0..3 {
+        let _ = run(
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(clamped_rect.center()),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(-200.0, -200.0),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert_eq!(app.tab().view.offset, clamped_offset);
+        assert_eq!(
+            ctx.read_response(egui::Id::new(CANVAS_ID)).unwrap().rect,
+            clamped_rect
+        );
+        let _ = run(&mut app, Vec::new());
+        assert_eq!(app.tab().view.offset, clamped_offset);
+        assert_eq!(
+            ctx.read_response(egui::Id::new(CANVAS_ID)).unwrap().rect,
+            clamped_rect
+        );
+    }
+    Ok(())
+}
