@@ -5,6 +5,7 @@
 //! The hashes were recorded from the implementation before that change. A
 //! mismatch means the output changed; the failure prints the actual table.
 
+use openpaintr::{BlendMode, LayerProps};
 use std::{
     fs::File,
     io::{self, BufReader, Cursor},
@@ -47,7 +48,7 @@ impl Hash {
 
     fn layer(&mut self, layer: &LayerData) -> &mut Self {
         self.bytes(layer.name.as_bytes())
-            .bytes(&[u8::from(layer.visible), layer.opacity, layer.blend])
+            .bytes(&[u8::from(layer.visible), layer.opacity, layer.blend.pdn_id()])
             .pixels(&layer.pixels)
     }
 }
@@ -189,15 +190,17 @@ fn merge_variants(
         |document, top, step| {
             document.set_layer_properties(
                 top,
-                step % 5 != 4,
-                if step % 7 == 6 { 0 } else { 201 },
+                LayerProps {
+                    visible: step % 5 != 4,
+                    opacity: if step % 7 == 6 { 0 } else { 201 },
+                },
             )?;
             let (visible, opacity) = match step % 3 {
                 0 => (true, 255),
                 1 => (true, 150),
                 _ => (false, 90),
             };
-            document.set_layer_properties(top - 1, visible, opacity)
+            document.set_layer_properties(top - 1, LayerProps { visible, opacity })
         },
     )
 }
@@ -243,7 +246,13 @@ fn pdn_fixtures_composite_merge_and_export_identically() -> io::Result<()> {
 
         // Every layer visible and translucent.
         for layer in 0..document.layer_count() {
-            document.set_layer_properties(layer, true, 137)?;
+            document.set_layer_properties(
+                layer,
+                LayerProps {
+                    visible: true,
+                    opacity: 137,
+                },
+            )?;
         }
         composites(&mut golden, &format!("{name}/translucent"), &document)?;
         assert_eq!(document.dimensions(), (width, height));
@@ -276,8 +285,14 @@ fn synthetic(width: u32, height: u32) -> io::Result<Document> {
     for blend in 0..14_u8 {
         if blend > 0 {
             let layer = document.add_layer(format!("Layer {blend}"))?;
-            document.set_layer_blend_mode(layer, blend)?;
-            document.set_layer_properties(layer, blend != 5, 255 - blend * 11)?;
+            document.set_layer_blend_mode(layer, BlendMode::ALL[usize::from(blend)])?;
+            document.set_layer_properties(
+                layer,
+                LayerProps {
+                    visible: blend != 5,
+                    opacity: 255 - blend * 11,
+                },
+            )?;
         }
         let mut pixels: Vec<Pixel> = (0..width * height).map(|_| next()).collect();
         document.swap_layer_pixels(usize::from(blend), &mut pixels)?;
@@ -302,7 +317,13 @@ fn every_blend_mode_composites_and_merges_identically_at_every_width() -> io::Re
 fn hidden_or_clear_layers_composite_to_transparency() -> io::Result<()> {
     let mut document = synthetic(9, 5)?;
     for layer in 0..document.layer_count() {
-        document.set_layer_properties(layer, layer % 2 == 0, 0)?;
+        document.set_layer_properties(
+            layer,
+            LayerProps {
+                visible: layer % 2 == 0,
+                opacity: 0,
+            },
+        )?;
     }
     assert_eq!(document.composite()?, vec![Pixel::default(); 45]);
     for (min, max) in [((2, 0), (1, 0)), ((0, 0), (9, 0)), ((0, 5), (0, 5))] {
@@ -382,8 +403,14 @@ fn png_input(color: ColorType, depth: BitDepth, transparency: bool) -> io::Resul
 fn imported(golden: &mut Golden, label: &str, document: &Document) -> io::Result<()> {
     assert_eq!(document.layer_count(), 1);
     assert_eq!(document.layer_name(0), Some("Background"));
-    assert_eq!(document.layer_properties(0), Some((true, 255)));
-    assert_eq!(document.layer_blend_id(0), Some(0));
+    assert_eq!(
+        document.layer_properties(0),
+        Some(LayerProps {
+            visible: true,
+            opacity: 255
+        })
+    );
+    assert_eq!(document.layer_blend_mode(0), Some(BlendMode::Normal));
     let (width, height) = document.dimensions();
     let (x, y) = document.resolution_dpi();
     let mut pdn = Vec::new();

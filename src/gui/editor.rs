@@ -1,4 +1,5 @@
 use super::i18n::text as tr;
+use openpaintr::{LayerMeta, LayerProps};
 use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap, VecDeque},
@@ -22,14 +23,6 @@ use super::{
 
 const TILE_SHIFT: u32 = 6;
 const TILE_SIDE: usize = 64;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LayerMeta {
-    pub name: String,
-    pub visible: bool,
-    pub opacity: u8,
-    pub blend: u8,
-}
 
 /// The layers whose pixels changed, which their thumbnails must follow.
 #[derive(Debug, Default)]
@@ -417,7 +410,13 @@ impl Edit {
             } => {
                 let target = if redo { after } else { before };
                 document.set_layer_name(*layer, target.name.as_str())?;
-                document.set_layer_properties(*layer, target.visible, target.opacity)?;
+                document.set_layer_properties(
+                    *layer,
+                    LayerProps {
+                        visible: target.visible,
+                        opacity: target.opacity,
+                    },
+                )?;
                 document.set_layer_blend_mode(*layer, target.blend)?;
                 editor.selected = *layer;
                 editor.mark_full_refresh();
@@ -763,29 +762,24 @@ impl Editor {
         mem::take(&mut self.dirty)
     }
 
-    pub fn layer_meta(&self, layer: usize) -> Option<LayerMeta> {
-        let name = self.document.layer_name(layer)?.to_owned();
-        let (visible, opacity) = self.document.layer_properties(layer)?;
-        let blend = self.document.layer_blend_id(layer)?;
-        Some(LayerMeta {
-            name,
-            visible,
-            opacity,
-            blend,
-        })
-    }
-
     pub fn set_layer_meta(&mut self, layer: usize, meta: LayerMeta) -> io::Result<()> {
         self.document.set_layer_name(layer, meta.name)?;
-        self.document
-            .set_layer_properties(layer, meta.visible, meta.opacity)?;
+        self.document.set_layer_properties(
+            layer,
+            LayerProps {
+                visible: meta.visible,
+                opacity: meta.opacity,
+            },
+        )?;
         self.document.set_layer_blend_mode(layer, meta.blend)?;
         self.mark_full_refresh();
         Ok(())
     }
 
     pub fn record_layer_meta(&mut self, layer: usize, before: LayerMeta, label: &'static str) {
-        let after = self.layer_meta(layer).expect("existing layer");
+        let Some(after) = self.document.layer_meta(layer) else {
+            return;
+        };
         if before != after {
             self.record(Edit::LayerMetadata {
                 label,
@@ -943,15 +937,18 @@ impl Editor {
         Ok(())
     }
 
+    /// The pixels of the selected layer.
+    pub fn active_pixels(&self) -> io::Result<&[Pixel]> {
+        self.document
+            .layer_pixels(self.selected)
+            .ok_or_else(|| io::Error::other(tr("missing-active-layer")))
+    }
+
     pub fn sample_buffer(&self, composite: bool) -> io::Result<Cow<'_, [Pixel]>> {
         if composite {
             Ok(Cow::Owned(self.document.composite()?))
         } else {
-            Ok(Cow::Borrowed(
-                self.document
-                    .layer_pixels(self.selected)
-                    .expect("active layer"),
-            ))
+            Ok(Cow::Borrowed(self.active_pixels()?))
         }
     }
 
@@ -1104,21 +1101,20 @@ impl Editor {
         }
     }
 
-    pub fn set_properties(&mut self, layer: usize, properties: (bool, u8)) -> io::Result<()> {
-        self.document
-            .set_layer_properties(layer, properties.0, properties.1)?;
+    pub fn set_properties(&mut self, layer: usize, properties: LayerProps) -> io::Result<()> {
+        self.document.set_layer_properties(layer, properties)?;
         self.mark_full_refresh();
         Ok(())
     }
 
-    pub fn record_properties(&mut self, layer: usize, before: (bool, u8)) {
-        let Some(after) = self.layer_meta(layer) else {
+    pub fn record_properties(&mut self, layer: usize, before: LayerProps) {
+        let Some(after) = self.document.layer_meta(layer) else {
             return;
         };
         let prev = LayerMeta {
             name: after.name.clone(),
-            visible: before.0,
-            opacity: before.1,
+            visible: before.visible,
+            opacity: before.opacity,
             blend: after.blend,
         };
         let label = if prev.visible != after.visible {
@@ -1194,10 +1190,7 @@ impl Editor {
 
         let size = self.document.dimensions();
         let sample_src = self.sample_buffer(sample_composite)?;
-        let source = self
-            .document
-            .layer_pixels(self.selected)
-            .expect("active layer");
+        let source = self.active_pixels()?;
         let index = |(x, y): Point| y as usize * size.0 as usize + x as usize;
         let sample_px = |point: Point| sample_src[index(point)];
         let target = if sample_composite {
@@ -1299,10 +1292,7 @@ impl Editor {
         label: &'static str,
     ) -> io::Result<bool> {
         self.finish_stroke();
-        let source = self
-            .document
-            .layer_pixels(self.selected)
-            .ok_or_else(|| io::Error::other(tr("missing-active-layer")))?;
+        let source = self.active_pixels()?;
         if *after_pixels == *source {
             return Ok(false);
         }
@@ -1418,7 +1408,7 @@ impl Editor {
 
     pub fn orthogonal_layer(&mut self, operation: geometry::Orthogonal) -> io::Result<()> {
         let size = self.document.dimensions();
-        let source = self.document.layer_pixels(self.selected).unwrap();
+        let source = self.active_pixels()?;
         let mut pixels = try_vec_with_capacity(source.len())?;
         for y in 0..size.1 {
             for x in 0..size.0 {
@@ -1534,7 +1524,7 @@ impl Editor {
         region: Bounds,
     ) -> io::Result<Vec<Pixel>> {
         let size = self.document.dimensions();
-        let source = self.document.layer_pixels(self.selected).unwrap();
+        let source = self.active_pixels()?;
         let selection = self.selection.as_ref().filter(|_| use_selection);
         let content = match selection {
             Some(selection) => selection
@@ -1587,7 +1577,7 @@ impl Editor {
         region: Bounds,
     ) -> io::Result<Vec<Pixel>> {
         let size = self.document.dimensions();
-        let source = self.document.layer_pixels(self.selected).unwrap();
+        let source = self.active_pixels()?;
         let origin = floating.origin;
         self.resample_over(
             transform,
@@ -1760,7 +1750,9 @@ impl Editor {
                 }
                 None => 255,
             };
-            let current = doc.pixel(st.layer, x, y).expect("pixel existente");
+            let Some(current) = doc.pixel(st.layer, x, y) else {
+                return;
+            };
             let entry = st.get(pt).unwrap_or((current, 0, 0, sel_cov));
             let combined_mask = entry.1 | next_mask;
             let mask_alpha = if combined_mask != 0 {
@@ -1993,6 +1985,7 @@ fn blit_onto_blank(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpaintr::BlendMode;
 
     fn fill_exact(editor: &mut Editor, seed: Point, color: Pixel) -> io::Result<bool> {
         fill_exact_with_aa(editor, seed, color, AaMode::default())
@@ -2181,9 +2174,17 @@ mod tests {
                     .collect();
                 editor.document.swap_layer_pixels(layer, &mut pixels)?;
             }
-            editor.document.set_layer_properties(0, visible, opacity)?;
-            editor.document.set_layer_blend_mode(1, 7)?;
-            editor.document.set_layer_properties(1, true, 180)?;
+            editor
+                .document
+                .set_layer_properties(0, LayerProps { visible, opacity })?;
+            editor.document.set_layer_blend_mode(1, BlendMode::ALL[7])?;
+            editor.document.set_layer_properties(
+                1,
+                LayerProps {
+                    visible: true,
+                    opacity: 180,
+                },
+            )?;
             let layers = |editor: &Editor| -> io::Result<Vec<LayerData>> {
                 (0..editor.document.layer_count())
                     .map(|layer| editor.document.clone_layer_data(layer))
@@ -2451,13 +2452,31 @@ mod tests {
         editor.draw_to(Some((1, 2)));
         editor.draw_to(Some((7, 2)));
         editor.finish_stroke();
-        editor.set_properties(1, (false, 128))?;
-        editor.record_properties(1, (true, 255));
+        editor.set_properties(
+            1,
+            LayerProps {
+                visible: false,
+                opacity: 128,
+            },
+        )?;
+        editor.record_properties(
+            1,
+            LayerProps {
+                visible: true,
+                opacity: 255,
+            },
+        );
 
         assert_eq!(editor.history().count(), 3);
         assert_eq!(editor.document.pixel(1, 4, 2), Some(red));
         assert!(editor.undo()?);
-        assert_eq!(editor.document.layer_properties(1), Some((true, 255)));
+        assert_eq!(
+            editor.document.layer_properties(1),
+            Some(LayerProps {
+                visible: true,
+                opacity: 255
+            })
+        );
         assert!(editor.undo()?);
         assert_eq!(editor.document.pixel(1, 4, 2), Some(Pixel::default()));
         assert!(editor.undo()?);
@@ -2466,7 +2485,13 @@ mod tests {
         assert!(editor.redo()?);
         assert!(editor.redo()?);
         assert_eq!(editor.document.pixel(1, 4, 2), Some(red));
-        assert_eq!(editor.document.layer_properties(1), Some((false, 128)));
+        assert_eq!(
+            editor.document.layer_properties(1),
+            Some(LayerProps {
+                visible: false,
+                opacity: 128
+            })
+        );
         Ok(())
     }
 
@@ -2483,10 +2508,10 @@ mod tests {
         editor.move_layer(1, 2, "Mover camada para o topo")?;
         assert_eq!(editor.document.layer_name(2), Some("Background (copy)"));
 
-        let before = editor.layer_meta(2).unwrap();
+        let before = editor.document.layer_meta(2).unwrap();
         let mut next = before.clone();
         next.name = "Renomeada".into();
-        next.blend = 1;
+        next.blend = BlendMode::Multiply;
         editor.set_layer_meta(2, next)?;
         editor.record_layer_meta(2, before, "Propriedades da camada");
 

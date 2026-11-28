@@ -234,7 +234,10 @@ fn phase1_five_workflows_end_to_end() -> io::Result<()> {
     );
     assert_eq!(
         drv.app.tab().editor.document.layer_properties(2),
-        Some((false, 255))
+        Some(LayerProps {
+            visible: false,
+            opacity: 255
+        })
     );
 
     // Acceptance check: reorder, duplicate, merge down, then undo all three
@@ -255,17 +258,23 @@ fn phase1_five_workflows_end_to_end() -> io::Result<()> {
     );
 
     // 2. Edit a layer: change opacity, draw a stroke, undo ONLY the stroke
-    let before_meta = drv.app.tab().editor.layer_meta(1).unwrap();
+    let before_meta = drv.app.tab().editor.document.layer_meta(1).unwrap();
     let px_before_stroke = drv.app.tab().editor.document.pixel(1, 20, 20);
     drv.app.tab_mut().editor.selected = 1;
-    drv.app
-        .tab_mut()
-        .editor
-        .set_properties(1, (before_meta.visible, 180))?;
-    drv.app
-        .tab_mut()
-        .editor
-        .record_properties(1, (before_meta.visible, before_meta.opacity));
+    drv.app.tab_mut().editor.set_properties(
+        1,
+        LayerProps {
+            visible: before_meta.visible,
+            opacity: 180,
+        },
+    )?;
+    drv.app.tab_mut().editor.record_properties(
+        1,
+        LayerProps {
+            visible: before_meta.visible,
+            opacity: before_meta.opacity,
+        },
+    );
     drv.app
         .tab_mut()
         .editor
@@ -283,7 +292,10 @@ fn phase1_five_workflows_end_to_end() -> io::Result<()> {
     );
     assert_eq!(
         drv.app.tab().editor.document.layer_properties(1),
-        Some((true, 180))
+        Some(LayerProps {
+            visible: true,
+            opacity: 180
+        })
     );
 
     // 3. Navigate and edit a detail via zoom + scroll, then return to overview
@@ -326,11 +338,17 @@ fn phase1_five_workflows_end_to_end() -> io::Result<()> {
     );
     assert_eq!(
         drv.app.tab().editor.document.layer_properties(1),
-        Some((true, 180))
+        Some(LayerProps {
+            visible: true,
+            opacity: 180
+        })
     );
     assert_eq!(
         drv.app.tab().editor.document.layer_properties(2),
-        Some((false, 255))
+        Some(LayerProps {
+            visible: false,
+            opacity: 255
+        })
     );
     assert_eq!(drv.app.tab().editor.document.pixel(1, 35, 35), detail_pixel);
 

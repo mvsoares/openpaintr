@@ -1,6 +1,6 @@
 //! Open documents: their tabs, switching, reordering, closing, and shared history budget.
 
-use super::editor::{Editor, LayerMeta};
+use super::editor::Editor;
 use super::file_actions::{new_document, pick_image_file};
 use super::i18n::text as tr;
 use super::preview::PreviewState;
@@ -12,6 +12,7 @@ use super::{App, DEFAULT_SIZE, i18n, tool_icons};
 use eframe::egui;
 use eframe::egui::{Color32, PointerButton, Rect, RichText, TextureHandle, Vec2, pos2, vec2};
 use openpaintr::Document;
+use openpaintr::LayerMeta;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy)]

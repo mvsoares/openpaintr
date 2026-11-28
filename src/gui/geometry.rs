@@ -389,18 +389,31 @@ pub fn orthogonal(document: &Document, operation: Orthogonal) -> io::Result<Docu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpaintr::LayerProps;
 
     #[test]
     fn resizing_and_rotating_keep_layer_properties_and_alpha() -> io::Result<()> {
         let mut document = Document::new(3, 2)?;
         let layer = document.add_layer("Oculta")?;
-        document.set_layer_properties(layer, false, 127)?;
+        document.set_layer_properties(
+            layer,
+            LayerProps {
+                visible: false,
+                opacity: 127,
+            },
+        )?;
         let red = Pixel([200, 0, 0, 113]);
         document.set_pixel(layer, 0, 1, red)?;
         let rotated = orthogonal(&document, Orthogonal::Clockwise)?;
         assert_eq!(rotated.dimensions(), (2, 3));
         assert_eq!(rotated.layer_name(layer), Some("Oculta"));
-        assert_eq!(rotated.layer_properties(layer), Some((false, 127)));
+        assert_eq!(
+            rotated.layer_properties(layer),
+            Some(LayerProps {
+                visible: false,
+                opacity: 127
+            })
+        );
         assert_eq!(rotated.pixel(layer, 0, 0), Some(red));
         assert_eq!(
             orthogonal(&rotated, Orthogonal::Counterclockwise)?.layer_pixels(layer),

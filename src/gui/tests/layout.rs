@@ -40,7 +40,10 @@ fn layer_rows_select_toggle_open_and_reorder() -> io::Result<()> {
     }
     assert_eq!(
         driver.app.tab().editor.document.layer_properties(0),
-        Some((true, 255))
+        Some(LayerProps {
+            visible: true,
+            opacity: 255
+        })
     );
 
     // The eye of the bottom row, left of its thumbnail and name.
@@ -49,7 +52,11 @@ fn layer_rows_select_toggle_open_and_reorder() -> io::Result<()> {
         .find(|&pos| {
             pause(&mut driver);
             driver.click(pos, left, none);
-            driver.app.tab().editor.document.layer_properties(0) == Some((false, 255))
+            driver.app.tab().editor.document.layer_properties(0)
+                == Some(LayerProps {
+                    visible: false,
+                    opacity: 255,
+                })
         });
     assert!(eye.is_some(), "no visibility button");
 
@@ -379,7 +386,13 @@ fn a_stroke_redraws_only_its_layer_and_the_tab_thumbnail() -> io::Result<()> {
 
     // Selections and layer properties leave layer thumbnails alone.
     driver.app.tab_mut().editor.select_all();
-    driver.app.tab_mut().editor.set_properties(2, (true, 90))?;
+    driver.app.tab_mut().editor.set_properties(
+        2,
+        LayerProps {
+            visible: true,
+            opacity: 90,
+        },
+    )?;
     driver.time += 1.0;
     let output = driver.step();
     assert_eq!(redrawn(&driver, &output).0, Vec::<usize>::new());

@@ -5,8 +5,8 @@ use img_core::{ERR_LIMIT, ERR_NOMEM, ERR_UNSUPPORTED, ImgDec, Surface};
 use img_pdn::{DocRef, LayerRef};
 
 use crate::{
-    Document, Layer, LayerData, MAX_PIXELS, Pixel, check_layer_pixel_limit, diagnostic::msg,
-    try_vec_with_capacity,
+    BlendMode, Document, Layer, LayerData, MAX_PIXELS, Pixel, check_layer_pixel_limit,
+    diagnostic::msg, try_vec_with_capacity,
 };
 
 // Satisfy JFLib's platform linker without using its application entry point.
@@ -142,7 +142,8 @@ impl Document {
                 name: String::from_utf8_lossy(name).into_owned(),
                 visible: layer.visible != 0,
                 opacity: layer.opacity,
-                blend: layer.blend,
+                // The decoder reads modes it does not know as Normal.
+                blend: BlendMode::from_pdn_id(layer.blend).unwrap_or_default(),
                 pixels,
                 pdn_background: layer.isbg,
                 pdn_metadata: layer.meta,
@@ -166,7 +167,7 @@ impl Document {
 
         let mut surfaces = Vec::new();
         for layer in &self.layers {
-            if layer.name.contains('\0') || layer.blend > img_pdn::PDNB_XOR {
+            if layer.name.contains('\0') {
                 return Err(crate::Diagnostic::io(
                     io::ErrorKind::InvalidInput,
                     msg::PDN_LAYER_NAME_MODE,
@@ -203,7 +204,7 @@ impl Document {
                     name: layer.name.as_bytes(),
                     visible: u8::from(layer.visible),
                     opacity: layer.opacity,
-                    blend: layer.blend,
+                    blend: layer.blend.pdn_id(),
                     isbg: layer.pdn_background,
                     meta: &layer.pdn_metadata,
                 })
@@ -239,6 +240,7 @@ mod tests {
     use img_pdn::{PDNB_MULTIPLY, PdnDoc, PdnLayer};
 
     use super::*;
+    use crate::LayerProps;
 
     #[test]
     fn reads_layer_order_visibility_opacity_and_bgra_pixels() -> io::Result<()> {
@@ -271,11 +273,23 @@ mod tests {
         assert_eq!(document.layer_count(), 2);
         assert_eq!(document.layer_name(0), Some("Fundo"));
         assert_eq!(document.layer_name(1), Some("Sobreposição"));
-        assert_eq!(document.layer_properties(1), Some((false, 128)));
-        assert_eq!(document.layer_blend_mode(1), Some("Multiply"));
+        assert_eq!(
+            document.layer_properties(1),
+            Some(LayerProps {
+                visible: false,
+                opacity: 128
+            })
+        );
+        assert_eq!(document.layer_blend_mode(1), Some(BlendMode::Multiply));
         assert_eq!(document.pixel(1, 0, 0), Some(Pixel([0, 255, 0, 255])));
         assert_eq!(document.composite()?, [Pixel([255, 128, 64, 255])]);
-        document.set_layer_properties(1, true, 128)?;
+        document.set_layer_properties(
+            1,
+            LayerProps {
+                visible: true,
+                opacity: 128,
+            },
+        )?;
         assert_eq!(document.composite()?, [Pixel([127, 128, 31, 255])]);
 
         document.set_pixel(1, 0, 0, Pixel([23, 42, 66, 139]))?;
@@ -286,8 +300,14 @@ mod tests {
         assert_eq!(reopened.dimensions(), (1, 1));
         assert_eq!(reopened.layer_name(0), Some("Fundo"));
         assert_eq!(reopened.layer_name(1), Some("Sobreposição"));
-        assert_eq!(reopened.layer_properties(1), Some((true, 128)));
-        assert_eq!(reopened.layer_blend_mode(1), Some("Multiply"));
+        assert_eq!(
+            reopened.layer_properties(1),
+            Some(LayerProps {
+                visible: true,
+                opacity: 128
+            })
+        );
+        assert_eq!(reopened.layer_blend_mode(1), Some(BlendMode::Multiply));
         assert_eq!(reopened.pixel(1, 0, 0), Some(Pixel([23, 42, 66, 139])));
         assert_eq!(reopened.composite()?, document.composite()?);
         Ok(())

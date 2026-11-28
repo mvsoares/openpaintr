@@ -4,7 +4,7 @@ use std::{
     path::Path,
 };
 
-use openpaintr::{BLEND_MODES, Document, Pixel, PngCompression, PngDepth};
+use openpaintr::{BlendMode, Document, LayerProps, Pixel, PngCompression, PngDepth};
 
 fn fixture(name: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -52,7 +52,7 @@ fn assert_layers_equal(actual: &Document, expected: &Document, check_pixels: boo
 }
 
 fn build_pdn52_blend_mosaic() -> io::Result<Document> {
-    let cols = BLEND_MODES.len() as u32;
+    let cols = BlendMode::ALL.len() as u32;
     let col_w = 20_u32;
     let width = cols * col_w;
     let height = 120_u32;
@@ -81,16 +81,28 @@ fn build_pdn52_blend_mosaic() -> io::Result<Document> {
 
     // Layer 1: hidden trap across entire canvas to catch accidental hidden-layer compositing
     let hidden = doc.add_layer("HiddenTrap")?;
-    doc.set_layer_blend_mode(hidden, 8)?; // Difference
-    doc.set_layer_properties(hidden, false, 255)?;
+    doc.set_layer_blend_mode(hidden, BlendMode::Difference)?;
+    doc.set_layer_properties(
+        hidden,
+        LayerProps {
+            visible: false,
+            opacity: 255,
+        },
+    )?;
     doc.fill_layer(hidden, Pixel([255, 0, 255, 255]))?;
 
     // Layers 2..16: one column per blend mode at opacity 255 with varying pixel alpha
     const ALPHAS: [u8; 5] = [255, 210, 128, 45, 1];
-    for (mode_idx, mode_name) in BLEND_MODES.iter().enumerate() {
+    for (mode_idx, mode_name) in BlendMode::ALL.map(BlendMode::name).iter().enumerate() {
         let layer = doc.add_layer(format!("Mode-{mode_idx:02}-{mode_name}"))?;
-        doc.set_layer_blend_mode(layer, mode_idx as u8)?;
-        doc.set_layer_properties(layer, true, 255)?;
+        doc.set_layer_blend_mode(layer, BlendMode::ALL[mode_idx])?;
+        doc.set_layer_properties(
+            layer,
+            LayerProps {
+                visible: true,
+                opacity: 255,
+            },
+        )?;
         let x0 = mode_idx as u32 * col_w;
         for y in 0..height {
             for lx in 0..col_w {
@@ -116,10 +128,16 @@ fn build_pdn52_blend_mosaic() -> io::Result<Document> {
     }
 
     // Layers 16..30: 3-layer overlapping stack on lower half (y = 60..120) with layer opacity 149
-    for (mode_idx, mode_name) in BLEND_MODES.iter().enumerate() {
+    for (mode_idx, mode_name) in BlendMode::ALL.map(BlendMode::name).iter().enumerate() {
         let layer = doc.add_layer(format!("Stack-{mode_idx:02}-{mode_name}"))?;
-        doc.set_layer_blend_mode(layer, mode_idx as u8)?;
-        doc.set_layer_properties(layer, true, 149)?;
+        doc.set_layer_blend_mode(layer, BlendMode::ALL[mode_idx])?;
+        doc.set_layer_properties(
+            layer,
+            LayerProps {
+                visible: true,
+                opacity: 149,
+            },
+        )?;
         let x0 = mode_idx as u32 * col_w;
         for y in 60..height {
             for lx in 0..col_w {
@@ -171,8 +189,14 @@ fn build_pdn52_roundtrip_doc() -> io::Result<Document> {
     }
 
     let shade = doc.add_layer("Sombra 50")?;
-    doc.set_layer_blend_mode(shade, 1)?; // Multiply
-    doc.set_layer_properties(shade, true, 128)?;
+    doc.set_layer_blend_mode(shade, BlendMode::Multiply)?;
+    doc.set_layer_properties(
+        shade,
+        LayerProps {
+            visible: true,
+            opacity: 128,
+        },
+    )?;
     for y in 10..50 {
         for x in 12..72 {
             doc.set_pixel(shade, x, y, Pixel([40, 80, 180, 210]))?;
@@ -180,13 +204,25 @@ fn build_pdn52_roundtrip_doc() -> io::Result<Document> {
     }
 
     let hidden = doc.add_layer("Camada oculta")?;
-    doc.set_layer_blend_mode(hidden, 0)?;
-    doc.set_layer_properties(hidden, false, 255)?;
+    doc.set_layer_blend_mode(hidden, BlendMode::Normal)?;
+    doc.set_layer_properties(
+        hidden,
+        LayerProps {
+            visible: false,
+            opacity: 255,
+        },
+    )?;
     doc.fill_layer(hidden, Pixel([0, 220, 220, 255]))?;
 
     let glow = doc.add_layer("Brilho aditivo")?;
-    doc.set_layer_blend_mode(glow, 2)?; // Additive
-    doc.set_layer_properties(glow, true, 200)?;
+    doc.set_layer_blend_mode(glow, BlendMode::Additive)?;
+    doc.set_layer_properties(
+        glow,
+        LayerProps {
+            visible: true,
+            opacity: 200,
+        },
+    )?;
     for y in 20..58 {
         for x in 28..88 {
             doc.set_pixel(glow, x, y, Pixel([220, 140, 40, 180]))?;
@@ -252,7 +288,13 @@ fn png_export_preserves_alpha_and_depth_options_separately() -> io::Result<()> {
     doc.set_pixel(0, 4, 0, Pixel([255, 255, 255, 255]))?;
 
     let hidden = doc.add_layer("Oculta")?;
-    doc.set_layer_properties(hidden, false, 255)?;
+    doc.set_layer_properties(
+        hidden,
+        LayerProps {
+            visible: false,
+            opacity: 255,
+        },
+    )?;
     doc.fill_layer(hidden, Pixel([255, 0, 255, 255]))?;
 
     let expected_rgba = doc.composite()?;
@@ -330,7 +372,7 @@ fn pdn52_blend_mosaic_matches_paintnet_52_reference() -> io::Result<()> {
 
     let mut overall_alpha_max = 0_u8;
     let mut overall_two_layer_max = 0_u8;
-    for (mode_idx, mode_name) in BLEND_MODES.iter().enumerate() {
+    for (mode_idx, mode_name) in BlendMode::ALL.map(BlendMode::name).iter().enumerate() {
         let mut mode_diffs = 0_usize;
         let mut alpha_max = 0_u8;
         let mut two_layer_max = 0_u8;

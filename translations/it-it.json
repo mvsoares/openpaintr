@@ -122,7 +122,6 @@
   "error.file-too-large": "Il file è troppo grande.",
   "error.image-too-large": "L’immagine supera il limite di dimensione.",
   "error.incompatible-layer-data": "Dati di strati incompatibili.",
-  "error.invalid-blend-mode": "Modalità di miscelazione invalida.",
   "error.invalid-composite-region": "Regione di composizione invalida.",
   "error.invalid-layer-index": "Indice non valido dello strato.",
   "error.invalid-layer-name": "Nome non valido dello strato.",

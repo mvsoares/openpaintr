@@ -122,7 +122,6 @@
   "error.file-too-large": "El archivo es demasiado grande.",
   "error.image-too-large": "La imagen supera el límite de tamaño.",
   "error.incompatible-layer-data": "Datos de capa incompatibles.",
-  "error.invalid-blend-mode": "Modo de fusión no válido.",
   "error.invalid-composite-region": "Región de composición no válida.",
   "error.invalid-layer-index": "Índice de capa no válido.",
   "error.invalid-layer-name": "Nombre de capa no válido.",

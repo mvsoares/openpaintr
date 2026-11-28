@@ -122,7 +122,6 @@
   "error.file-too-large": "The file is too large.",
   "error.image-too-large": "The image exceeds the size limit.",
   "error.incompatible-layer-data": "Incompatible layer data.",
-  "error.invalid-blend-mode": "Invalid blend mode.",
   "error.invalid-composite-region": "Invalid compositing region.",
   "error.invalid-layer-index": "Invalid layer index.",
   "error.invalid-layer-name": "Invalid layer name.",

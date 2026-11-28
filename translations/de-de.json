@@ -122,7 +122,6 @@
   "error.file-too-large": "Die Datei ist zu groß.",
   "error.image-too-large": "Das Bild überschreitet die Größenbeschränkung.",
   "error.incompatible-layer-data": "Inkompatible Ebenendaten.",
-  "error.invalid-blend-mode": "Ungültiger Mischmodus.",
   "error.invalid-composite-region": "Ungültiger Bereich für die Komposition.",
   "error.invalid-layer-index": "Ungültiger Ebenenindex.",
   "error.invalid-layer-name": "Ungültiger Ebenenname.",

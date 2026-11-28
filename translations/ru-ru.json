@@ -122,7 +122,6 @@
   "error.file-too-large": "Файл слишком большой.",
   "error.image-too-large": "Изображение превышает ограничение размера.",
   "error.incompatible-layer-data": "Несовместимые данные слоев.",
-  "error.invalid-blend-mode": "Недействительный режим смеси.",
   "error.invalid-composite-region": "Недействительная область композиции.",
   "error.invalid-layer-index": "Недействительный индекс слоев.",
   "error.invalid-layer-name": "Недействительное название слоя.",

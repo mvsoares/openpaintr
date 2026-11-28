@@ -146,8 +146,14 @@ fn editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or
     initial.set_layer_name(0, "Base")?;
     initial.fill_layer(0, Pixel([10, 20, 30, 255]))?;
     let top = initial.add_layer("Camada 2")?;
-    initial.set_layer_blend_mode(top, 1)?;
-    initial.set_layer_properties(top, true, 180)?;
+    initial.set_layer_blend_mode(top, BlendMode::ALL[1])?;
+    initial.set_layer_properties(
+        top,
+        LayerProps {
+            visible: true,
+            opacity: 180,
+        },
+    )?;
     initial.set_pixel(top, 3, 4, Pixel([200, 100, 50, 220]))?;
     write_pdn_atomically(&initial, &orig_path, false)?;
 

@@ -69,12 +69,17 @@ fn large_images_give_identical_results() -> io::Result<()> {
         editor
             .document
             .swap_layer_pixels(usize::from(layer), &mut content)?;
-        editor
-            .document
-            .set_layer_blend_mode(usize::from(layer), (layer * 5) % 14)?;
-        editor
-            .document
-            .set_layer_properties(usize::from(layer), true, 255 - layer * 30)?;
+        editor.document.set_layer_blend_mode(
+            usize::from(layer),
+            BlendMode::ALL[usize::from((layer * 5) % 14)],
+        )?;
+        editor.document.set_layer_properties(
+            usize::from(layer),
+            LayerProps {
+                visible: true,
+                opacity: 255 - layer * 30,
+            },
+        )?;
     }
     editor.selected = 2;
 

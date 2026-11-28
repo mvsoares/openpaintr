@@ -122,7 +122,6 @@
   "error.file-too-large": "O arquivo é grande demais.",
   "error.image-too-large": "A imagem excede o limite de tamanho.",
   "error.incompatible-layer-data": "dados de camada incompatíveis",
-  "error.invalid-blend-mode": "modo de mesclagem inválido",
   "error.invalid-composite-region": "região de composição inválida",
   "error.invalid-layer-index": "índice de camada inválido",
   "error.invalid-layer-name": "nome de camada inválido",

@@ -8,6 +8,7 @@ use crate::gui::widgets::{blend_mode_combo, opacity_slider, paint_thumbnail};
 use crate::gui::{App, LAYERS_ID, i18n, tool_icons};
 use eframe::egui;
 use eframe::egui::{Align, Color32, PointerButton, Rect, RichText, Vec2, pos2, vec2};
+use openpaintr::{BlendMode, LayerMeta, LayerProps};
 
 /// A layer card being dragged to another place in the list.
 #[derive(Clone, Copy)]
@@ -67,10 +68,13 @@ impl App {
         let Some(before) = self.tab().editor.document.layer_properties(layer) else {
             return;
         };
-        let result = self
-            .tab_mut()
-            .editor
-            .set_properties(layer, (!before.0, before.1));
+        let result = self.tab_mut().editor.set_properties(
+            layer,
+            LayerProps {
+                visible: !before.visible,
+                ..before
+            },
+        );
         if result.is_ok() {
             self.tab_mut().editor.record_properties(layer, before);
         }
@@ -80,7 +84,7 @@ impl App {
     pub(in crate::gui) fn open_layer_properties(&mut self, layer: usize) {
         self.finish_opacity();
         self.tab_mut().editor.finish_stroke();
-        if let Some(meta) = self.tab().editor.layer_meta(layer) {
+        if let Some(meta) = self.tab().editor.document.layer_meta(layer) {
             self.layer_dialog = Some(LayerPropertiesDialog::new(layer, meta));
         }
     }
@@ -97,21 +101,20 @@ impl App {
         use tool_icons::{ActionIcon, icon_button};
         let theme = self.settings.theme;
         let selected = self.tab().editor.selected;
-        let (visible, opacity) = self.tab().editor.document.layer_properties(layer).unwrap();
-        let name = self
-            .tab()
-            .editor
-            .document
-            .layer_name(layer)
-            .unwrap()
-            .to_owned();
-        let blend_id = self
-            .tab()
-            .editor
-            .document
-            .layer_blend_id(layer)
-            .unwrap_or(0);
-        let mode = i18n::blend_name_logical(blend_id);
+        let meta = self.tab().editor.document.layer_meta(layer);
+        // A layer that no longer exists leaves an empty card.
+        let LayerMeta {
+            name,
+            visible,
+            opacity,
+            blend,
+        } = meta.unwrap_or_else(|| LayerMeta {
+            name: String::new(),
+            visible: false,
+            opacity: 0,
+            blend: BlendMode::default(),
+        });
+        let mode = i18n::blend_name_logical(blend);
         let thumb = self
             .tab()
             .thumbnails
@@ -162,7 +165,7 @@ impl App {
                             10.0,
                         );
                     }
-                    let display = if blend_id != 0 || opacity < 255 {
+                    let display = if blend != BlendMode::Normal || opacity < 255 {
                         format!(
                             "{name} ({mode}, {:.0}%)",
                             f32::from(opacity) * 100.0 / 255.0
@@ -221,7 +224,9 @@ impl App {
             },
             |ui| {
                 let selected = self.tab().editor.selected;
-                let meta = self.tab().editor.layer_meta(selected).unwrap();
+                let Some(meta) = self.tab().editor.document.layer_meta(selected) else {
+                    return;
+                };
                 let mut blend = meta.blend;
                 ui.horizontal(|ui| {
                     let blend_width = 96.0;
@@ -257,7 +262,13 @@ impl App {
                         let meta_before = meta.clone();
                         let tab = self.tab_mut();
                         tab.opacity_edit.get_or_insert((selected, meta_before));
-                        let result = tab.editor.set_properties(selected, (meta.visible, opacity));
+                        let result = tab.editor.set_properties(
+                            selected,
+                            LayerProps {
+                                visible: meta.visible,
+                                opacity,
+                            },
+                        );
                         if !ui.input(|input| input.pointer.primary_down()) {
                             self.finish_opacity();
                         }

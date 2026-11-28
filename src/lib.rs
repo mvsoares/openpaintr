@@ -5,9 +5,10 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use gfx::blendmode::{BM_NORMAL, BM_OPAC_SHIFT, bm_row_inplace};
+use gfx::blendmode::{BM_OPAC_SHIFT, bm_row_inplace};
 
 mod diagnostic;
+mod layer;
 mod limits;
 mod parallel;
 mod pdn_io;
@@ -15,44 +16,11 @@ mod png_io;
 
 pub use diagnostic::Diagnostic;
 use diagnostic::{Message, msg};
+pub use layer::{BlendMode, LayerMeta, LayerProps};
 pub(crate) use limits::check_layer_pixel_limit;
 pub use limits::{MAX_IMAGE_SIDE, MAX_PIXELS, check_image_dimensions, image_too_large};
 pub use parallel::{for_each_row, for_each_row_with};
 pub use png_io::{DecodedPng, PngCompression, PngDepth, decode_png_rgba};
-
-pub const BLEND_MODES: [&str; 14] = [
-    "Normal",
-    "Multiply",
-    "Additive",
-    "Color Burn",
-    "Color Dodge",
-    "Reflect",
-    "Glow",
-    "Overlay",
-    "Difference",
-    "Negation",
-    "Lighten",
-    "Darken",
-    "Screen",
-    "Xor",
-];
-
-pub const BLEND_MODE_KEYS: [&str; 14] = [
-    "blend.normal",
-    "blend.multiply",
-    "blend.additive",
-    "blend.color-burn",
-    "blend.color-dodge",
-    "blend.reflect",
-    "blend.glow",
-    "blend.overlay",
-    "blend.difference",
-    "blend.negation",
-    "blend.lighten",
-    "blend.darken",
-    "blend.screen",
-    "blend.xor",
-];
 
 #[inline]
 pub fn mul_u8(a: u8, b: u8) -> u8 {
@@ -179,7 +147,7 @@ pub struct LayerData {
     pub name: String,
     pub visible: bool,
     pub opacity: u8,
-    pub blend: u8,
+    pub blend: BlendMode,
     pub pixels: Vec<Pixel>,
     pub(crate) pdn_background: u8,
     pub(crate) pdn_metadata: Vec<u8>,
@@ -192,7 +160,7 @@ impl LayerData {
             name,
             visible: true,
             opacity: 255,
-            blend: img_pdn::PDNB_NORMAL,
+            blend: BlendMode::Normal,
             pixels,
             pdn_background: 0,
             pdn_metadata: Vec::new(),
@@ -364,6 +332,40 @@ impl Document {
         Ok(())
     }
 
+    /// The rows of a layer from `min` to `max`, both included, top to bottom.
+    /// `None` if the layer or the region does not exist.
+    pub fn layer_rows(
+        &self,
+        layer: usize,
+        min: (u32, u32),
+        max: (u32, u32),
+    ) -> Option<impl Iterator<Item = &[Pixel]>> {
+        if min.0 > max.0 || min.1 > max.1 || max.0 >= self.width || max.1 >= self.height {
+            return None;
+        }
+        let rows = self
+            .layers
+            .get(layer)?
+            .pixels
+            .chunks_exact(self.width as usize);
+        let columns = min.0 as usize..max.0 as usize + 1;
+        Some(
+            rows.take(max.1 as usize + 1)
+                .skip(min.1 as usize)
+                .map(move |row| &row[columns.clone()]),
+        )
+    }
+
+    /// Row `y` of a layer, to change it.
+    pub fn layer_row_mut(&mut self, layer: usize, y: u32) -> Option<&mut [Pixel]> {
+        if y >= self.height {
+            return None;
+        }
+        let width = self.width as usize;
+        let layer = self.layers.get_mut(layer)?;
+        layer.pixels.chunks_exact_mut(width).nth(y as usize)
+    }
+
     /// Exchanges the pixels from `min` to `max`, both included, with `pixels`,
     /// which holds them row by row.
     pub fn swap_layer_region(
@@ -380,11 +382,11 @@ impl Document {
         if pixels.len() as u64 != u64::from(width) * u64::from(height) {
             return Err(invalid_input(msg::INVALID_LAYER_SIZE));
         }
-        let stride = self.width as usize;
-        let layer = self.layer_mut(layer)?;
         for (row, y) in pixels.chunks_exact_mut(width as usize).zip(min.1..) {
-            let start = y as usize * stride + min.0 as usize;
-            layer.pixels[start..start + row.len()].swap_with_slice(row);
+            let target = self
+                .layer_row_mut(layer, y)
+                .ok_or_else(|| invalid_input(msg::LAYER_MISSING))?;
+            target[min.0 as usize..][..row.len()].swap_with_slice(row);
         }
         Ok(())
     }
@@ -435,10 +437,20 @@ impl Document {
         self.layers.len()
     }
 
-    pub fn layer_properties(&self, layer: usize) -> Option<(bool, u8)> {
-        self.layers
-            .get(layer)
-            .map(|layer| (layer.visible, layer.opacity))
+    pub fn layer_properties(&self, layer: usize) -> Option<LayerProps> {
+        self.layers.get(layer).map(|layer| LayerProps {
+            visible: layer.visible,
+            opacity: layer.opacity,
+        })
+    }
+
+    pub fn layer_meta(&self, layer: usize) -> Option<LayerMeta> {
+        self.layers.get(layer).map(|layer| LayerMeta {
+            name: layer.name.clone(),
+            visible: layer.visible,
+            opacity: layer.opacity,
+            blend: layer.blend,
+        })
     }
 
     /// A stamp that changes whenever the layer may have, and that no other
@@ -447,14 +459,8 @@ impl Document {
         self.layers.get(layer).map(|layer| layer.revision)
     }
 
-    pub fn layer_blend_id(&self, layer: usize) -> Option<u8> {
+    pub fn layer_blend_mode(&self, layer: usize) -> Option<BlendMode> {
         self.layers.get(layer).map(|layer| layer.blend)
-    }
-
-    pub fn layer_blend_mode(&self, layer: usize) -> Option<&'static str> {
-        BLEND_MODES
-            .get(usize::from(self.layers.get(layer)?.blend))
-            .copied()
     }
 
     pub fn set_layer_name(&mut self, layer: usize, name: impl Into<String>) -> io::Result<()> {
@@ -466,10 +472,7 @@ impl Document {
         Ok(())
     }
 
-    pub fn set_layer_blend_mode(&mut self, layer: usize, blend: u8) -> io::Result<()> {
-        if blend > img_pdn::PDNB_XOR {
-            return Err(invalid_input(msg::INVALID_BLEND_MODE));
-        }
+    pub fn set_layer_blend_mode(&mut self, layer: usize, blend: BlendMode) -> io::Result<()> {
         self.layer_mut(layer)?.blend = blend;
         Ok(())
     }
@@ -571,14 +574,14 @@ impl Document {
                     blend_onto(
                         &mut merged,
                         &bottom_before.pixels,
-                        img_pdn::PDNB_NORMAL,
+                        BlendMode::Normal,
                         bottom_before.opacity,
                     );
                     blend_onto(&mut merged, &top.pixels, top.blend, top.opacity);
                     self.layers[index - 1].opacity = 255;
                 }
             } else {
-                blend_onto(&mut merged, &top.pixels, img_pdn::PDNB_NORMAL, top.opacity);
+                blend_onto(&mut merged, &top.pixels, BlendMode::Normal, top.opacity);
                 let bottom = &mut self.layers[index - 1];
                 bottom.visible = true;
                 bottom.opacity = 255;
@@ -601,10 +604,7 @@ impl Document {
 
     fn validate_layer_data(&self, data: &LayerData) -> io::Result<()> {
         let expected = (u64::from(self.width) * u64::from(self.height)) as usize;
-        if data.pixels.len() != expected
-            || !is_valid_layer_name(&data.name)
-            || data.blend > img_pdn::PDNB_XOR
-        {
+        if data.pixels.len() != expected || !is_valid_layer_name(&data.name) {
             return Err(invalid_input(msg::INCOMPATIBLE_LAYER_DATA));
         }
         Ok(())
@@ -630,15 +630,10 @@ impl Document {
         Some(self.layers.get(layer)?.pixels[index])
     }
 
-    pub fn set_layer_properties(
-        &mut self,
-        layer: usize,
-        visible: bool,
-        opacity: u8,
-    ) -> io::Result<()> {
+    pub fn set_layer_properties(&mut self, layer: usize, props: LayerProps) -> io::Result<()> {
         let layer = self.layer_mut(layer)?;
-        layer.visible = visible;
-        layer.opacity = opacity;
+        layer.visible = props.visible;
+        layer.opacity = props.opacity;
         Ok(())
     }
 
@@ -795,17 +790,13 @@ impl Document {
     }
 }
 
-fn blend_mode_op(blend: u8, opacity: u8) -> u32 {
-    let mode = if blend <= img_pdn::PDNB_XOR {
-        u32::from(blend)
-    } else {
-        BM_NORMAL
-    };
-    mode | (u32::from(opacity) << BM_OPAC_SHIFT)
+fn blend_mode_op(blend: BlendMode, opacity: u8) -> u32 {
+    // The kernels number their modes as Paint.NET does.
+    u32::from(blend.pdn_id()) | (u32::from(opacity) << BM_OPAC_SHIFT)
 }
 
 /// Blends a row of pixels onto another in place.
-fn blend_onto(destination: &mut [Pixel], source: &[Pixel], blend: u8, opacity: u8) {
+fn blend_onto(destination: &mut [Pixel], source: &[Pixel], blend: BlendMode, opacity: u8) {
     bm_row_inplace(
         bytemuck::cast_slice_mut(destination),
         bytemuck::cast_slice(source),
@@ -879,6 +870,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn layer_rows_give_a_region_of_a_layer() -> io::Result<()> {
+        let mut document = Document::new(4, 3)?;
+        for y in 0..3 {
+            let row = document.layer_row_mut(0, y).expect("row");
+            for (x, pixel) in (0..).zip(row) {
+                *pixel = Pixel([x, y as u8, 0, 255]);
+            }
+        }
+        let region: Vec<Vec<[u8; 4]>> = document
+            .layer_rows(0, (1, 1), (2, 2))
+            .expect("region")
+            .map(|row| row.iter().map(|pixel| pixel.0).collect())
+            .collect();
+        assert_eq!(
+            region,
+            [
+                [[1, 1, 0, 255], [2, 1, 0, 255]],
+                [[1, 2, 0, 255], [2, 2, 0, 255]]
+            ]
+        );
+        for (min, max) in [((1, 1), (4, 2)), ((0, 2), (0, 1)), ((0, 0), (0, 3))] {
+            assert!(document.layer_rows(0, min, max).is_none());
+        }
+        assert!(document.layer_rows(1, (0, 0), (0, 0)).is_none());
+        assert!(document.layer_row_mut(0, 3).is_none());
+        assert!(document.layer_row_mut(1, 0).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn a_cached_composite_follows_every_change_to_the_document() -> io::Result<()> {
         let mut state = 0x2545_f491_4f6c_dd1d_u64;
         let mut below = move |limit: u32| {
@@ -906,9 +927,13 @@ mod tests {
                 3 => document.set_pixel(layer, below(width), below(height), color)?,
                 4 => document.fill_layer(layer, color)?,
                 5 => {
-                    document.set_layer_properties(layer, below(4) != 0, below(256) as u8)?;
+                    let props = LayerProps {
+                        visible: below(4) != 0,
+                        opacity: below(256) as u8,
+                    };
+                    document.set_layer_properties(layer, props)?;
                 }
-                6 => document.set_layer_blend_mode(layer, below(14) as u8)?,
+                6 => document.set_layer_blend_mode(layer, BlendMode::ALL[below(14) as usize])?,
                 7 if layer > 0 => {
                     document.merge_layer_down(layer)?;
                 }
@@ -986,9 +1011,21 @@ mod tests {
         let overlay = doc.add_layer("Azul")?;
         assert_eq!(doc.layer_name(overlay), Some("Azul"));
         doc.fill_layer(overlay, Pixel([0, 0, 255, 255]))?;
-        doc.set_layer_properties(overlay, true, 128)?;
+        doc.set_layer_properties(
+            overlay,
+            LayerProps {
+                visible: true,
+                opacity: 128,
+            },
+        )?;
         assert_eq!(doc.composite()?, [Pixel([127, 0, 128, 255])]);
-        doc.set_layer_properties(overlay, false, 255)?;
+        doc.set_layer_properties(
+            overlay,
+            LayerProps {
+                visible: false,
+                opacity: 255,
+            },
+        )?;
         assert_eq!(doc.composite()?, [red]);
         Ok(())
     }
@@ -997,7 +1034,13 @@ mod tests {
     fn combines_pixel_alpha_and_layer_opacity() -> io::Result<()> {
         let mut doc = Document::new(1, 1)?;
         doc.fill_layer(0, Pixel([0, 255, 0, 128]))?;
-        doc.set_layer_properties(0, true, 128)?;
+        doc.set_layer_properties(
+            0,
+            LayerProps {
+                visible: true,
+                opacity: 128,
+            },
+        )?;
         assert_eq!(doc.composite()?, [Pixel([0, 255, 0, 64])]);
         Ok(())
     }
@@ -1031,8 +1074,8 @@ mod tests {
         doc.fill_layer(0, Pixel([200, 100, 50, 255]))?;
         let top = doc.add_layer("Topo")?;
         doc.set_pixel(top, 1, 1, Pixel([10, 20, 30, 128]))?;
-        doc.set_layer_blend_mode(top, img_pdn::PDNB_MULTIPLY)?;
-        assert_eq!(doc.layer_blend_id(top), Some(img_pdn::PDNB_MULTIPLY));
+        doc.set_layer_blend_mode(top, BlendMode::Multiply)?;
+        assert_eq!(doc.layer_blend_mode(top), Some(BlendMode::Multiply));
 
         let dup_idx = doc.duplicate_layer(top)?;
         assert_eq!(doc.layer_name(dup_idx), Some("Topo (copy)"));

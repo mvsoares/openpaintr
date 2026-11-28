@@ -8,8 +8,14 @@ pub(super) fn build_workload_pdn(width: u32, height: u32, layers: usize) -> io::
     doc.fill_layer(0, Pixel([48, 84, 140, 255]))?;
     for idx in 1..layers {
         let l = doc.add_layer(format!("Camada {idx}"))?;
-        doc.set_layer_blend_mode(l, (idx % 4) as u8)?;
-        doc.set_layer_properties(l, idx != 2, if idx % 2 == 0 { 255 } else { 168 })?;
+        doc.set_layer_blend_mode(l, BlendMode::ALL[idx % 4])?;
+        doc.set_layer_properties(
+            l,
+            LayerProps {
+                visible: idx != 2,
+                opacity: if idx % 2 == 0 { 255 } else { 168 },
+            },
+        )?;
         let fill = Pixel([
             ((idx * 53) % 256) as u8,
             ((idx * 97) % 256) as u8,

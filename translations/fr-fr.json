@@ -122,7 +122,6 @@
   "error.file-too-large": "Le fichier est trop volumineux.",
   "error.image-too-large": "L’image dépasse la limite de taille.",
   "error.incompatible-layer-data": "Données de calque incompatibles.",
-  "error.invalid-blend-mode": "Mode de fusion non valide.",
   "error.invalid-composite-region": "Zone de composition non valide.",
   "error.invalid-layer-index": "Indice de calque non valide.",
   "error.invalid-layer-name": "Nom de calque non valide.",

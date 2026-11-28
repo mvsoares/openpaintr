@@ -351,6 +351,19 @@ The file has about 6,500 lines and `App::canvas` about 1,375. Split it mechanica
   - Add region accessors (`rows(rect)`, `row_mut(y)`) and inventory the direct uses of `layer_pixels() -> &[Pixel]`, to prepare item 6.1.
 - **Acceptance.** No `u8` blend identifiers outside the codecs. No `unwrap()` on layer lookups in non-test GUI code.
 
+**Inventory for item 6.1** (November 28, 2026). Code outside tests that borrows a whole layer as one `&[Pixel]`, which tiled layers will have to replace:
+
+| File | Functions | What they need |
+| --- | --- | --- |
+| `src/lib.rs` | `layer_thumbnail` | Sampled pixels |
+| `src/gui/editor.rs` | `active_pixels`, behind `sample_buffer`, `bucket_fill`, `orthogonal_layer`, `transform_region`, `preview_floating_region` | Random reads of the active layer |
+| `src/gui/editor.rs` | `commit_changes`, `record_applied` | Copies of a rectangle |
+| `src/gui/editor.rs` | `commit_buffer`, `commit_layer_preview` | Comparison with a whole new layer |
+| `src/gui/editor.rs` | `finish_stroke` | Reads of the pixels a stroke painted |
+| `src/gui/mod.rs`, `src/gui/preview.rs` | `commit_active_session`, `render` | The source a session draws over |
+
+`Document::layer_rows` and `Document::layer_row_mut` give access by rows; compositing reads `Layer::pixels` inside the core.
+
 ### 5.5 Decouple the domain from i18n
 
 - **Problem.** `editor.rs`, `selection.rs`, `tolerance.rs`, `geometry.rs`, and `vector_tools.rs` call `i18n::text` for labels and errors, which ties the editing engine to the GUI's thread-local locale.

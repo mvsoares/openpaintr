@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-use openpaintr::{Document, Pixel};
+use openpaintr::{Document, LayerProps, Pixel};
 
 #[cfg(feature = "gui")]
 mod gui;
@@ -71,7 +71,13 @@ fn demo() -> io::Result<Document> {
         }
     }
     let orange = document.add_layer("Laranja")?;
-    document.set_layer_properties(orange, true, 165)?;
+    document.set_layer_properties(
+        orange,
+        LayerProps {
+            visible: true,
+            opacity: 165,
+        },
+    )?;
     for y in 75..210 {
         for x in 120..280 {
             document.set_pixel(orange, x, y, Pixel([240, 124, 48, 255]))?;

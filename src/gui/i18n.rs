@@ -1,3 +1,4 @@
+use openpaintr::BlendMode;
 use std::{
     borrow::Cow,
     cell::Cell,
@@ -401,13 +402,12 @@ pub fn fonts(locale: Locale) -> FontDefinitions {
     definitions
 }
 
-pub fn blend_name(index: u8) -> &'static str {
-    visual_label(blend_name_logical(index))
+pub fn blend_name(mode: BlendMode) -> &'static str {
+    visual_label(blend_name_logical(mode))
 }
 
-pub fn blend_name_logical(index: u8) -> &'static str {
-    let keys = &openpaintr::BLEND_MODE_KEYS;
-    logical_text(keys.get(usize::from(index)).copied().unwrap_or(keys[0]))
+pub fn blend_name_logical(mode: BlendMode) -> &'static str {
+    logical_text(mode.translation_key())
 }
 
 pub fn error_message(error: &io::Error) -> String {

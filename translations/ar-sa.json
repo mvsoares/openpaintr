@@ -122,7 +122,6 @@
   "error.file-too-large": "الملف كبير جدًا.",
   "error.image-too-large": "تتجاوز الصورة الحد المسموح به للحجم.",
   "error.incompatible-layer-data": "بيانات طبقة غير متوافقة.",
-  "error.invalid-blend-mode": "وضع الخليط غير صالح.",
   "error.invalid-composite-region": "منطقة التركيب غير صالحة.",
   "error.invalid-layer-index": "مؤشر الطبقة غير صالح.",
   "error.invalid-layer-name": "اسم الطبقة غير صالح.",

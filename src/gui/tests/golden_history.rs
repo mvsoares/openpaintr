@@ -65,7 +65,7 @@ fn state(editor: &Editor) -> Hash {
     for layer in 0..editor.document.layer_count() {
         let data = editor.document.clone_layer_data(layer).expect("layer");
         hash.bytes(data.name.bytes());
-        hash.bytes([u8::from(data.visible), data.opacity, data.blend]);
+        hash.bytes([u8::from(data.visible), data.opacity, data.blend.pdn_id()]);
         hash.bytes(data.pixels.iter().flat_map(|pixel| pixel.0));
     }
     match &editor.selection {
@@ -275,7 +275,13 @@ fn edit(editor: &mut Editor, random: &mut Random) -> io::Result<&'static str> {
                 .document
                 .layer_properties(editor.selected)
                 .expect("layer");
-            editor.set_properties(editor.selected, (true, random.below(256) as u8))?;
+            editor.set_properties(
+                editor.selected,
+                LayerProps {
+                    visible: true,
+                    opacity: random.below(256) as u8,
+                },
+            )?;
             editor.record_properties(editor.selected, before);
             "properties"
         }

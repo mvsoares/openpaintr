@@ -171,8 +171,14 @@ fn document(mode: u8) -> io::Result<Document> {
             })
             .collect();
         document.swap_layer_pixels(layer, &mut pixels)?;
-        document.set_layer_blend_mode(layer, blend)?;
-        document.set_layer_properties(layer, layer != 5, opacity)?;
+        document.set_layer_blend_mode(layer, BlendMode::ALL[usize::from(blend)])?;
+        document.set_layer_properties(
+            layer,
+            LayerProps {
+                visible: layer != 5,
+                opacity,
+            },
+        )?;
     }
     Ok(document)
 }
@@ -336,14 +342,32 @@ fn editor(screen: &mut Screen) -> &mut Editor {
 /// Changes to the document while a session stays open.
 fn changes_during_a_session(screen: &mut Screen) -> io::Result<()> {
     screen.show(shape((30.0, 30.0), (80.0, 75.0)), "before changes")?;
-    editor(screen).document.set_layer_properties(0, true, 90)?;
+    editor(screen).document.set_layer_properties(
+        0,
+        LayerProps {
+            visible: true,
+            opacity: 90,
+        },
+    )?;
     screen.check("opacity below", true)?;
+    editor(screen).document.set_layer_properties(
+        1,
+        LayerProps {
+            visible: false,
+            opacity: 180,
+        },
+    )?;
+    screen.check("hidden below", true)?;
     editor(screen)
         .document
-        .set_layer_properties(1, false, 180)?;
-    screen.check("hidden below", true)?;
-    editor(screen).document.set_layer_blend_mode(1, 12)?;
-    editor(screen).document.set_layer_properties(1, true, 255)?;
+        .set_layer_blend_mode(1, BlendMode::ALL[12])?;
+    editor(screen).document.set_layer_properties(
+        1,
+        LayerProps {
+            visible: true,
+            opacity: 255,
+        },
+    )?;
     screen.check("blend below", true)?;
     editor(screen)
         .document
@@ -353,11 +377,29 @@ fn changes_during_a_session(screen: &mut Screen) -> io::Result<()> {
         .document
         .set_pixel(3, 140, 100, Pixel([9, 8, 7, 255]))?;
     screen.check("pixel above", true)?;
-    editor(screen).document.set_layer_properties(2, true, 40)?;
+    editor(screen).document.set_layer_properties(
+        2,
+        LayerProps {
+            visible: true,
+            opacity: 40,
+        },
+    )?;
     screen.check("active opacity", true)?;
-    editor(screen).document.set_layer_properties(2, false, 40)?;
+    editor(screen).document.set_layer_properties(
+        2,
+        LayerProps {
+            visible: false,
+            opacity: 40,
+        },
+    )?;
     screen.check("active hidden", true)?;
-    editor(screen).document.set_layer_properties(2, true, 220)?;
+    editor(screen).document.set_layer_properties(
+        2,
+        LayerProps {
+            visible: true,
+            opacity: 220,
+        },
+    )?;
     editor(screen).document.move_layer(0, 4)?;
     screen.check("moved below to above", true)?;
     editor(screen).document.move_layer(3, 0)?;

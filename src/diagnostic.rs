@@ -30,7 +30,6 @@ pub(crate) mod msg {
         EMPTY_CANVAS = "error.empty-canvas" => "The canvas is empty.";
         IMAGE_TOO_LARGE = "error.image-too-large" => "The image exceeds the size limit.";
         INCOMPATIBLE_LAYER_DATA = "error.incompatible-layer-data" => "Incompatible layer data.";
-        INVALID_BLEND_MODE = "error.invalid-blend-mode" => "Invalid blend mode.";
         INVALID_COMPOSITE_REGION = "error.invalid-composite-region" => "Invalid compositing region.";
         INVALID_LAYER_INDEX = "error.invalid-layer-index" => "Invalid layer index.";
         INVALID_LAYER_NAME = "error.invalid-layer-name" => "Invalid layer name.";

@@ -2,7 +2,7 @@ use eframe::egui::{
     self, Color32, ColorImage, CornerRadius, Painter, Rect, Stroke, StrokeKind, TextureHandle,
     TextureId, Vec2, pos2,
 };
-use openpaintr::{BLEND_MODES, Pixel};
+use openpaintr::{BlendMode, Pixel};
 
 use super::i18n::{self, text as tr};
 
@@ -46,12 +46,12 @@ pub fn enum_combo<T: Copy + PartialEq>(
     enum_combo_box(ui, combo, value, options, label)
 }
 
-pub fn blend_mode_combo(ui: &mut egui::Ui, combo: egui::ComboBox, blend: &mut u8) -> bool {
+pub fn blend_mode_combo(ui: &mut egui::Ui, combo: egui::ComboBox, blend: &mut BlendMode) -> bool {
     let previous = *blend;
     combo
         .selected_text(i18n::blend_name(*blend))
         .show_ui(ui, |ui| {
-            for mode in 0..BLEND_MODES.len() as u8 {
+            for mode in BlendMode::ALL {
                 ui.selectable_value(blend, mode, i18n::blend_name(mode));
             }
         });

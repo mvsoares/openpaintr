@@ -444,12 +444,10 @@ impl App {
             let tab = &mut self.tabs[self.active_tab];
             let layer = tab.editor.selected;
             let selection = tab.editor.selection.as_ref();
-            let src = tab
-                .editor
-                .document
-                .layer_pixels(layer)
-                .expect("active layer");
-            session.render_layer_preview(&mut self.font_catalog, src, size, selection, rendering)
+            tab.editor.document.layer_pixels(layer).and_then(|src| {
+                let fonts = &mut self.font_catalog;
+                session.render_layer_preview(fonts, src, size, selection, rendering)
+            })
         };
         if let Some(after) = preview {
             let result = self.tab_mut().editor.commit_layer_preview(after, label);

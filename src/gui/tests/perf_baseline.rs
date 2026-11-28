@@ -405,7 +405,13 @@ fn run_once(
         "layer_opacity" => {
             let mut driver = open(bytes, recorder)?;
             let layer = driver.app.tab().editor.selected;
-            let meta = driver.app.tab().editor.layer_meta(layer).expect("layer");
+            let meta = driver
+                .app
+                .tab()
+                .editor
+                .document
+                .layer_meta(layer)
+                .expect("layer");
             for step in 1..=DRAG_FRAMES {
                 let opacity = 255 - (step * 20) as u8;
                 let output = recorder.time("drag", || {
@@ -413,17 +419,25 @@ fn run_once(
                         .app
                         .tab_mut()
                         .editor
-                        .set_properties(layer, (true, opacity))
+                        .set_properties(
+                            layer,
+                            LayerProps {
+                                visible: true,
+                                opacity,
+                            },
+                        )
                         .expect("opacity");
                     driver.step()
                 });
                 assert_preview(&driver, &output);
             }
-            driver
-                .app
-                .tab_mut()
-                .editor
-                .record_properties(layer, (meta.visible, meta.opacity));
+            driver.app.tab_mut().editor.record_properties(
+                layer,
+                LayerProps {
+                    visible: meta.visible,
+                    opacity: meta.opacity,
+                },
+            );
             recorder.undo_entry(&driver.app);
         }
         "thumbnails" => {
