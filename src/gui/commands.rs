@@ -20,6 +20,7 @@ impl App {
     }
 
     pub fn commit_transform(&mut self, transform: Transform) {
+        let transform = transform.into_state();
         let result = if let Some(floating) = transform.floating {
             self.tab_mut()
                 .editor

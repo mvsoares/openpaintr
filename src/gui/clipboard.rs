@@ -1,3 +1,4 @@
+pub use super::floating::Image;
 use super::i18n::text as tr;
 use std::{borrow::Cow, io};
 
@@ -12,22 +13,6 @@ mod wayland;
 
 #[cfg(target_os = "linux")]
 const MAX_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
-
-pub struct Image {
-    pub size: Point,
-    pub origin: Point,
-    pub pixels: Vec<Pixel>,
-}
-
-impl Image {
-    pub fn clamped_origin(&self, canvas: Point) -> Point {
-        if self.origin.0 >= canvas.0 || self.origin.1 >= canvas.1 {
-            (0, 0)
-        } else {
-            self.origin
-        }
-    }
-}
 
 pub struct Clipboard {
     system: Option<arboard::Clipboard>,

@@ -1,8 +1,9 @@
 use eframe::egui::{self, CursorIcon, PointerButton, Vec2, vec2};
 
+pub use super::transform_state::{TransformState, TransformTarget};
 use super::{
     clipboard::Image,
-    geometry::{Affine, Resampling},
+    geometry::Affine,
     mouse_shortcuts::{MouseAction, MouseBindings, Scope},
     session::{
         SessionOutcome, handle_response, paint_affine_box, paint_crosshair, resize_cursor,
@@ -11,31 +12,24 @@ use super::{
     view::CanvasViewport,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TransformTarget {
-    Mask,
-    Pixels,
-    Layer,
+/// A transform session: its state and the gesture adjusting it.
+pub struct Transform {
+    state: TransformState,
+    gesture: Option<(Handle, Affine, Vec2, MouseAction)>,
 }
 
-impl TransformTarget {
-    pub fn short_label_key(self) -> &'static str {
-        match self {
-            Self::Mask => "move-selection",
-            Self::Pixels => "move-pixels",
-            Self::Layer => "transform-layer",
-        }
+impl std::ops::Deref for Transform {
+    type Target = TransformState;
+
+    fn deref(&self) -> &TransformState {
+        &self.state
     }
 }
 
-pub struct Transform {
-    pub target: TransformTarget,
-    pub affine: Affine,
-    pub method: Resampling,
-    pub floating: Option<Image>,
-    pub clone_source: bool,
-    bounds: (Vec2, Vec2),
-    gesture: Option<(Handle, Affine, Vec2, MouseAction)>,
+impl std::ops::DerefMut for Transform {
+    fn deref_mut(&mut self) -> &mut TransformState {
+        &mut self.state
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,39 +44,22 @@ enum Handle {
 
 impl Transform {
     pub fn new(target: TransformTarget, affine: Affine, bounds: (Vec2, Vec2)) -> Self {
-        Self {
-            target,
-            affine,
-            bounds,
-            method: Resampling::Nearest,
-            floating: None,
-            clone_source: false,
-            gesture: None,
-        }
+        Self::editing(TransformState::new(target, affine, bounds))
     }
 
     pub fn with_floating(affine: Affine, bounds: (Vec2, Vec2), floating: Image) -> Self {
+        Self::editing(TransformState::with_floating(affine, bounds, floating))
+    }
+
+    pub fn into_state(self) -> TransformState {
+        self.state
+    }
+
+    fn editing(state: TransformState) -> Self {
         Self {
-            target: TransformTarget::Pixels,
-            affine,
-            bounds,
-            method: Resampling::Bilinear,
-            floating: Some(floating),
-            clone_source: false,
+            state,
             gesture: None,
         }
-    }
-
-    pub fn nudge(&mut self, dx: f64, dy: f64) {
-        self.affine.shift.0 += dx;
-        self.affine.shift.1 += dy;
-    }
-
-    pub fn move_pivot(&mut self, world: Vec2) {
-        let world_pt = (f64::from(world.x), f64::from(world.y));
-        let new_center = self.affine.inverse(world_pt);
-        self.affine.center = new_center;
-        self.affine.shift = (world_pt.0 - new_center.0, world_pt.1 - new_center.1);
     }
 
     pub fn handles(

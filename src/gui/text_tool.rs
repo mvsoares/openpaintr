@@ -2,29 +2,24 @@ use super::scripts;
 use std::{fs, path::Path, sync::Arc};
 
 use eframe::egui::{
-    self, Align, Color32, Rect, Stroke, Vec2,
+    Align, Color32, Stroke, Vec2,
     epaint::{
         FontFamily, FontId,
         text::{FontData, Fonts, Galley, Glyph, LayoutJob, LayoutSection, TextFormat},
     },
-    pos2, vec2,
+    vec2,
 };
 use gfx::{RULE_NONZERO, path::Path as GfxPath};
 use openpaintr_core::Pixel;
 
 use super::{
     app_settings::{AaMode, TextStyle},
-    canvas::overlays::paint_dashed_line,
     glyph_outlines::OutlineFonts,
     preview::{self, Paint},
     selection::{Point, Selection},
-    session::{
-        HandleDrag, SessionOutcome, handle_response, paint_crosshair, rectangle_outline,
-        set_grab_cursor, track_handle_drag,
-    },
+    session::HandleDrag,
     tolerance::StrokeBlend,
     vector_tools::{CoverageMask, rasterize_path_analytical, rasterize_path_ssaa, trace_path},
-    view::CanvasViewport,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -339,7 +334,7 @@ pub struct TextSession {
     pub color: Pixel,
     pub params: TextParams,
     pub last_bounds: Vec2,
-    dragging_anchor: Option<HandleDrag<(), Vec2>>,
+    pub dragging_anchor: Option<HandleDrag<(), Vec2>>,
 }
 
 impl TextSession {
@@ -477,70 +472,6 @@ impl TextSession {
             }
         }
         paths
-    }
-
-    pub fn handles(&mut self, viewport: CanvasViewport, ui: &egui::Ui) -> SessionOutcome {
-        let anchor_screen = viewport.to_screen(self.anchor);
-
-        let left_offset = match self.params.align {
-            TextAlign::Left => 0.0,
-            TextAlign::Center => -self.last_bounds.x * 0.5,
-            TextAlign::Right => -self.last_bounds.x,
-        };
-        let box_min = self.anchor + vec2(left_offset, 0.0);
-        let box_rect = Rect::from_min_size(
-            viewport.to_screen(box_min),
-            self.last_bounds * viewport.zoom,
-        );
-
-        let bg_response = ui.interact(
-            ui.clip_rect(),
-            ui.id().with("text_bg"),
-            egui::Sense::click(),
-        );
-        let anchor_resp = handle_response(ui, anchor_screen, 16.0, "text_anchor");
-        let mut changed = false;
-        set_grab_cursor(ui.ctx(), &anchor_resp);
-        let anchor = self.anchor;
-        if let Some((drag, current)) = track_handle_drag(
-            &mut self.dragging_anchor,
-            (),
-            &anchor_resp,
-            viewport,
-            false,
-            || anchor,
-        ) {
-            self.anchor = drag.start + (current - drag.origin);
-            changed = true;
-        }
-
-        let painter = ui.painter();
-        let accent = ui.visuals().selection.stroke.color;
-        paint_dashed_line(painter, &rectangle_outline(box_rect));
-        paint_crosshair(painter, anchor_screen, 5.5, 210, 4.0);
-        // Blinking caret hint at top-right / cursor end when editing
-        if ((ui.input(|i| i.time) * 2.0) as u64).is_multiple_of(2) {
-            let caret_x = match self.params.align {
-                TextAlign::Left => box_rect
-                    .right()
-                    .min(box_rect.left() + self.last_bounds.x * viewport.zoom),
-                TextAlign::Center => box_rect.center().x + self.last_bounds.x * viewport.zoom * 0.5,
-                TextAlign::Right => box_rect.right(),
-            };
-            painter.line_segment(
-                [
-                    pos2(caret_x, box_rect.top()),
-                    pos2(caret_x, box_rect.bottom()),
-                ],
-                Stroke::new(1.4_f32, accent),
-            );
-        }
-
-        SessionOutcome::from_interaction(
-            bg_response.clicked(),
-            self.dragging_anchor.is_none(),
-            changed,
-        )
     }
 }
 

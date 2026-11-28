@@ -1,6 +1,7 @@
 use eframe::egui::{self, Color32, CursorIcon, Painter, Pos2, Rect, Stroke, Vec2, vec2};
 use openpaintr_core::Pixel;
 
+pub use super::drag::HandleDrag;
 use super::{
     app_settings::GlobalSettings,
     canvas::overlays::paint_dashed_line,
@@ -30,15 +31,6 @@ impl SessionOutcome {
             Self::None
         }
     }
-}
-
-/// State captured when a handle drag begins: the grabbed handle, a snapshot of
-/// the session state at that moment, and the world-space drag origin.
-#[derive(Clone, Copy, Debug)]
-pub struct HandleDrag<H, S> {
-    pub handle: H,
-    pub start: S,
-    pub origin: Vec2,
 }
 
 /// Square drag-sensitive hit area centered on a handle.
@@ -324,6 +316,7 @@ impl ActiveSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gui::session_handles::SessionHandles;
     use crate::gui::{
         gradient_tool::GradientParams,
         text_tool::TextParams,

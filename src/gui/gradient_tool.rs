@@ -1,4 +1,4 @@
-use eframe::egui::{self, Color32, Stroke, Vec2, vec2};
+use eframe::egui::{Vec2, vec2};
 use gfx::gradient::{
     GF_ALPHA_MODE, GF_DITHER, GR_NONE, GR_REFLECT, GR_WRAP, GT_CONICAL, GT_DIAMOND, GT_LINEAR,
     GT_LINEAR_REFLECTED, GT_RADIAL, GT_SPIRAL_CCW, GT_SPIRAL_CW, Grad, grad_alpha_span, grad_span,
@@ -6,11 +6,9 @@ use gfx::gradient::{
 use openpaintr_core::{Pixel, for_each_row_with};
 
 use super::{
-    canvas::overlays::paint_dashed_line,
     selection::{Point, Selection},
-    session::{HandleDrag, SessionOutcome, handle_response, set_grab_cursor, track_handle_drag},
+    session::HandleDrag,
     tolerance::{self, StrokeBlend},
-    view::CanvasViewport,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -129,7 +127,7 @@ impl Default for GradientParams {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum GradientHandle {
+pub enum GradientHandle {
     Start,
     End,
     Mid,
@@ -143,7 +141,7 @@ pub struct GradientSession {
     pub secondary: Pixel,
     pub swapped: bool,
     pub params: GradientParams,
-    dragging: Option<HandleDrag<GradientHandle, (Vec2, Vec2)>>,
+    pub dragging: Option<HandleDrag<GradientHandle, (Vec2, Vec2)>>,
 }
 
 impl GradientSession {
@@ -272,65 +270,6 @@ impl GradientSession {
             },
         );
         out
-    }
-
-    pub fn handles(&mut self, viewport: CanvasViewport, ui: &egui::Ui) -> SessionOutcome {
-        let start_pos = viewport.to_screen(self.start);
-        let end_pos = viewport.to_screen(self.end);
-        let mid_pos = start_pos.lerp(end_pos, 0.5);
-
-        let bg_response = ui.interact(
-            ui.clip_rect(),
-            ui.id().with("gradient_bg"),
-            egui::Sense::click_and_drag(),
-        );
-
-        let mut changed = false;
-        let handles = [
-            (GradientHandle::Mid, mid_pos, "gradient_mid", 14.0),
-            (GradientHandle::Start, start_pos, "gradient_start", 16.0),
-            (GradientHandle::End, end_pos, "gradient_end", 16.0),
-        ];
-
-        for (handle, pos, id, size) in handles {
-            let response = handle_response(ui, pos, size, id);
-            set_grab_cursor(ui.ctx(), &response);
-            let Some((drag, current)) = track_handle_drag(
-                &mut self.dragging,
-                handle,
-                &response,
-                viewport,
-                false,
-                || (self.start, self.end),
-            ) else {
-                continue;
-            };
-            let constrain = ui.ctx().input(|i| i.modifiers.shift);
-            match handle {
-                GradientHandle::Start => self.start = snap_if(self.end, current, constrain),
-                GradientHandle::End => self.end = snap_if(self.start, current, constrain),
-                GradientHandle::Mid => {
-                    let (orig_start, orig_end) = drag.start;
-                    let delta = current - drag.origin;
-                    self.start = orig_start + delta;
-                    self.end = orig_end + delta;
-                }
-            }
-            changed = true;
-        }
-
-        let painter = ui.painter();
-        let accent = ui.visuals().selection.stroke.color;
-        paint_dashed_line(painter, &[start_pos, end_pos]);
-        for (pos, fill) in [
-            (mid_pos, Color32::from_gray(220)),
-            (start_pos, Color32::WHITE),
-            (end_pos, accent),
-        ] {
-            painter.circle(pos, 5.5, fill, Stroke::new(1.2_f32, Color32::BLACK));
-        }
-
-        SessionOutcome::from_interaction(bg_response.clicked(), self.dragging.is_none(), changed)
     }
 }
 

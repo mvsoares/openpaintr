@@ -4,6 +4,7 @@ use crate::gui::App;
 use crate::gui::canvas::surface::Surface;
 use crate::gui::gradient_tool::snap_if;
 use crate::gui::session::{ActiveSession, SessionOutcome};
+use crate::gui::session_handles::SessionHandles;
 use eframe::egui;
 
 impl App {

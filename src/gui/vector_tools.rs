@@ -1,7 +1,7 @@
 use super::app_settings::AaMode;
 use std::ops::Range;
 
-use eframe::egui::{self, Color32, Stroke, Vec2, vec2};
+use eframe::egui::{Vec2, vec2};
 use gfx::{
     dash::{
         DASH_COUNT, DASH_DASH, DASH_DASHDOT, DASH_DASHDOTDOT, DASH_DOT, DASH_SOLID, DStyle,
@@ -15,19 +15,14 @@ use gfx::{
 use openpaintr_core::Pixel;
 
 use super::{
-    canvas::overlays::paint_dashed_line,
     geometry::Affine,
     gradient_tool::snap_if,
     preview::{self, Paint},
     selection::Bounds,
     selection::{Point, Selection},
-    session::{
-        HandleDrag, SessionOutcome, handle_response, paint_affine_box, resize_cursor,
-        set_grab_cursor, track_handle_drag,
-    },
+    session::HandleDrag,
     stroke_raster,
     tolerance::{FillPattern, StrokeBlend},
-    view::CanvasViewport,
 };
 
 const BEZIER_CIRCLE_KAPPA: f32 = 0.552_284_8;
@@ -580,7 +575,7 @@ impl Default for LineCurveParams {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CurveGrip {
+pub enum CurveGrip {
     Point(usize),
     Body,
 }
@@ -590,7 +585,7 @@ pub struct LineCurveSession {
     pub points: [Vec2; 4],
     pub color: Pixel,
     pub params: LineCurveParams,
-    dragging: Option<HandleDrag<CurveGrip, [Vec2; 4]>>,
+    pub dragging: Option<HandleDrag<CurveGrip, [Vec2; 4]>>,
 }
 
 impl LineCurveSession {
@@ -674,70 +669,6 @@ impl LineCurveSession {
             blend: self.params.blend,
         }]
     }
-
-    pub fn handles(&mut self, viewport: CanvasViewport, ui: &egui::Ui) -> SessionOutcome {
-        let bg_response = ui.interact(
-            ui.clip_rect(),
-            ui.id().with("line_curve_bg"),
-            egui::Sense::click_and_drag(),
-        );
-        let mut changed = false;
-        let screen_pts = self.points.map(|p| viewport.to_screen(p));
-
-        for (idx, pos) in screen_pts.into_iter().enumerate() {
-            let response = handle_response(ui, pos, 15.0, ("line_curve_pt", idx));
-            set_grab_cursor(ui.ctx(), &response);
-            let grip = CurveGrip::Point(idx);
-            let points = self.points;
-            if let Some((_, mut next)) =
-                track_handle_drag(&mut self.dragging, grip, &response, viewport, false, || {
-                    points
-                })
-            {
-                if ui.ctx().input(|i| i.modifiers.shift) {
-                    match idx {
-                        0 => next = snap_if(self.points[3], next, true),
-                        3 => next = snap_if(self.points[0], next, true),
-                        _ => {}
-                    }
-                }
-                self.points[idx] = next;
-                changed = true;
-            }
-        }
-
-        // Dragging the canvas away from a control handle moves the whole curve.
-        let points = self.points;
-        if let Some((drag, current)) = track_handle_drag(
-            &mut self.dragging,
-            CurveGrip::Body,
-            &bg_response,
-            viewport,
-            true,
-            || points,
-        ) {
-            let delta = current - drag.origin;
-            self.points = drag.start.map(|p| p + delta);
-            changed = true;
-        }
-
-        let painter = ui.painter();
-        let accent = ui.visuals().selection.stroke.color;
-        paint_dashed_line(
-            painter,
-            &[screen_pts[0], screen_pts[1], screen_pts[2], screen_pts[3]],
-        );
-        for (idx, pos) in screen_pts.into_iter().enumerate() {
-            let fill = if idx == 0 || idx == 3 {
-                Color32::WHITE
-            } else {
-                accent
-            };
-            painter.circle(pos, 5.0, fill, Stroke::new(1.2_f32, Color32::BLACK));
-        }
-
-        SessionOutcome::from_interaction(bg_response.clicked(), self.dragging.is_none(), changed)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -764,7 +695,7 @@ impl Default for ShapeParams {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum ShapeGrip {
+pub enum ShapeGrip {
     Corner(usize),
     Rotate,
     Body,
@@ -778,7 +709,7 @@ pub struct ShapeSession {
     pub outline_color: Pixel,
     pub fill_color: Pixel,
     pub params: ShapeParams,
-    dragging: Option<HandleDrag<ShapeGrip, Affine>>,
+    pub dragging: Option<HandleDrag<ShapeGrip, Affine>>,
 }
 
 impl ShapeSession {
@@ -929,114 +860,6 @@ impl ShapeSession {
             });
         }
         paints
-    }
-
-    pub fn handles(&mut self, viewport: CanvasViewport, ui: &egui::Ui) -> SessionOutcome {
-        if self.params.kind == ShapeKind::Freeform {
-            let bg_response = ui.interact(
-                ui.clip_rect(),
-                ui.id().with("shape_freeform_bg"),
-                egui::Sense::click(),
-            );
-            let painter = ui.painter();
-            if self.freeform_pts.len() >= 2 {
-                let mut pts: Vec<_> = self
-                    .freeform_pts
-                    .iter()
-                    .map(|&p| viewport.to_screen(p))
-                    .collect();
-                pts.push(pts[0]);
-                paint_dashed_line(painter, &pts);
-            }
-            return SessionOutcome::from_interaction(bg_response.clicked(), true, false);
-        }
-
-        let (min, max) = self.bounds;
-        let corners = [min, vec2(max.x, min.y), max, vec2(min.x, max.y)];
-        let points = corners.map(|p| viewport.project(self.affine, p));
-        let top = points[0].lerp(points[1], 0.5);
-        let box_center = points[0].lerp(points[2], 0.5);
-        let top_dir = top - box_center;
-        let rotation = if top_dir.length_sq() > 1e-4 {
-            top + top_dir.normalized() * 20.0
-        } else {
-            top + vec2(0.0, -20.0)
-        };
-
-        let bg_response = ui.interact(
-            ui.clip_rect(),
-            ui.id().with("shape_bg"),
-            egui::Sense::click_and_drag(),
-        );
-        let mut changed = false;
-
-        let targets = [
-            (ShapeGrip::Corner(0), points[0]),
-            (ShapeGrip::Corner(1), points[1]),
-            (ShapeGrip::Corner(2), points[2]),
-            (ShapeGrip::Corner(3), points[3]),
-            (ShapeGrip::Rotate, rotation),
-        ];
-        let world = |v: Vec2| (f64::from(v.x), f64::from(v.y));
-
-        for (grip, pos) in targets {
-            let resp = handle_response(ui, pos, 14.0, ("shape_handle", grip));
-            match grip {
-                ShapeGrip::Corner(idx) if resp.hovered() || resp.dragged() => {
-                    let base_deg = if idx.is_multiple_of(2) { 45.0 } else { 135.0 };
-                    ui.ctx()
-                        .set_cursor_icon(resize_cursor(self.affine.degrees as f32 + base_deg));
-                }
-                ShapeGrip::Rotate => set_grab_cursor(ui.ctx(), &resp),
-                _ => {}
-            }
-            let affine = self.affine;
-            let Some((drag, current)) =
-                track_handle_drag(&mut self.dragging, grip, &resp, viewport, false, || affine)
-            else {
-                continue;
-            };
-            let shift = ui.ctx().input(|i| i.modifiers.shift);
-            self.affine = match grip {
-                ShapeGrip::Corner(idx) => drag.start.scale_from_anchor(
-                    world(drag.origin),
-                    world(current),
-                    world(corners[(idx + 2) % 4]),
-                    true,
-                    true,
-                    false,
-                    shift,
-                    0.02,
-                ),
-                // `Body` is only dragged through the background response below.
-                ShapeGrip::Rotate | ShapeGrip::Body => {
-                    drag.start
-                        .rotate_from_drag(world(drag.origin), world(current), shift)
-                }
-            };
-            changed = true;
-        }
-
-        let affine = self.affine;
-        if let Some((drag, current)) = track_handle_drag(
-            &mut self.dragging,
-            ShapeGrip::Body,
-            &bg_response,
-            viewport,
-            true,
-            || affine,
-        ) {
-            let d = current - drag.origin;
-            self.affine.shift = (
-                drag.start.shift.0 + f64::from(d.x),
-                drag.start.shift.1 + f64::from(d.y),
-            );
-            changed = true;
-        }
-
-        paint_affine_box(ui.painter(), points, &[], top, rotation);
-
-        SessionOutcome::from_interaction(bg_response.clicked(), self.dragging.is_none(), changed)
     }
 }
 
