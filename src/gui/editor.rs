@@ -1806,24 +1806,14 @@ impl Editor {
             return;
         };
         let changes = stroke.into_changes(painted, width);
-        if !changes.is_empty()
-            && let Err(error) = self.record_applied(label, layer, changes)
-        {
-            // Without memory for the compact form, nothing is recorded.
-            debug_assert!(false, "stroke history: {error}");
-        }
+        self.record_applied(label, layer, changes);
     }
 
     /// Records changes that the layer already shows.
-    fn record_applied(
-        &mut self,
-        label: &'static str,
-        layer: usize,
-        changes: Vec<PixelChange>,
-    ) -> io::Result<()> {
+    fn record_applied(&mut self, label: &'static str, layer: usize, changes: Vec<PixelChange>) {
         let size = self.document.dimensions();
         let Some(rect) = bounds_of(changes.iter().map(|change| change.0)) else {
-            return Ok(());
+            return;
         };
         let storage = Storage::for_change(changes.len(), rect, size);
         let area = match storage {
@@ -1834,7 +1824,7 @@ impl Editor {
                     pixels: changes,
                     selection: None,
                 });
-                return Ok(());
+                return;
             }
             Storage::Rect => rect,
             Storage::Layer => ((0, 0), (size.0 - 1, size.1 - 1)),
@@ -1855,7 +1845,7 @@ impl Editor {
                     pixels: changes,
                     selection: None,
                 });
-                return Ok(());
+                return;
             }
         };
         let width = bounds_size(area).0;
@@ -1877,7 +1867,6 @@ impl Editor {
                 selection: None,
             },
         });
-        Ok(())
     }
 
     fn record(&mut self, edit: Edit) {
