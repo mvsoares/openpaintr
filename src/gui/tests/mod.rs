@@ -85,6 +85,7 @@ mod golden_history;
 mod golden_parallel;
 mod golden_preview;
 mod golden_resample;
+mod golden_tools;
 mod golden_vector;
 mod layout;
 mod perf_baseline;
