@@ -320,6 +320,24 @@ Switching to Adobe, creating a custom profile, and restoring its binding after a
   Longest preview frame on the large document, ms (median of the rounds), before → all threads: transform layer `66.8` → `15.6`; rotate/zoom `67.0` → `16.2`; floating paste 64×64 `40.5` → `0.4`; gradient linear `205.8` → `27.5`; gradient conical `263.7` → `30.1`; star shape `43.0` → `9.2`; freeform shape `45.7` → `11.4`; text 24 px `38.6` → `0.3`.
 
   Peak memory changes by about 1 MB or less on the large document. Magic Wand and contiguous bucket fills run on one thread; the contiguous bucket fill measured about 7% slower (`175` → `187` ms) in the build with item 4.4, although its algorithm did not change, with the same result when pinned to one performance core.
+
+  **Copy-on-write layers** (architecture plan item 6.1). Layers share their pixel buffer with snapshots, duplicates, and other empty layers until one is written. Median of three alternating rounds of the benchmark, both builds compiled with one codegen unit (`CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1`), large document (`2560 × 1440 × 8`) unless noted, ms:
+
+  | Case | Before | After |
+  | --- | --- | --- |
+  | Document snapshot | `8.61` | `0.0014` |
+  | Duplicate a layer | `2.48` | `0.0006` |
+  | Add an empty layer | `2.11` | `0.0002` |
+  | Open the save dialog | `11.78` | `0.029` |
+  | First stroke on a shared layer, which copies it | `0.30` | `1.36` |
+  | Layer opacity, drag frame | `5.98` | `5.92` |
+  | Transform layer, preview frame | `7.99` | `7.17` |
+  | Gradient linear, preview frame | `19.28` | `19.17` |
+  | Text 240 px, commit (`800 × 600 × 4`) | `1.44` | `1.91` |
+
+  Peak memory: `350` → `244` MB with four duplicated and four new layers, and `386` → `302` MB while the PDN save dialog is open. History memory per entry is the same in all 32 cases that report it. Saving a PDN was first measured slower and was fixed by reading each layer's pixels once while encoding (`78.1` → `77.4` ms, link-time optimized builds). The text commit on the typical document stays about 0.4 ms slower, without a layer copy; its cause was not found.
+
+  In the default release profile, which splits each crate into 16 codegen units, the same builds measured some compositing-heavy frames 9% to 30% slower after the change, for example layer opacity `6.99` → `8.22` ms and layer transform preview `7.05` → `9.15` ms. With one codegen unit or link-time optimization the two builds match, so the difference comes from how the compiler lays the code out, not from sharing.
 - [x] **Command-line editing and batch processing.** Add `info`, `convert`, `flatten`, `resize`, `canvas-size`, `rotate`, `flip`, and `export-layer` commands to `openpaintr`, built on the editing engine and sharing each operation with the matching menu action. Process several files with `--out-dir`, never overwrite an existing file, apply the decode limits, write files atomically, and print errors with a non-zero exit code. Usage, help, and messages stay in English. Each command is accepted when its output is byte-identical to the same engine operation used by the interface, and the README documents it ([architecture plan](architecture-improvement-plan.md), item 5.7).
 
 **Acceptance criteria** — Publish the format and metadata support matrix, test file and clipboard integration on Wayland and X11, and record reproducible interactive benchmarks.

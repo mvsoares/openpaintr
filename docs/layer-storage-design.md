@@ -71,8 +71,10 @@ Option A changes the item: its acceptance would become
 ## Plan for option A
 
 1. Golden tests that pin undo and redo across snapshots, layer duplication, and saving (rule F1); the existing history, preview, pixel, and tool golden tests stay unchanged. Benchmark numbers before the change (rule F2).
-2. Shared layer buffers in the core, with fallible copying on write, so that running out of memory stays an error. History memory accounting counts shared buffers once (rule C4).
+2. Shared layer buffers in the core, with fallible copying on write, so that running out of memory stays an error. History memory accounting counts every buffer it holds in full, shared or not: counting a shared buffer once could leave it uncounted after the layer sharing it is edited (rule C4). The history therefore reaches its budget no later than before.
 3. Snapshots in the save dialog; numbers after the change in the roadmap.
+
+Empty layers created in OpenPaintR share a buffer. Empty layers read from a file keep their own.
 
 ## Decision
 
