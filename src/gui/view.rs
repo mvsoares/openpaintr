@@ -6,6 +6,29 @@ pub const MIN_ZOOM: f32 = 0.01;
 pub const MAX_ZOOM: f32 = 32.0;
 pub const ZOOM_IN_FACTOR: f32 = 1.25;
 pub const ZOOM_OUT_FACTOR: f32 = 0.8;
+/// The height of the horizontal ruler and the width of the vertical one.
+pub const RULER_HEIGHT: f32 = 22.0;
+pub const RULER_WIDTH: f32 = 34.0;
+/// The space between a ruler and the image.
+pub const RULER_GAP: f32 = 1.0;
+
+/// Where the horizontal and vertical rulers go: each as long as the image and
+/// next to its top or left edge. While that edge is outside the viewport, the
+/// ruler stays along the viewport's. A ruler is empty when none of the image's
+/// length is in view.
+pub fn ruler_rects(image: Rect, viewport: Rect) -> (Rect, Rect) {
+    let top = (image.top() - RULER_GAP - RULER_HEIGHT).max(viewport.top());
+    let left = (image.left() - RULER_GAP - RULER_WIDTH).max(viewport.left());
+    let horizontal = Rect::from_min_max(
+        pos2(image.left().max(left + RULER_WIDTH), top),
+        pos2(image.right().min(viewport.right()), top + RULER_HEIGHT),
+    );
+    let vertical = Rect::from_min_max(
+        pos2(left, image.top().max(top + RULER_HEIGHT)),
+        pos2(left + RULER_WIDTH, image.bottom().min(viewport.bottom())),
+    );
+    (horizontal, vertical)
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct CanvasViewport {
@@ -77,6 +100,8 @@ pub struct View {
     pub offset: Vec2,
     pub scroll_to: Option<Vec2>,
     pub centered: bool,
+    /// The size of the window when the document was last shown.
+    pub window: Option<Vec2>,
     pub fit_selection: bool,
     pub grid: bool,
     pub rulers: bool,
@@ -141,13 +166,18 @@ impl View {
             return;
         }
         let viewport = ui.clip_rect();
-        let horizontal = Rect::from_min_size(viewport.min, vec2(viewport.width(), 22.0));
-        let vertical = Rect::from_min_size(viewport.min, vec2(34.0, viewport.height()));
+        let (horizontal, vertical) = ruler_rects(rect, viewport);
         let color = ui.visuals().text_color();
         let fill = ui.visuals().panel_fill;
         let painter = ui.painter_at(viewport);
-        painter.rect_filled(horizontal, 0.0, fill);
-        painter.rect_filled(vertical, 0.0, fill);
+        // Where both rulers stay along the viewport, the image passes beneath
+        // the corner between them.
+        let corner = Rect::from_x_y_ranges(vertical.x_range(), horizontal.y_range());
+        for area in [horizontal, vertical, corner] {
+            if area.is_positive() && (area != corner || corner.intersects(rect)) {
+                painter.rect_filled(area, 0.0, fill);
+            }
+        }
         let font = egui::FontId::proportional(10.0);
         for (horizontal_axis, density) in [(true, dpi.0), (false, dpi.1)] {
             let origin = if horizontal_axis {
@@ -155,11 +185,19 @@ impl View {
             } else {
                 rect.top()
             };
-            let (min, max) = if horizontal_axis {
-                (vertical.right(), viewport.right())
+            let ruler = if horizontal_axis {
+                horizontal
             } else {
-                (horizontal.bottom(), viewport.bottom())
+                vertical
             };
+            let (min, max) = if horizontal_axis {
+                (ruler.left(), ruler.right())
+            } else {
+                (ruler.top(), ruler.bottom())
+            };
+            if !ruler.is_positive() {
+                continue;
+            }
             let spacing = (self.unit.step_in_pixels(density) * f64::from(zoom)) as f32;
             if !spacing.is_finite() || spacing <= f32::MIN_POSITIVE {
                 continue;

@@ -16,7 +16,10 @@ use super::text_tool::TextSession;
 use super::theme::Theme;
 use super::tolerance::{FillPattern, StrokeBlend};
 use super::vector_tools::{LineCurveSession, ShapeSession};
-use super::view::{CanvasViewport, MAX_ZOOM, MIN_ZOOM, ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR};
+use super::view::{
+    CanvasViewport, MAX_ZOOM, MIN_ZOOM, RULER_GAP, RULER_HEIGHT, RULER_WIDTH, ZOOM_IN_FACTOR,
+    ZOOM_OUT_FACTOR, ruler_rects,
+};
 use super::widgets::{max_canvas_side, paint_checker};
 use super::workspace::{DocumentTab, PanGesture, SelectionGesture, StrokeGesture};
 use super::{App, CANVAS_ID, MAX_BRUSH_DIAMETER, MAX_OUTLINE_THICKNESS, Tool, i18n};
@@ -105,7 +108,11 @@ impl App {
         let available = ui.available_size();
         let padding = 24.0;
         let rulers = self.tab().view.rulers;
-        let insets = if rulers { vec2(34.0, 22.0) } else { Vec2::ZERO };
+        let insets = if rulers {
+            vec2(RULER_WIDTH + RULER_GAP, RULER_HEIGHT + RULER_GAP)
+        } else {
+            Vec2::ZERO
+        };
         let usable = available - insets;
         let fit = ((usable.x - padding) / pixels.x)
             .min((usable.y - padding) / pixels.y)
@@ -221,6 +228,15 @@ impl App {
             }
         }
 
+        // A resized window shows the image centered again, at the zoom it had.
+        let window = ui.ctx().content_rect().size();
+        let tab = self.tab_mut();
+        if tab.view.window.is_some_and(|previous| previous != window) {
+            tab.zoom.get_or_insert(tab.display_zoom);
+            tab.view.centered = false;
+            tab.view.scroll_to = None;
+        }
+        tab.view.window = Some(window);
         let zoom = self.tab().zoom.unwrap_or(fit);
         let size = pixels * zoom;
         let base_space = canvas_space(size);
@@ -691,9 +707,15 @@ impl App {
                 // Give a simple click outside the selection priority over drawing
                 // or creating a one-pixel selection. A drag keeps its tool behavior.
                 let modifiers = ui.input(|input| input.modifiers);
+                // A click on a ruler is not a click beside the selection.
+                let on_ruler = rulers
+                    && background.interact_pointer_pos().is_some_and(|pos| {
+                        let (horizontal, vertical) = ruler_rects(rect, ui.clip_rect());
+                        horizontal.contains(pos) || vertical.contains(pos)
+                    });
                 if self.tool != Tool::Eyedropper
                     && !modifiers.any()
-                    && (response.clicked() || background.clicked())
+                    && (response.clicked() || background.clicked() && !on_ruler)
                     && let Some(selection) = self.tab().editor.selection.as_ref()
                     && let Some(pos) = response
                         .interact_pointer_pos()

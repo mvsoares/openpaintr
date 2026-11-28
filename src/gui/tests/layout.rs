@@ -827,3 +827,119 @@ fn window_corner_radius_matches_windowed_and_fullscreen_states() {
     );
     assert_eq!(window_chrome::corner_radius(&ctx, true), 0);
 }
+
+/// The rectangle the document texture is painted in, and the filled rectangles.
+fn canvas_and_fills(driver: &mut TestDriver) -> (Rect, Vec<Rect>) {
+    let output = driver.step();
+    let texture = driver.app.tab().image.as_ref().expect("texture").id();
+    let panel = driver.ctx.style().visuals.panel_fill;
+    let mut canvas = None;
+    let mut fills = Vec::new();
+    for clipped in &output.shapes {
+        match &clipped.shape {
+            egui::Shape::Mesh(mesh) if mesh.texture_id == texture => {
+                canvas = Some(mesh.calc_bounds());
+            }
+            egui::Shape::Rect(rect) if rect.fill == panel => fills.push(rect.rect),
+            _ => {}
+        }
+    }
+    (canvas.expect("painted canvas"), fills)
+}
+
+#[test]
+fn rulers_sit_beside_the_image_and_span_it() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(300, 200)?);
+    driver.app.tab_mut().view.rulers = true;
+    for _ in 0..3 {
+        driver.step();
+    }
+    let (canvas, fills) = canvas_and_fills(&mut driver);
+    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+    let horizontal = fills.iter().any(|ruler| {
+        near(ruler.left(), canvas.left())
+            && near(ruler.right(), canvas.right())
+            && near(ruler.bottom(), canvas.top() - 1.0)
+            && near(ruler.height(), 22.0)
+    });
+    let vertical = fills.iter().any(|ruler| {
+        near(ruler.top(), canvas.top())
+            && near(ruler.bottom(), canvas.bottom())
+            && near(ruler.right(), canvas.left() - 1.0)
+            && near(ruler.width(), 34.0)
+    });
+    assert!(horizontal && vertical, "{canvas:?} {fills:?}");
+
+    // Clicking a ruler leaves the selection alone; clicking beside the image
+    // removes it.
+    let selection = Selection::new(Shape::Rectangle, (10, 10), (60, 60));
+    for (pos, kept) in [
+        (canvas.center_top() - vec2(0.0, 12.0), true),
+        (canvas.left_center() - vec2(18.0, 0.0), true),
+        (canvas.right_center() + vec2(30.0, 0.0), false),
+    ] {
+        driver.app.tab_mut().editor.selection = Some(selection.clone());
+        for _ in 0..12 {
+            driver.step();
+        }
+        driver.click(pos, PointerButton::Primary, egui::Modifiers::NONE);
+        assert_eq!(driver.app.tab().editor.selection.is_some(), kept, "{pos:?}");
+    }
+
+    // Zoomed past the viewport, the rulers stay along its edges and the image's
+    // length in view.
+    driver.app.tab_mut().zoom = Some(8.0);
+    for _ in 0..3 {
+        driver.step();
+    }
+    let view = ruler_rects(
+        Rect::from_min_max(pos2(-500.0, -500.0), pos2(5000.0, 5000.0)),
+        Rect::from_min_max(pos2(100.0, 80.0), pos2(900.0, 700.0)),
+    );
+    assert_eq!(
+        view,
+        (
+            Rect::from_min_max(pos2(134.0, 80.0), pos2(900.0, 102.0)),
+            Rect::from_min_max(pos2(100.0, 102.0), pos2(134.0, 700.0)),
+        )
+    );
+    Ok(())
+}
+
+#[test]
+fn resizing_the_window_centers_the_image_and_keeps_its_zoom() -> io::Result<()> {
+    for (zoom, rulers) in [(None, false), (Some(0.5), true), (Some(3.0), false)] {
+        let mut driver = TestDriver::new(Document::new(640, 480)?);
+        driver.app.tab_mut().zoom = zoom;
+        driver.app.tab_mut().view.rulers = rulers;
+        for _ in 0..3 {
+            driver.step();
+        }
+        // The middle of the space the canvas has, beyond the rulers.
+        let off_center = |driver: &mut TestDriver| -> Vec2 {
+            let (canvas, _) = canvas_and_fills(driver);
+            let middle = canvas.center();
+            // Panels keep their widths, so the canvas area moves with the window.
+            middle - pos2(driver.screen.width() * 0.5, driver.screen.height() * 0.5)
+        };
+        let initial = off_center(&mut driver);
+        let shown = driver.app.tab().display_zoom;
+        // Pan away, then resize the window both ways.
+        driver.app.tab_mut().view.scroll_to = Some(Vec2::ZERO);
+        driver.step();
+        assert!((off_center(&mut driver) - initial).length() > 20.0);
+        for (width, height) in [(1900.0, 1060.0), (960.0, 640.0), (1280.0, 800.0)] {
+            driver.screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, height));
+            for _ in 0..4 {
+                driver.step();
+            }
+            let now = off_center(&mut driver);
+            assert!(
+                (now - initial).length() < 2.0,
+                "{zoom:?} {width}x{height}: {now:?}, at first {initial:?}"
+            );
+            assert_eq!(driver.app.tab().display_zoom, shown, "{zoom:?}");
+        }
+    }
+    Ok(())
+}
