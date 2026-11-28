@@ -2079,6 +2079,7 @@ dependencies = [
  "openpaintr-core",
  "serde",
  "serde_json",
+ "tempfile",
  "unicode-bidi",
 ]
 

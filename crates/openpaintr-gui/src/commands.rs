@@ -170,15 +170,10 @@ impl App {
                 self.install_geometry(result, selected, operation.label_key());
             }
             Flatten => {
-                let result = self
-                    .tab()
-                    .editor
-                    .document
-                    .flattened()
-                    .and_then(|mut document| {
-                        document.set_layer_name(0, super::i18n::logical_text("merged-image"))?;
-                        Ok(document)
-                    });
+                let result = geometry::flatten(
+                    &self.tab().editor.document,
+                    super::i18n::logical_text("merged-image"),
+                );
                 self.install_geometry(result, 0, "flatten");
             }
             AddLayer => self.run_layer_op(Editor::add_layer),

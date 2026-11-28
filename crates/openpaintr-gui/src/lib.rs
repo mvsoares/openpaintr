@@ -71,7 +71,7 @@ const APP_NAME: &str = "OpenPaintR";
 const CANVAS_ID: &str = "document_canvas";
 const LAYERS_ID: &str = "layers_card_focus";
 const DEFAULT_SIZE: (u32, u32) = (640, 480);
-const PDN_EXT: &str = "pdn";
+use openpaintr_engine::files::PDN_EXT;
 const DEFAULT_PRIMARY: [u8; 3] = [103, 75, 195];
 const DEFAULT_SECONDARY: [u8; 3] = [255, 255, 255];
 const MAX_BRUSH_DIAMETER: u32 = 96;

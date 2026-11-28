@@ -9,6 +9,7 @@ pub mod drag;
 pub mod editor;
 pub mod engine_messages;
 pub mod feather;
+pub mod files;
 pub mod floating;
 pub mod geometry;
 pub mod glyph_outlines;

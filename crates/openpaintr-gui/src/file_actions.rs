@@ -6,16 +6,11 @@ use super::widgets::max_texture_side;
 use super::{App, PDN_EXT, i18n, storage};
 use eframe::egui;
 use openpaintr_core::{Document, Pixel};
+use openpaintr_engine::files;
+pub(super) use openpaintr_engine::files::has_extension;
 use rfd::FileDialog;
-use std::fs::File;
 use std::io;
-use std::io::BufReader;
 use std::path::{Path, PathBuf};
-
-pub(super) fn has_extension(path: &Path, extension: &str) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
-}
 
 pub(super) fn pick_image_file(title: &str) -> Option<PathBuf> {
     FileDialog::new()
@@ -34,15 +29,10 @@ pub(super) fn new_document(width: u32, height: u32) -> io::Result<Document> {
 }
 
 pub(super) fn open_document(path: &Path) -> io::Result<(Document, bool)> {
-    let file = BufReader::new(File::open(path)?);
-    let pdn = has_extension(path, PDN_EXT);
-    let document = if pdn {
-        Document::read_pdn(file)?
-    } else {
-        let mut document = Document::read_png(file)?;
+    let (mut document, pdn) = files::read_document(path)?;
+    if !pdn {
         document.set_layer_name(0, i18n::logical_text("background"))?;
-        document
-    };
+    }
     Ok((document, pdn))
 }
 

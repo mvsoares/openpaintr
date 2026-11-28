@@ -433,6 +433,18 @@ impl Document {
         Ok(document)
     }
 
+    /// A document like this one, with its resolution and metadata, whose only
+    /// layer is `data`.
+    pub fn with_only_layer(&self, data: LayerData) -> io::Result<Self> {
+        self.validate_layer_data(&data)?;
+        Ok(Self {
+            width: self.width,
+            height: self.height,
+            layers: vec![Layer::new(data)],
+            pdn_metadata: self.pdn_metadata.clone(),
+        })
+    }
+
     pub fn layer_count(&self) -> usize {
         self.layers.len()
     }

@@ -1,7 +1,7 @@
 //! Cropping, and the dialogs that resize the image or the canvas.
 
 use super::dialogs::modal;
-use super::geometry::Resampling;
+use super::geometry::{Resampling, anchor_offset, constrained_size};
 use super::i18n::text as tr;
 use super::selection::Point;
 use super::widgets::translated;
@@ -36,30 +36,6 @@ pub(super) fn resampling_selector(ui: &mut egui::Ui, method: &mut Resampling) {
         &Resampling::ALL,
         translated(Resampling::label_key),
     );
-}
-
-pub(super) fn constrained_size(value: u32, original: Point, limit: u32) -> Point {
-    let ratio = f64::from(original.1) / f64::from(original.0);
-    let width = f64::from(value).min(f64::from(limit) / ratio);
-    (
-        (width.round() as u32).max(1),
-        ((width * ratio).round() as u32).clamp(1, limit),
-    )
-}
-
-pub fn anchor_offset(original: Point, size: Point, anchor: (i64, i64)) -> (i64, i64) {
-    let offset = |old, new, anchor| {
-        let delta = i64::from(new) - i64::from(old);
-        match anchor {
-            0 => 0,
-            1 => delta.div_euclid(2),
-            _ => delta,
-        }
-    };
-    (
-        offset(original.0, size.0, anchor.0),
-        offset(original.1, size.1, anchor.1),
-    )
 }
 
 impl App {
@@ -201,14 +177,6 @@ mod tests {
     use openpaintr_core::Pixel;
 
     use super::*;
-
-    #[test]
-    fn anchor_and_aspect_ratio_cover_shrink_and_texture_limit() {
-        assert_eq!(anchor_offset((8, 6), (3, 9), (0, 2)), (0, 3));
-        assert_eq!(anchor_offset((8, 6), (3, 9), (1, 1)), (-3, 1));
-        assert_eq!(constrained_size(100, (1, 4), 128), (32, 128));
-        assert_eq!(constrained_size(16, (32, 8), 128), (16, 4));
-    }
 
     #[test]
     fn crop_clears_color_outside_irregular_mask_and_undo_restores_document() -> io::Result<()> {

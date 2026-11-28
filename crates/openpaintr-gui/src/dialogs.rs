@@ -16,6 +16,7 @@ use openpaintr_core::LayerMeta;
 use openpaintr_core::{
     Document, Pixel, PngCompression, PngDepth, ThumbnailGrid, is_valid_layer_name,
 };
+pub use openpaintr_engine::files::SaveFormat;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, mpsc};
@@ -91,30 +92,6 @@ impl RecentFiles {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum SaveFormat {
-    Pdn {
-        effort: u32,
-    },
-    Png {
-        depth: PngDepth,
-        compression: PngCompression,
-    },
-}
-
-impl SaveFormat {
-    pub fn pdn() -> Self {
-        Self::Pdn { effort: 1 }
-    }
-
-    pub fn png() -> Self {
-        Self::Png {
-            depth: PngDepth::Rgba32,
-            compression: PngCompression::Balanced,
-        }
-    }
-}
-
 /// Quiet time after the last change before the size is estimated again.
 const ESTIMATE_DELAY: f64 = 0.2;
 const PREVIEW_SIDE: u32 = 160;
@@ -125,18 +102,11 @@ struct Estimate {
     preview: Option<(u32, u32, Vec<Pixel>)>,
 }
 
-impl SaveFormat {
-    fn encode(self, document: &Document) -> io::Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        match self {
-            Self::Pdn { effort } => document.write_pdn_with_effort(&mut bytes, effort)?,
-            Self::Png { depth, compression } => {
-                document.write_png_with_options(&mut bytes, depth, compression)?;
-            }
-        }
-        Ok(bytes)
-    }
+trait Estimating {
+    fn estimate(self, document: &Document) -> Estimate;
+}
 
+impl Estimating for SaveFormat {
     fn estimate(self, document: &Document) -> Estimate {
         let preview =
             document

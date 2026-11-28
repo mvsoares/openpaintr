@@ -22,6 +22,8 @@ ab_glyph.workspace = true
 arabic_reshaper.workspace = true
 unicode-bidi.workspace = true
 serde.workspace = true
+# Files appear complete or not at all.
+tempfile.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

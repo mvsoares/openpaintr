@@ -1,6 +1,6 @@
 use std::{io, ops::Range};
 
-use openpaintr_core::{Document, Pixel};
+use openpaintr_core::{BlendMode, Document, Pixel};
 
 use super::{selection::Point, stroke_raster::SSAA_OFFSETS_UNIT};
 
@@ -385,6 +385,51 @@ pub fn orthogonal(document: &Document, operation: Orthogonal) -> io::Result<Docu
     })
 }
 
+/// The visible layers merged into one layer called `name`.
+pub fn flatten(document: &Document, name: &str) -> io::Result<Document> {
+    let mut flattened = document.flattened()?;
+    flattened.set_layer_name(0, name)?;
+    Ok(flattened)
+}
+
+/// A document with only the pixels of `layer`, as they are stored: its
+/// visibility, opacity, and blend mode do not change them.
+pub fn isolate_layer(document: &Document, layer: usize) -> io::Result<Document> {
+    let mut data = document.clone_layer_data(layer)?;
+    data.visible = true;
+    data.opacity = 255;
+    data.blend = BlendMode::Normal;
+    document.with_only_layer(data)
+}
+
+/// The size with `value` as its width and the proportions of `original`, with
+/// neither side over `limit`.
+pub fn constrained_size(value: u32, original: Point, limit: u32) -> Point {
+    let ratio = f64::from(original.1) / f64::from(original.0);
+    let width = f64::from(value).min(f64::from(limit) / ratio);
+    (
+        (width.round() as u32).max(1),
+        ((width * ratio).round() as u32).clamp(1, limit),
+    )
+}
+
+/// Where the old canvas goes inside one of a new `size`. Each part of `anchor`
+/// is 0 for the start, 1 for the middle, and 2 for the end.
+pub fn anchor_offset(original: Point, size: Point, anchor: (i64, i64)) -> (i64, i64) {
+    let offset = |old, new, anchor| {
+        let delta = i64::from(new) - i64::from(old);
+        match anchor {
+            0 => 0,
+            1 => delta.div_euclid(2),
+            _ => delta,
+        }
+    };
+    (
+        offset(original.0, size.0, anchor.0),
+        offset(original.1, size.1, anchor.1),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,5 +538,13 @@ mod tests {
             assert_eq!(value, Pixel([200, 0, 0, 128]));
         }
         Ok(())
+    }
+
+    #[test]
+    fn anchor_and_aspect_ratio_cover_shrink_and_texture_limit() {
+        assert_eq!(anchor_offset((8, 6), (3, 9), (0, 2)), (0, 3));
+        assert_eq!(anchor_offset((8, 6), (3, 9), (1, 1)), (-3, 1));
+        assert_eq!(constrained_size(100, (1, 4), 128), (32, 128));
+        assert_eq!(constrained_size(16, (32, 8), 128), (16, 4));
     }
 }

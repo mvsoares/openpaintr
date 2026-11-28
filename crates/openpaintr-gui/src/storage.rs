@@ -1,7 +1,7 @@
 use std::{
     ffi::OsString,
     fmt, fs,
-    io::{self, BufWriter, Read, Write},
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
@@ -190,28 +190,11 @@ pub fn read_capped(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+pub use openpaintr_engine::files::atomic_write_bytes;
+
 pub fn ensure_parent_dir(path: &Path) -> io::Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
-    }
-    Ok(())
-}
-
-pub fn atomic_write_bytes(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty());
-    let mut file = tempfile::NamedTempFile::new_in(parent.unwrap_or(Path::new(".")))?;
-    {
-        let mut output = BufWriter::new(file.as_file_mut());
-        output.write_all(bytes)?;
-        output.flush()?;
-    }
-    file.as_file().sync_all()?;
-    if replace {
-        file.persist(path)?;
-    } else {
-        file.persist_noclobber(path)?;
     }
     Ok(())
 }
