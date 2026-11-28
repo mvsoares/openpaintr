@@ -15,60 +15,6 @@ use eframe::egui;
 use eframe::egui::RichText;
 
 impl App {
-    pub(super) fn gradient_params(&self) -> GradientParams {
-        GradientParams {
-            blend: self.stroke_blend,
-            ..self.gradient
-        }
-    }
-
-    pub(super) fn set_gradient_params(&mut self, p: GradientParams) {
-        self.stroke_blend = p.blend;
-        self.gradient = p;
-    }
-
-    pub(super) fn line_curve_params(&self) -> LineCurveParams {
-        LineCurveParams {
-            thickness: self.shape_thickness,
-            blend: self.stroke_blend,
-            ..self.line_curve
-        }
-    }
-
-    pub(super) fn set_line_curve_params(&mut self, p: LineCurveParams) {
-        self.shape_thickness = p.thickness;
-        self.stroke_blend = p.blend;
-        self.line_curve = p;
-    }
-
-    pub(super) fn shape_params(&self) -> ShapeParams {
-        ShapeParams {
-            thickness: self.shape_thickness,
-            pattern: self.fill_pattern,
-            blend: self.stroke_blend,
-            ..self.shape
-        }
-    }
-
-    pub(super) fn set_shape_params(&mut self, p: ShapeParams) {
-        self.shape_thickness = p.thickness;
-        self.fill_pattern = p.pattern;
-        self.stroke_blend = p.blend;
-        self.shape = p;
-    }
-
-    pub(super) fn text_params(&self) -> TextParams {
-        TextParams {
-            blend: self.stroke_blend,
-            ..self.text.clone()
-        }
-    }
-
-    pub(super) fn set_text_params(&mut self, p: TextParams) {
-        self.stroke_blend = p.blend;
-        self.text = p;
-    }
-
     /// Applies `update` to the active session, if any, and schedules a full
     /// canvas refresh so its preview is re-rendered.
     pub(super) fn update_session(&mut self, update: impl FnOnce(&mut ActiveSession)) {
@@ -103,11 +49,18 @@ impl App {
             ui,
             theme,
             size_key,
-            &mut self.diameter,
+            &mut self.tool_settings.diameter,
             1..=MAX_BRUSH_DIAMETER,
             " px",
         );
-        labeled_slider(ui, theme, hardness_key, &mut self.hardness, 0..=100, "%");
+        labeled_slider(
+            ui,
+            theme,
+            hardness_key,
+            &mut self.tool_settings.hardness,
+            0..=100,
+            "%",
+        );
     }
 
     /// Tolerance-based options moved to a second toolbar row on narrow windows.
@@ -138,7 +91,7 @@ impl App {
             ui,
             theme,
             "tolerance-field",
-            &mut self.color_tolerance,
+            &mut self.tool_settings.color_tolerance,
             0..=100,
             "%",
         );
@@ -146,7 +99,7 @@ impl App {
             ui,
             id_salt,
             Some(125.0),
-            &mut self.alpha_match,
+            &mut self.tool_settings.alpha_match,
             &AlphaMatchMode::ALL,
             AlphaMatchMode::label,
         );
@@ -154,16 +107,25 @@ impl App {
 
     pub(super) fn wand_options(&mut self, ui: &mut egui::Ui) {
         self.tolerance_options(ui, "wand_alpha");
-        ui.checkbox(&mut self.wand_contiguous, tr("contiguous-feminine"));
-        ui.checkbox(&mut self.wand_composite, tr("sample-composite"));
+        ui.checkbox(
+            &mut self.tool_settings.wand_contiguous,
+            tr("contiguous-feminine"),
+        );
+        ui.checkbox(
+            &mut self.tool_settings.wand_composite,
+            tr("sample-composite"),
+        );
     }
 
     pub(super) fn bucket_options(&mut self, ui: &mut egui::Ui) {
         self.tolerance_options(ui, "bucket_alpha");
-        Self::pattern_selector(ui, "bucket_pattern", &mut self.fill_pattern);
-        Self::blend_selector(ui, "bucket_blend", &mut self.stroke_blend);
-        ui.checkbox(&mut self.bucket_contiguous, tr("contiguous"));
-        ui.checkbox(&mut self.bucket_composite, tr("sample-composite"));
+        Self::pattern_selector(ui, "bucket_pattern", &mut self.tool_settings.fill_pattern);
+        Self::blend_selector(ui, "bucket_blend", &mut self.tool_settings.stroke_blend);
+        ui.checkbox(&mut self.tool_settings.bucket_contiguous, tr("contiguous"));
+        ui.checkbox(
+            &mut self.tool_settings.bucket_composite,
+            tr("sample-composite"),
+        );
     }
 
     pub(super) fn pattern_selector(

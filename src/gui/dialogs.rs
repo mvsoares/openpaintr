@@ -502,7 +502,7 @@ impl App {
                 .open(&mut open)
                 .show(ctx, |ui| {
                     ui.add(
-                        egui::Slider::new(&mut self.diameter, 1..=MAX_BRUSH_DIAMETER)
+                        egui::Slider::new(&mut self.tool_settings.diameter, 1..=MAX_BRUSH_DIAMETER)
                             .suffix(" px")
                             .text(tr("size")),
                     );

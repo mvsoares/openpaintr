@@ -79,7 +79,8 @@ impl App {
                     _ => 5,
                 };
                 if !self.adjust_stroke_size(delta) {
-                    self.diameter = self
+                    self.tool_settings.diameter = self
+                        .tool_settings
                         .diameter
                         .saturating_add_signed(delta)
                         .clamp(1, MAX_BRUSH_DIAMETER);

@@ -21,27 +21,27 @@ impl ToolController for DrawingTool {
         let app = &mut *cx.app;
         match self.0 {
             Tool::Gradient => {
-                let mut params = app.gradient_params();
+                let mut params = app.tool_settings.gradient_params();
                 if App::gradient_controls(ui, &mut params) {
-                    app.set_gradient_params(params);
+                    app.tool_settings.set_gradient_params(params);
                 }
             }
             Tool::LineCurve => {
-                let mut params = app.line_curve_params();
+                let mut params = app.tool_settings.line_curve_params();
                 if App::line_curve_controls(ui, &mut params) {
-                    app.set_line_curve_params(params);
+                    app.tool_settings.set_line_curve_params(params);
                 }
             }
             Tool::DrawShape => {
-                let mut params = app.shape_params();
+                let mut params = app.tool_settings.shape_params();
                 if App::shape_controls(ui, &mut params) {
-                    app.set_shape_params(params);
+                    app.tool_settings.set_shape_params(params);
                 }
             }
             _ => {
-                let mut params = app.text_params();
+                let mut params = app.tool_settings.text_params();
                 if App::text_controls(ui, &app.font_catalog.families, &mut params) {
-                    app.set_text_params(params);
+                    app.tool_settings.set_text_params(params);
                 }
             }
         }
@@ -81,7 +81,7 @@ impl ToolController for DrawingTool {
                             app.palette.primary(),
                             app.palette.secondary(),
                             action == MouseAction::GradientSecondary,
-                            app.gradient_params(),
+                            app.tool_settings.gradient_params(),
                         )),
                         true,
                     )),
@@ -92,7 +92,7 @@ impl ToolController for DrawingTool {
                                 world_pt,
                                 world_pt,
                                 color,
-                                app.line_curve_params(),
+                                app.tool_settings.line_curve_params(),
                             )),
                             true,
                         ))
@@ -106,7 +106,7 @@ impl ToolController for DrawingTool {
                                 world_pt,
                                 outline,
                                 fill,
-                                app.shape_params(),
+                                app.tool_settings.shape_params(),
                             )),
                             true,
                         ))
@@ -115,7 +115,7 @@ impl ToolController for DrawingTool {
                         ActiveSession::Text(TextSession::new(
                             world_pt,
                             app.palette.primary(),
-                            app.text_params(),
+                            app.tool_settings.text_params(),
                         )),
                         false,
                     )),

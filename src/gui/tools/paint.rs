@@ -30,11 +30,11 @@ impl ToolController for PaintTool {
                     ui,
                     theme,
                     "size-field",
-                    &mut app.pencil_diameter,
+                    &mut app.tool_settings.pencil_diameter,
                     1..=MAX_BRUSH_DIAMETER,
                     " px",
                 );
-                App::blend_selector(ui, "pencil_blend", &mut app.stroke_blend);
+                App::blend_selector(ui, "pencil_blend", &mut app.tool_settings.stroke_blend);
             }
             Tool::Recolor => {
                 ui.add_space(4.0);
@@ -56,12 +56,19 @@ impl ToolController for PaintTool {
             _ => {
                 ui.add_space(4.0);
                 app.brush_size_controls(ui, "size-field", "hardness-field");
-                labeled_slider(ui, theme, "spacing-field", &mut app.spacing, 1..=200, "%");
+                labeled_slider(
+                    ui,
+                    theme,
+                    "spacing-field",
+                    &mut app.tool_settings.spacing,
+                    1..=200,
+                    "%",
+                );
                 if self.0 == Tool::Brush {
-                    App::pattern_selector(ui, "brush_pattern", &mut app.fill_pattern);
+                    App::pattern_selector(ui, "brush_pattern", &mut app.tool_settings.fill_pattern);
                 }
                 if self.0 != Tool::Eraser {
-                    App::blend_selector(ui, "stroke_blend", &mut app.stroke_blend);
+                    App::blend_selector(ui, "stroke_blend", &mut app.tool_settings.stroke_blend);
                 }
                 if self.0 == Tool::CloneStamp {
                     let hint = app.tab().clone_anchor.map_or_else(
@@ -110,7 +117,7 @@ impl ToolController for PaintTool {
                 vec2(anchor.0 as f32 + 0.5, anchor.1 as f32 + 0.5)
             };
             let sc = viewport.to_screen(src_pt);
-            let r = (app.diameter as f32 * 0.5 * zoom).max(4.0);
+            let r = (app.tool_settings.diameter as f32 * 0.5 * zoom).max(4.0);
             painter.circle_stroke(sc, r, egui::Stroke::new(1.0_f32, Color32::WHITE));
             painter.line_segment(
                 [sc - vec2(5.0, 0.0), sc + vec2(5.0, 0.0)],
@@ -182,11 +189,11 @@ impl ToolController for PaintTool {
                                     secondary: Pixel::default(),
                                     pattern: FillPattern::Solid,
                                     blend: StrokeBlend::Normal,
-                                    hardness: app.hardness,
-                                    spacing: app.spacing,
+                                    hardness: app.tool_settings.hardness,
+                                    spacing: app.tool_settings.spacing,
                                     is_eraser: true,
                                 },
-                                app.diameter,
+                                app.tool_settings.diameter,
                             )),
                             MouseAction::PencilPrimary | MouseAction::PencilSecondary => {
                                 let primary =
@@ -196,12 +203,12 @@ impl ToolController for PaintTool {
                                         primary,
                                         secondary: app.palette.secondary(),
                                         pattern: FillPattern::Solid,
-                                        blend: app.stroke_blend,
+                                        blend: app.tool_settings.stroke_blend,
                                         hardness: 100,
                                         spacing: 15,
                                         is_eraser: false,
                                     },
-                                    app.pencil_diameter,
+                                    app.tool_settings.pencil_diameter,
                                 ))
                             }
                             MouseAction::DrawPrimary | MouseAction::DrawSecondary => {
@@ -211,13 +218,13 @@ impl ToolController for PaintTool {
                                     StrokeSpec::Paint {
                                         primary,
                                         secondary,
-                                        pattern: app.fill_pattern,
-                                        blend: app.stroke_blend,
-                                        hardness: app.hardness,
-                                        spacing: app.spacing,
+                                        pattern: app.tool_settings.fill_pattern,
+                                        blend: app.tool_settings.stroke_blend,
+                                        hardness: app.tool_settings.hardness,
+                                        spacing: app.tool_settings.spacing,
                                         is_eraser: false,
                                     },
-                                    app.diameter,
+                                    app.tool_settings.diameter,
                                 ))
                             }
                             MouseAction::RecolorPrimary | MouseAction::RecolorSecondary => {
@@ -228,12 +235,12 @@ impl ToolController for PaintTool {
                                     StrokeSpec::Recolor {
                                         target,
                                         replacement,
-                                        tolerance_pct: app.color_tolerance,
-                                        alpha_mode: app.alpha_match,
-                                        hardness: app.hardness,
-                                        spacing: app.spacing,
+                                        tolerance_pct: app.tool_settings.color_tolerance,
+                                        alpha_mode: app.tool_settings.alpha_match,
+                                        hardness: app.tool_settings.hardness,
+                                        spacing: app.tool_settings.spacing,
                                     },
-                                    app.diameter,
+                                    app.tool_settings.diameter,
                                 ))
                             }
                             MouseAction::ClonePaint => {
@@ -246,11 +253,11 @@ impl ToolController for PaintTool {
                                     Some((
                                         StrokeSpec::Clone {
                                             offset,
-                                            blend: app.stroke_blend,
-                                            hardness: app.hardness,
-                                            spacing: app.spacing,
+                                            blend: app.tool_settings.stroke_blend,
+                                            hardness: app.tool_settings.hardness,
+                                            spacing: app.tool_settings.spacing,
                                         },
-                                        app.diameter,
+                                        app.tool_settings.diameter,
                                     ))
                                 } else {
                                     app.notice = Some((

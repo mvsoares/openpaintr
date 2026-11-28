@@ -26,10 +26,13 @@ impl App {
         }
         Some(match self.tool {
             Tool::Brush | Tool::Eraser | Tool::CloneStamp | Tool::Recolor => {
-                (&mut self.diameter, MAX_BRUSH_DIAMETER)
+                (&mut self.tool_settings.diameter, MAX_BRUSH_DIAMETER)
             }
-            Tool::Pencil => (&mut self.pencil_diameter, MAX_BRUSH_DIAMETER),
-            Tool::LineCurve | Tool::DrawShape => (&mut self.shape_thickness, MAX_OUTLINE_THICKNESS),
+            Tool::Pencil => (&mut self.tool_settings.pencil_diameter, MAX_BRUSH_DIAMETER),
+            Tool::LineCurve | Tool::DrawShape => (
+                &mut self.tool_settings.shape_thickness,
+                MAX_OUTLINE_THICKNESS,
+            ),
             _ => return None,
         })
     }
@@ -46,7 +49,7 @@ impl App {
         *size = next;
         if active_session {
             self.tab_mut().editor.mark_full_refresh();
-            self.shape_thickness = next;
+            self.tool_settings.shape_thickness = next;
         }
         true
     }

@@ -63,7 +63,7 @@ fn selection_tools_commit_soft_masks_that_fill_and_move_with_partial_alpha() -> 
     let size = (24, 24);
     let mut app = App::new(&ctx, Document::new(size.0, size.1)?);
     let color = Pixel([90, 60, 30, 255]);
-    app.selection_feather = 100;
+    app.tool_settings.selection_feather = 100;
     let candidates = [
         Selection::new(Shape::Rectangle, (7, 7), (14, 14)),
         Selection::new(Shape::Ellipse, (7, 7), (14, 14)),

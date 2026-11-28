@@ -174,17 +174,17 @@ fn tolerance_is_shared_across_wand_bucket_and_recolor_with_alpha_modes() -> io::
         .set_pixel(0, 5, 5, near_soft_blue)?;
 
     // 0% tolerance distinguishes Straight vs Premultiplied on zero-alpha pixels
-    app.color_tolerance = 0;
-    app.alpha_match = AlphaMatchMode::Premultiplied;
+    app.tool_settings.color_tolerance = 0;
+    app.tool_settings.alpha_match = AlphaMatchMode::Premultiplied;
     let wand_premul = app.wand((0, 0), true)?;
     assert!(wand_premul.contains((1, 0)));
 
-    app.alpha_match = AlphaMatchMode::Straight;
+    app.tool_settings.alpha_match = AlphaMatchMode::Straight;
     let wand_straight = app.wand((0, 0), true)?;
     assert!(!wand_straight.contains((1, 0)));
 
     // Shared tolerance governs global bucket fill and composite sampling
-    app.color_tolerance = 20;
+    app.tool_settings.color_tolerance = 20;
     app.palette.set_primary(Pixel([20, 200, 60, 255]));
     app.bucket_fill((3, 3), app.palette.primary(), false);
     assert_eq!(
@@ -194,8 +194,8 @@ fn tolerance_is_shared_across_wand_bucket_and_recolor_with_alpha_modes() -> io::
     assert!(app.tab_mut().editor.undo()?);
 
     // Shared tolerance governs Recolor stroke and preserves shading
-    let tol = app.color_tolerance;
-    let alpha_mode = app.alpha_match;
+    let tol = app.tool_settings.color_tolerance;
+    let alpha_mode = app.tool_settings.alpha_match;
     let aa_mode = app.settings.antialiasing;
     app.tab_mut().editor.begin_stroke_with(
         StrokeSpec::Recolor {
@@ -266,33 +266,48 @@ fn eyedropper_samples_layer_or_composite_and_clone_stamp_copies_with_undo() -> i
 fn tool_params_share_blend_pattern_and_outline_thickness() -> io::Result<()> {
     let ctx = egui::Context::default();
     let mut app = App::new(&ctx, Document::new(8, 8)?);
-    assert_eq!(app.gradient_params(), GradientParams::default());
-    assert_eq!(app.line_curve_params(), LineCurveParams::default());
-    assert_eq!(app.shape_params(), ShapeParams::default());
-    assert_eq!(app.text_params(), TextParams::default());
+    assert_eq!(
+        app.tool_settings.gradient_params(),
+        GradientParams::default()
+    );
+    assert_eq!(
+        app.tool_settings.line_curve_params(),
+        LineCurveParams::default()
+    );
+    assert_eq!(app.tool_settings.shape_params(), ShapeParams::default());
+    assert_eq!(app.tool_settings.text_params(), TextParams::default());
 
-    app.set_shape_params(ShapeParams {
+    app.tool_settings.set_shape_params(ShapeParams {
         thickness: 7,
         pattern: FillPattern::ALL[1],
         blend: StrokeBlend::Overwrite,
         corner_radius: 3.0,
-        ..app.shape_params()
+        ..app.tool_settings.shape_params()
     });
-    assert_eq!(app.line_curve_params().thickness, 7);
-    assert_eq!(app.line_curve_params().blend, StrokeBlend::Overwrite);
-    assert_eq!(app.gradient_params().blend, StrokeBlend::Overwrite);
-    assert_eq!(app.text_params().blend, StrokeBlend::Overwrite);
-    assert_eq!(app.fill_pattern, FillPattern::ALL[1]);
-    assert_eq!(app.shape_params().corner_radius, 3.0);
+    assert_eq!(app.tool_settings.line_curve_params().thickness, 7);
+    assert_eq!(
+        app.tool_settings.line_curve_params().blend,
+        StrokeBlend::Overwrite
+    );
+    assert_eq!(
+        app.tool_settings.gradient_params().blend,
+        StrokeBlend::Overwrite
+    );
+    assert_eq!(
+        app.tool_settings.text_params().blend,
+        StrokeBlend::Overwrite
+    );
+    assert_eq!(app.tool_settings.fill_pattern, FillPattern::ALL[1]);
+    assert_eq!(app.tool_settings.shape_params().corner_radius, 3.0);
 
-    app.set_line_curve_params(LineCurveParams {
+    app.tool_settings.set_line_curve_params(LineCurveParams {
         thickness: 4,
         blend: StrokeBlend::Normal,
-        ..app.line_curve_params()
+        ..app.tool_settings.line_curve_params()
     });
-    assert_eq!(app.shape_params().thickness, 4);
-    assert_eq!(app.shape_params().blend, StrokeBlend::Normal);
-    assert_eq!(app.shape_params().corner_radius, 3.0);
+    assert_eq!(app.tool_settings.shape_params().thickness, 4);
+    assert_eq!(app.tool_settings.shape_params().blend, StrokeBlend::Normal);
+    assert_eq!(app.tool_settings.shape_params().corner_radius, 3.0);
     Ok(())
 }
 
@@ -485,23 +500,23 @@ fn wheel_gesture_adjusts_pixel_widths_and_the_active_vector_preview() -> io::Res
     assert_preview(drv.run(resize, vec![]), 12.0, outline);
     for tool in [Tool::Brush, Tool::Eraser, Tool::CloneStamp, Tool::Recolor] {
         drv.app.activate_tool(tool);
-        drv.app.diameter = 12;
+        drv.app.tool_settings.diameter = 12;
         assert_preview(wheel(&mut drv, 1.0, resize), 13.0, outline);
-        assert_eq!(drv.app.diameter, 13, "{}", tool.label());
+        assert_eq!(drv.app.tool_settings.diameter, 13, "{}", tool.label());
         assert_preview(wheel(&mut drv, -2.0, resize), 11.0, outline);
-        assert_eq!(drv.app.diameter, 11, "{}", tool.label());
+        assert_eq!(drv.app.tool_settings.diameter, 11, "{}", tool.label());
     }
     crosshair(drv.run(egui::Modifiers::CTRL, vec![]));
 
     drv.app.activate_tool(Tool::Pencil);
     assert_preview(wheel(&mut drv, -1.0, resize), 1.0, Color32::BLACK);
-    assert_eq!(drv.app.pencil_diameter, 1);
+    assert_eq!(drv.app.tool_settings.pencil_diameter, 1);
     assert_preview(wheel(&mut drv, 4.0, resize), 5.0, outline);
-    assert_eq!(drv.app.pencil_diameter, 5);
-    assert_eq!(drv.app.diameter, 11);
+    assert_eq!(drv.app.tool_settings.pencil_diameter, 5);
+    assert_eq!(drv.app.tool_settings.diameter, 11);
 
     drv.app.activate_tool(Tool::LineCurve);
-    drv.app.shape_thickness = 9;
+    drv.app.tool_settings.shape_thickness = 9;
     drv.app.tab_mut().session = Some(ActiveSession::LineCurve(LineCurveSession::new(
         vec2(10.0, 18.0),
         vec2(40.0, 18.0),
@@ -517,7 +532,7 @@ fn wheel_gesture_adjusts_pixel_widths_and_the_active_vector_preview() -> io::Res
     )));
     let zoom = drv.app.tab().zoom;
     assert_preview(wheel(&mut drv, 8.0, resize), 10.0, outline);
-    assert_eq!(drv.app.shape_thickness, 10);
+    assert_eq!(drv.app.tool_settings.shape_thickness, 10);
     assert_eq!(
         *drv.app
             .tab_mut()
@@ -559,7 +574,7 @@ fn wheel_gesture_adjusts_pixel_widths_and_the_active_vector_preview() -> io::Res
         MAX_OUTLINE_THICKNESS as f32,
         outline,
     );
-    assert_eq!(drv.app.shape_thickness, MAX_OUTLINE_THICKNESS);
+    assert_eq!(drv.app.tool_settings.shape_thickness, MAX_OUTLINE_THICKNESS);
     assert_eq!(
         *drv.app
             .tab_mut()
@@ -574,7 +589,7 @@ fn wheel_gesture_adjusts_pixel_widths_and_the_active_vector_preview() -> io::Res
     drv.app.activate_tool(Tool::Bucket);
     drv.run(resize, vec![]);
     crosshair(wheel(&mut drv, 1.0, resize));
-    assert_eq!(drv.app.diameter, 11);
+    assert_eq!(drv.app.tool_settings.diameter, 11);
     assert_eq!(drv.app.tab().zoom, zoom);
     wheel(&mut drv, 1.0, egui::Modifiers::CTRL);
     assert!(drv.app.tab().zoom > zoom);

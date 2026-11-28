@@ -48,13 +48,15 @@ impl ToolController for Bucket {
                 preview = None;
             } else {
                 let (color, contiguous) = match action {
-                    MouseAction::BucketPrimary => (app.palette.primary(), app.bucket_contiguous),
+                    MouseAction::BucketPrimary => {
+                        (app.palette.primary(), app.tool_settings.bucket_contiguous)
+                    }
                     MouseAction::BucketSecondary => {
-                        (app.palette.secondary(), app.bucket_contiguous)
+                        (app.palette.secondary(), app.tool_settings.bucket_contiguous)
                     }
                     MouseAction::BucketGlobalPrimary => (app.palette.primary(), false),
                     MouseAction::BucketGlobalSecondary => (app.palette.secondary(), false),
-                    _ => (app.palette.primary(), app.bucket_contiguous),
+                    _ => (app.palette.primary(), app.tool_settings.bucket_contiguous),
                 };
                 app.bucket_fill(point, color, contiguous);
             }

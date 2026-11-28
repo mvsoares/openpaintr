@@ -16,8 +16,14 @@ impl ToolController for Eyedropper {
     fn options_ui(&mut self, ui: &mut egui::Ui, cx: &mut ToolContext, _second_row: bool) {
         let app = &mut *cx.app;
         ui.add_space(6.0);
-        ui.checkbox(&mut app.eyedropper_composite, tr("sample-composite"));
-        ui.checkbox(&mut app.eyedropper_stay, tr("stay-eyedropper"));
+        ui.checkbox(
+            &mut app.tool_settings.eyedropper_composite,
+            tr("sample-composite"),
+        );
+        ui.checkbox(
+            &mut app.tool_settings.eyedropper_stay,
+            tr("stay-eyedropper"),
+        );
     }
 
     fn deselects_outside(&self) -> bool {
@@ -35,15 +41,15 @@ impl ToolController for Eyedropper {
                 .mouse
                 .click(response, Scope::Eyedropper, false)
         {
-            let sample_comp =
-                app.eyedropper_composite || action == MouseAction::EyedropperComposite;
+            let sample_comp = app.tool_settings.eyedropper_composite
+                || action == MouseAction::EyedropperComposite;
             let px = app.tab().editor.sample_pixel(point, sample_comp);
             if action == MouseAction::EyedropperSecondary {
                 app.palette.set_secondary(px);
             } else {
                 app.palette.set_primary(px);
             }
-            if !app.eyedropper_stay {
+            if !app.tool_settings.eyedropper_stay {
                 let back = app.last_paint_tool;
                 app.activate_tool(back);
             }

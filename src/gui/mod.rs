@@ -33,6 +33,7 @@ mod thumbnails;
 mod tolerance;
 mod tool_icons;
 mod tool_options;
+mod tool_settings;
 mod tools;
 mod transform;
 mod vector_tools;
@@ -51,7 +52,6 @@ use eframe::egui::{
 };
 use file_actions::new_document;
 use geometry_dialogs::SizeDialog;
-use gradient_tool::GradientParams;
 use history_budget::HistoryBudget;
 use i18n::text as tr;
 use openpaintr::{Document, Pixel};
@@ -60,10 +60,9 @@ use selection::{Combine, Point, Selection, Shape};
 use session::ActiveSession;
 use shortcuts::{Command, ShortcutDialog, Shortcuts};
 use std::io;
-use text_tool::{FontCatalog, TextParams};
+use text_tool::FontCatalog;
 use theme::CARD_GAP;
-use tolerance::{AlphaMatchMode, FillPattern, StrokeBlend};
-use vector_tools::{LineCurveParams, ShapeParams};
+use tool_settings::ToolSettings;
 use view::{ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR};
 use widgets::{enum_combo, max_canvas_side};
 use workspace::{Action, DocumentTab, PendingClose};
@@ -238,34 +237,11 @@ struct App {
     palette: ColorPalette,
     colors_open: bool,
     history_open: bool,
-    diameter: u32,
-    pencil_diameter: u32,
-    hardness: u8,
-    spacing: u8,
-    fill_pattern: FillPattern,
-    stroke_blend: StrokeBlend,
     tool: Tool,
     last_paint_tool: Tool,
     tool_size_popup: bool,
-    selection_combine: Combine,
-    selection_feather: u8,
-    color_tolerance: u8,
-    alpha_match: AlphaMatchMode,
-    wand_contiguous: bool,
-    wand_composite: bool,
-    bucket_contiguous: bool,
-    bucket_composite: bool,
+    tool_settings: ToolSettings,
     recolor_target: Option<Pixel>,
-    eyedropper_composite: bool,
-    eyedropper_stay: bool,
-    // Per-tool options. `stroke_blend`, `fill_pattern` and `shape_thickness`
-    // are shared between tools and stay the source of truth for those fields:
-    // read these through `*_params()` so the shared values are applied.
-    gradient: GradientParams,
-    line_curve: LineCurveParams,
-    shape: ShapeParams,
-    text: TextParams,
-    shape_thickness: u32,
     font_catalog: FontCatalog,
     settings: GlobalSettings,
     checker: TextureHandle,
@@ -314,31 +290,11 @@ impl App {
             palette: ColorPalette::new(DEFAULT_PRIMARY, DEFAULT_SECONDARY),
             colors_open: false,
             history_open: true,
-            diameter: 12,
-            pencil_diameter: 1,
-            hardness: 100,
-            spacing: 15,
-            fill_pattern: FillPattern::Solid,
-            stroke_blend: StrokeBlend::Normal,
             tool: Tool::Brush,
             last_paint_tool: Tool::Brush,
             tool_size_popup: false,
-            selection_combine: Combine::Replace,
-            selection_feather: 0,
-            color_tolerance: 25,
-            alpha_match: AlphaMatchMode::Premultiplied,
-            wand_contiguous: true,
-            wand_composite: false,
-            bucket_contiguous: true,
-            bucket_composite: false,
+            tool_settings: ToolSettings::default(),
             recolor_target: None,
-            eyedropper_composite: false,
-            eyedropper_stay: true,
-            gradient: GradientParams::default(),
-            line_curve: LineCurveParams::default(),
-            shape: ShapeParams::default(),
-            text: TextParams::default(),
-            shape_thickness: LineCurveParams::default().thickness,
             font_catalog: FontCatalog::new(),
             settings,
             checker,
@@ -406,7 +362,7 @@ impl App {
             ui,
             "selection_combine",
             None,
-            &mut self.selection_combine,
+            &mut self.tool_settings.selection_combine,
             &Combine::ALL,
             Combine::label,
         );
@@ -428,19 +384,25 @@ impl App {
         let editor = &self.tab().editor;
         let size = editor.document.dimensions();
         selection
-            .feather_with_aa(size, self.selection_feather, self.settings.antialiasing)?
+            .feather_with_aa(
+                size,
+                self.tool_settings.selection_feather,
+                self.settings.antialiasing,
+            )?
             .combine(editor.selection.as_ref(), size, mode)
     }
 
     fn wand(&self, seed: Point, contiguous: bool) -> io::Result<Selection> {
         let tab = self.tab();
         let size = tab.editor.document.dimensions();
-        let source = tab.editor.sample_buffer(self.wand_composite)?;
+        let source = tab
+            .editor
+            .sample_buffer(self.tool_settings.wand_composite)?;
         Selection::wand(
             size,
             seed,
-            self.color_tolerance,
-            self.alpha_match,
+            self.tool_settings.color_tolerance,
+            self.tool_settings.alpha_match,
             contiguous,
             |(x, y)| source[y as usize * size.0 as usize + x as usize],
         )
@@ -534,11 +496,11 @@ impl App {
         } else {
             (color, self.palette.secondary())
         };
-        let pattern = self.fill_pattern;
-        let blend = self.stroke_blend;
-        let tolerance = self.color_tolerance;
-        let alpha_mode = self.alpha_match;
-        let composite = self.bucket_composite;
+        let pattern = self.tool_settings.fill_pattern;
+        let blend = self.tool_settings.stroke_blend;
+        let tolerance = self.tool_settings.color_tolerance;
+        let alpha_mode = self.tool_settings.alpha_match;
+        let composite = self.tool_settings.bucket_composite;
         let aa_mode = self.settings.antialiasing;
         let result = self.tab_mut().editor.bucket_fill(
             seed, primary, secondary, pattern, blend, tolerance, alpha_mode, contiguous, composite,

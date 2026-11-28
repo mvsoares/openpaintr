@@ -125,7 +125,7 @@ impl App {
                     let mut params = g.params;
                     ui.label(theme.section_label(tr("gradient-field")));
                     if Self::gradient_controls(ui, &mut params) {
-                        self.set_gradient_params(params);
+                        self.tool_settings.set_gradient_params(params);
                         self.update_session(|session| {
                             if let ActiveSession::Gradient(g) = session {
                                 g.params = params;
@@ -138,7 +138,7 @@ impl App {
                     let mut params = lc.params;
                     ui.label(theme.section_label(tr("line-curve-field")));
                     if Self::line_curve_controls(ui, &mut params) {
-                        self.set_line_curve_params(params);
+                        self.tool_settings.set_line_curve_params(params);
                         self.update_session(|session| {
                             if let ActiveSession::LineCurve(lc) = session {
                                 lc.params = params;
@@ -151,7 +151,7 @@ impl App {
                     let mut params = s.params;
                     ui.label(theme.section_label(tr("shape-field")));
                     if Self::shape_controls(ui, &mut params) {
-                        self.set_shape_params(params);
+                        self.tool_settings.set_shape_params(params);
                         self.update_session(|session| {
                             if let ActiveSession::Shape(s) = session {
                                 s.params = params;
@@ -172,7 +172,7 @@ impl App {
                     let changed = text_resp.changed()
                         | Self::text_controls(ui, &self.font_catalog.families, &mut params);
                     if changed {
-                        self.set_text_params(params.clone());
+                        self.tool_settings.set_text_params(params.clone());
                         self.update_session(|session| {
                             if let Some(t) = session.as_text_mut() {
                                 t.text = text;

@@ -87,7 +87,7 @@ impl Run {
             driver.app.shortcuts.mouse = MouseBindings::compile(&bindings).expect("bindings");
         }
         // Leaving the eyedropper after a sample is an option.
-        driver.app.eyedropper_stay = !selected;
+        driver.app.tool_settings.eyedropper_stay = !selected;
         driver.app.activate_tool(tool);
         driver.app.tab_mut().zoom = Some(4.0);
         if selected {

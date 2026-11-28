@@ -288,18 +288,18 @@ fn run_once(
             let mut driver = open(bytes, recorder)?;
             if workload == "gradient" {
                 driver.app.activate_tool(Tool::Gradient);
-                driver.app.gradient.shape = match variant {
+                driver.app.tool_settings.gradient.shape = match variant {
                     "linear" => GradientShape::Linear,
                     _ => GradientShape::Conical,
                 };
             } else {
                 driver.app.activate_tool(Tool::DrawShape);
-                driver.app.shape.kind = if workload == "shape_star" {
+                driver.app.tool_settings.shape.kind = if workload == "shape_star" {
                     ShapeKind::Star5
                 } else {
                     ShapeKind::Freeform
                 };
-                driver.app.shape.fill_mode = ShapeFillMode::Both;
+                driver.app.tool_settings.shape.fill_mode = ShapeFillMode::Both;
             }
             driver.step();
             let path = match workload {
@@ -325,7 +325,7 @@ fn run_once(
         "text" => {
             let mut driver = open(bytes, recorder)?;
             driver.app.activate_tool(Tool::Text);
-            driver.app.text.size_px = variant.trim_end_matches("px").parse().unwrap();
+            driver.app.tool_settings.text.size_px = variant.trim_end_matches("px").parse().unwrap();
             driver.step();
             let anchor = at(&driver, 0.05, 0.1);
             send(&mut driver, button(anchor, PointerButton::Primary, true));
@@ -350,7 +350,7 @@ fn run_once(
         "bucket" => {
             let mut driver = open(bytes, recorder)?;
             driver.app.activate_tool(Tool::Bucket);
-            driver.app.bucket_contiguous = variant == "contiguous";
+            driver.app.tool_settings.bucket_contiguous = variant == "contiguous";
             driver.step();
             let pos = at(&driver, 0.5, 0.5);
             send(&mut driver, button(pos, PointerButton::Primary, true));

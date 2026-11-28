@@ -42,13 +42,13 @@ impl ToolController for SelectionTool {
             let pressed = app.shortcuts.mouse.pressed_in(ui.ctx(), Scope::Selection);
             if let Some((button, action)) = pressed {
                 let (combine, constrain) = match action {
-                    MouseAction::Select => (app.selection_combine, false),
-                    MouseAction::SelectSquare => (app.selection_combine, true),
+                    MouseAction::Select => (app.tool_settings.selection_combine, false),
+                    MouseAction::SelectSquare => (app.tool_settings.selection_combine, true),
                     MouseAction::SelectAdd => (Combine::Add, false),
                     MouseAction::SelectSubtract => (Combine::Subtract, false),
                     MouseAction::SelectXor => (Combine::Xor, false),
                     MouseAction::SelectIntersect => (Combine::Intersect, false),
-                    _ => (app.selection_combine, false),
+                    _ => (app.tool_settings.selection_combine, false),
                 };
                 let world = origin
                     .or(pointer)
@@ -132,7 +132,8 @@ impl ToolController for SelectionTool {
                             app.tab_mut().selection_path.push(end);
                         }
                         if released
-                            || (app.selection_feather > 0 && app.tab().selection_path.len() >= 3)
+                            || (app.tool_settings.selection_feather > 0
+                                && app.tab().selection_path.len() >= 3)
                         {
                             let selection = Selection::lasso_with_aa(
                                 (width, height),
@@ -204,17 +205,25 @@ impl ToolController for MagicWand {
             && let Some(action) = app.shortcuts.mouse.click(response, Scope::Wand, false)
         {
             let (mode, contiguous) = match action {
-                MouseAction::Wand => (app.selection_combine, app.wand_contiguous),
-                MouseAction::WandAdd => (Combine::Add, app.wand_contiguous),
-                MouseAction::WandSubtract => (Combine::Subtract, app.wand_contiguous),
-                MouseAction::WandXor => (Combine::Xor, app.wand_contiguous),
-                MouseAction::WandIntersect => (Combine::Intersect, app.wand_contiguous),
-                MouseAction::WandGlobal => (app.selection_combine, false),
+                MouseAction::Wand => (
+                    app.tool_settings.selection_combine,
+                    app.tool_settings.wand_contiguous,
+                ),
+                MouseAction::WandAdd => (Combine::Add, app.tool_settings.wand_contiguous),
+                MouseAction::WandSubtract => (Combine::Subtract, app.tool_settings.wand_contiguous),
+                MouseAction::WandXor => (Combine::Xor, app.tool_settings.wand_contiguous),
+                MouseAction::WandIntersect => {
+                    (Combine::Intersect, app.tool_settings.wand_contiguous)
+                }
+                MouseAction::WandGlobal => (app.tool_settings.selection_combine, false),
                 MouseAction::WandGlobalAdd => (Combine::Add, false),
                 MouseAction::WandGlobalSubtract => (Combine::Subtract, false),
                 MouseAction::WandGlobalXor => (Combine::Xor, false),
                 MouseAction::WandGlobalIntersect => (Combine::Intersect, false),
-                _ => (app.selection_combine, app.wand_contiguous),
+                _ => (
+                    app.tool_settings.selection_combine,
+                    app.tool_settings.wand_contiguous,
+                ),
             };
             app.finish_opacity();
             app.commit_selection_with(app.wand(start, contiguous), mode, Tool::Wand.label_key());
@@ -235,7 +244,7 @@ fn selection_options(ui: &mut egui::Ui, app: &mut App, tool: Tool, second_row: b
         ui,
         theme,
         "feather-field",
-        &mut app.selection_feather,
+        &mut app.tool_settings.selection_feather,
         0..=100,
         "%",
     )
