@@ -10,7 +10,7 @@ use eframe::egui::{
     pos2, vec2,
 };
 use gfx::{RULE_NONZERO, path::Path as GfxPath};
-use openpaintr::Pixel;
+use openpaintr_core::Pixel;
 
 use super::{
     app_settings::{AaMode, TextStyle},

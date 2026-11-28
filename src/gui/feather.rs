@@ -1,6 +1,6 @@
 use std::io;
 
-use openpaintr::{for_each_row, for_each_row_with};
+use openpaintr_core::{for_each_row, for_each_row_with};
 
 use super::{app_settings::AaMode, selection::Point, stroke_raster};
 
@@ -19,7 +19,7 @@ pub fn expand(
         .checked_mul(height)
         .ok_or(io::ErrorKind::OutOfMemory)?;
     const EMPTY: u32 = u32::MAX;
-    let mut nearest = openpaintr::try_vec_filled(area, EMPTY)?;
+    let mut nearest = openpaintr_core::try_vec_filled(area, EMPTY)?;
     for_each_row(&mut nearest, width, |y, row| {
         let mut site = EMPTY;
         for (x, nearest) in row.iter_mut().enumerate() {
@@ -42,7 +42,7 @@ pub fn expand(
 
     // Columns are independent too. Their results are gathered column by column
     // and handed to `set` afterwards, on this thread.
-    let mut values = openpaintr::try_vec_filled(area, 0_u8)?;
+    let mut values = openpaintr_core::try_vec_filled(area, 0_u8)?;
     let scratch = || Vec::<(usize, f64)>::with_capacity(height);
     for_each_row_with(&mut values, height, scratch, |envelope, x, column| {
         envelope.clear();

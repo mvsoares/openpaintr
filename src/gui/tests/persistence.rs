@@ -21,11 +21,15 @@ fn save_size_is_estimated_after_a_pause_and_off_the_ui_thread() -> io::Result<()
     let document = driver.app.tab().editor.document.snapshot()?;
     let size = |compression| -> io::Result<usize> {
         let mut bytes = Vec::new();
-        document.write_png_with_options(&mut bytes, openpaintr::PngDepth::Rgba32, compression)?;
+        document.write_png_with_options(
+            &mut bytes,
+            openpaintr_core::PngDepth::Rgba32,
+            compression,
+        )?;
         Ok(bytes.len())
     };
-    let balanced = size(openpaintr::PngCompression::Balanced)?;
-    let stored = size(openpaintr::PngCompression::None)?;
+    let balanced = size(openpaintr_core::PngCompression::Balanced)?;
+    let stored = size(openpaintr_core::PngCompression::None)?;
     assert_ne!(balanced, stored);
 
     let mut dialog = SaveOptionsDialog::new(
@@ -40,8 +44,8 @@ fn save_size_is_estimated_after_a_pause_and_off_the_ui_thread() -> io::Result<()
 
     let now = driver.ctx.input(|input| input.time);
     dialog.format = SaveFormat::Png {
-        depth: openpaintr::PngDepth::Rgba32,
-        compression: openpaintr::PngCompression::None,
+        depth: openpaintr_core::PngDepth::Rgba32,
+        compression: openpaintr_core::PngCompression::None,
     };
     dialog.format_changed(now);
     assert_eq!(dialog.encoded_len(), None, "outdated estimate kept");
@@ -118,14 +122,14 @@ fn save_options_dialog_allows_overwrite_and_encodes_png_depths() -> io::Result<(
     doc.set_pixel(0, 0, 0, Pixel([200, 100, 50, 128]))?;
     let mut dialog = SaveOptionsDialog::new(path.clone(), SaveFormat::png(), false, &doc, &ctx);
     dialog.format = dialogs::SaveFormat::Png {
-        depth: openpaintr::PngDepth::Rgb24White,
-        compression: openpaintr::PngCompression::High,
+        depth: openpaintr_core::PngDepth::Rgb24White,
+        compression: openpaintr_core::PngCompression::High,
     };
     let mut bytes = Vec::new();
     doc.write_png_with_options(
         &mut bytes,
-        openpaintr::PngDepth::Rgb24White,
-        openpaintr::PngCompression::High,
+        openpaintr_core::PngDepth::Rgb24White,
+        openpaintr_core::PngCompression::High,
     )?;
     assert!(!bytes.is_empty());
     // Saved before the new format's estimate finished.

@@ -11,8 +11,8 @@ use super::view::View;
 use super::{App, DEFAULT_SIZE, i18n, tool_icons};
 use eframe::egui;
 use eframe::egui::{Color32, PointerButton, Rect, RichText, TextureHandle, Vec2, pos2, vec2};
-use openpaintr::Document;
-use openpaintr::LayerMeta;
+use openpaintr_core::Document;
+use openpaintr_core::LayerMeta;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy)]

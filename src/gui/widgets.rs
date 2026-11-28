@@ -2,7 +2,7 @@ use eframe::egui::{
     self, Color32, ColorImage, CornerRadius, Painter, Rect, Stroke, StrokeKind, TextureHandle,
     TextureId, Vec2, pos2,
 };
-use openpaintr::{BlendMode, Pixel};
+use openpaintr_core::{BlendMode, Pixel};
 
 use super::i18n::{self, text as tr};
 

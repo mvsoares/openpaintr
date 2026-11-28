@@ -3,7 +3,7 @@
 
 use std::io::{self, Cursor};
 
-use openpaintr::{Diagnostic, Document};
+use openpaintr_core::{Diagnostic, Document};
 use png::{ColorType, Encoder, chunk};
 
 /// A tiny PNG whose header declares the given dimensions.

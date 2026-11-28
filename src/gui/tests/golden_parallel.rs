@@ -86,7 +86,7 @@ fn large_images_give_identical_results() -> io::Result<()> {
     // Composites, whole and partial, with and without an override.
     hash.pixels(&editor.document.composite()?);
     hash.pixels(&editor.document.composite_rect((13, 7), (590, 401))?);
-    let mut cache = openpaintr::CompositeCache::default();
+    let mut cache = openpaintr_core::CompositeCache::default();
     let replacement = pixels(11);
     hash.pixels(&editor.document.composite_with_override(
         (0, 0),

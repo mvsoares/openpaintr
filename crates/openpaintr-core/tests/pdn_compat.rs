@@ -4,10 +4,10 @@ use std::{
     path::Path,
 };
 
-use openpaintr::{BlendMode, Document, LayerProps, Pixel, PngCompression, PngDepth};
+use openpaintr_core::{BlendMode, Document, LayerProps, Pixel, PngCompression, PngDepth};
 
 fn fixture(name: &str) -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/pdn")
         .join(name)
 }

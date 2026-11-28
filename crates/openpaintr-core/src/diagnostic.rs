@@ -87,12 +87,12 @@ impl fmt::Debug for Diagnostic {
 
 impl std::error::Error for Diagnostic {}
 
-#[cfg(all(test, feature = "gui"))]
+#[cfg(test)]
 mod tests {
     #[test]
     fn fallback_messages_match_the_english_catalog() {
         let catalog: std::collections::BTreeMap<String, String> =
-            serde_json::from_str(include_str!("../translations/en-us.json"))
+            serde_json::from_str(include_str!("../../../translations/en-us.json"))
                 .expect("valid catalog");
         for message in super::msg::ALL {
             assert_eq!(

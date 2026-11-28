@@ -3,7 +3,7 @@ use gfx::gradient::{
     GF_ALPHA_MODE, GF_DITHER, GR_NONE, GR_REFLECT, GR_WRAP, GT_CONICAL, GT_DIAMOND, GT_LINEAR,
     GT_LINEAR_REFLECTED, GT_RADIAL, GT_SPIRAL_CCW, GT_SPIRAL_CW, Grad, grad_alpha_span, grad_span,
 };
-use openpaintr::{Pixel, for_each_row_with};
+use openpaintr_core::{Pixel, for_each_row_with};
 
 use super::{
     canvas::overlays::paint_dashed_line,

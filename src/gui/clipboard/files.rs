@@ -4,7 +4,7 @@ use std::{
 };
 
 use image::{DynamicImage, ImageDecoder as _, ImageError, ImageFormat, ImageReader, Limits};
-use openpaintr::{MAX_IMAGE_SIDE, MAX_PIXELS, Pixel, check_image_dimensions, image_too_large};
+use openpaintr_core::{MAX_IMAGE_SIDE, MAX_PIXELS, Pixel, check_image_dimensions, image_too_large};
 use url::Url;
 
 use super::{
@@ -124,7 +124,7 @@ mod tests {
 
             for error in [
                 read_uri_list(uri.as_str().as_bytes()).map(drop),
-                openpaintr::decode_png_rgba(io::Cursor::new(&bytes)).map(drop),
+                openpaintr_core::decode_png_rgba(io::Cursor::new(&bytes)).map(drop),
             ] {
                 let error = error.expect_err("oversized image accepted");
                 assert_eq!(

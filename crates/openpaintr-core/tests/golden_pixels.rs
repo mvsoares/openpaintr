@@ -5,14 +5,14 @@
 //! The hashes were recorded from the implementation before that change. A
 //! mismatch means the output changed; the failure prints the actual table.
 
-use openpaintr::{BlendMode, LayerProps};
+use openpaintr_core::{BlendMode, LayerProps};
 use std::{
     fs::File,
     io::{self, BufReader, Cursor},
     path::{Path, PathBuf},
 };
 
-use openpaintr::{Document, LayerData, Pixel, PngCompression, PngDepth};
+use openpaintr_core::{Document, LayerData, Pixel, PngCompression, PngDepth};
 use png::{BitDepth, ColorType, Encoder};
 
 const FIXTURES: [&str; 7] = [
@@ -100,7 +100,7 @@ impl Golden {
 }
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/pdn")
         .join(name)
 }

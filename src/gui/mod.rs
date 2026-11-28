@@ -56,7 +56,7 @@ use file_actions::new_document;
 use geometry_dialogs::SizeDialog;
 use history_budget::HistoryBudget;
 use i18n::text as tr;
-use openpaintr::{Document, Pixel};
+use openpaintr_core::{Document, Pixel};
 use panels::layers::LayerDrag;
 use selection::{Combine, Point, Selection, Shape};
 use session::ActiveSession;

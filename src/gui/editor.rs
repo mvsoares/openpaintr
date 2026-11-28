@@ -1,7 +1,7 @@
 use super::engine_messages::{
     EMPTY_SELECTION, INVALID_PREVIEW_SIZE, MISSING_ACTIVE_LAYER, failed, invalid_input,
 };
-use openpaintr::{LayerMeta, LayerProps};
+use openpaintr_core::{LayerMeta, LayerProps};
 use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap, VecDeque},
@@ -9,7 +9,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use openpaintr::{
+use openpaintr_core::{
     Document, LayerData, Pixel, for_each_row, mul_u8, try_vec_filled, try_vec_with_capacity,
 };
 
@@ -2014,7 +2014,7 @@ fn blit_onto_blank(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openpaintr::BlendMode;
+    use openpaintr_core::BlendMode;
 
     fn fill_exact(editor: &mut Editor, seed: Point, color: Pixel) -> io::Result<bool> {
         fill_exact_with_aa(editor, seed, color, AaMode::default())

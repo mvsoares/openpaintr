@@ -5,7 +5,7 @@ use super::i18n::text as tr;
 use super::widgets::max_texture_side;
 use super::{App, PDN_EXT, i18n, storage};
 use eframe::egui;
-use openpaintr::{Document, Pixel};
+use openpaintr_core::{Document, Pixel};
 use rfd::FileDialog;
 use std::fs::File;
 use std::io;

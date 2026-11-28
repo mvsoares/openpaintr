@@ -12,8 +12,10 @@ use super::widgets::{
 use super::{App, MAX_BRUSH_DIAMETER, i18n, window_chrome};
 use eframe::egui;
 use eframe::egui::{Color32, TextureHandle, TextureOptions};
-use openpaintr::LayerMeta;
-use openpaintr::{Document, Pixel, PngCompression, PngDepth, ThumbnailGrid, is_valid_layer_name};
+use openpaintr_core::LayerMeta;
+use openpaintr_core::{
+    Document, Pixel, PngCompression, PngDepth, ThumbnailGrid, is_valid_layer_name,
+};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, mpsc};

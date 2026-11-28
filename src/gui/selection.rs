@@ -5,7 +5,7 @@ use std::{collections::VecDeque, io, sync::Arc};
 use gfx::path::Path as GfxPath;
 use gfx::raster::Raster;
 use gfx::tmask::{TM_ADD, TM_INTERSECT, TM_REPLACE, TM_SUB, TM_XOR, TMask};
-use openpaintr::{Pixel, for_each_row, try_vec_filled};
+use openpaintr_core::{Pixel, for_each_row, try_vec_filled};
 
 pub type Point = (u32, u32);
 pub type Bounds = (Point, Point);

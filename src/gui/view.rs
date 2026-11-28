@@ -1,6 +1,6 @@
 use super::i18n::text as tr;
 use eframe::egui::{self, Color32, Pos2, Rect, Vec2, pos2, vec2};
-use openpaintr::Document;
+use openpaintr_core::Document;
 
 pub const MIN_ZOOM: f32 = 0.01;
 pub const MAX_ZOOM: f32 = 32.0;

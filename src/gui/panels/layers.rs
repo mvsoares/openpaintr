@@ -8,7 +8,7 @@ use crate::gui::widgets::{blend_mode_combo, opacity_slider, paint_thumbnail};
 use crate::gui::{App, LAYERS_ID, i18n, tool_icons};
 use eframe::egui;
 use eframe::egui::{Align, Color32, PointerButton, Rect, RichText, Vec2, pos2, vec2};
-use openpaintr::{BlendMode, LayerMeta, LayerProps};
+use openpaintr_core::{BlendMode, LayerMeta, LayerProps};
 
 /// A layer card being dragged to another place in the list.
 #[derive(Clone, Copy)]

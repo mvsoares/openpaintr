@@ -11,7 +11,7 @@ use crate::gui::workspace::StrokeGesture;
 use crate::gui::{App, MAX_BRUSH_DIAMETER, Tool, i18n};
 use eframe::egui;
 use eframe::egui::{Color32, PointerButton, RichText, vec2};
-use openpaintr::Pixel;
+use openpaintr_core::Pixel;
 
 pub(super) struct PaintTool(pub(super) Tool);
 

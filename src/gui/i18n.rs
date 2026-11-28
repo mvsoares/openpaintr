@@ -1,6 +1,6 @@
 use super::scripts;
 pub use super::scripts::display;
-use openpaintr::BlendMode;
+use openpaintr_core::BlendMode;
 use std::{
     borrow::Cow,
     cell::Cell,
@@ -340,7 +340,7 @@ pub fn blend_name_logical(mode: BlendMode) -> &'static str {
 pub fn error_message(error: &io::Error) -> String {
     error
         .get_ref()
-        .and_then(|source| source.downcast_ref::<openpaintr::Diagnostic>())
+        .and_then(|source| source.downcast_ref::<openpaintr_core::Diagnostic>())
         .map_or_else(
             || error.to_string(),
             |diagnostic| text(diagnostic.key()).to_owned(),

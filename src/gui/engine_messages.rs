@@ -2,7 +2,7 @@
 
 use std::io;
 
-use openpaintr::{Diagnostic, Message};
+use openpaintr_core::{Diagnostic, Message};
 
 macro_rules! messages {
     ($($name:ident = $key:literal => $text:literal;)*) => {

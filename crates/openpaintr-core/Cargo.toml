@@ -1,0 +1,27 @@
+[package]
+name = "openpaintr-core"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Documents, pixels, blending, and the PDN and PNG codecs of OpenPaintR"
+
+[features]
+default = ["parallel"]
+# Computes image rows on several threads.
+parallel = ["dep:rayon"]
+
+[dependencies]
+png.workspace = true
+bytemuck.workspace = true
+jflib-gfx.workspace = true
+jflib-img-core.workspace = true
+jflib-img-pdn.workspace = true
+jflib-plat.workspace = true
+jflib-rt.workspace = true
+rayon = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

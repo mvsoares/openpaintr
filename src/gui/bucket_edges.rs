@@ -1,4 +1,4 @@
-use openpaintr::Pixel;
+use openpaintr_core::Pixel;
 
 use super::{app_settings::AaMode, selection::Point, stroke_raster};
 

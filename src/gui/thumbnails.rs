@@ -1,7 +1,7 @@
 //! The tab and layer thumbnails of a document, redrawn only where it changed.
 
 use eframe::egui::{self, TextureHandle, TextureOptions};
-use openpaintr::{Document, Pixel, ThumbnailGrid};
+use openpaintr_core::{Document, Pixel, ThumbnailGrid};
 
 use super::{editor::LayerChanges, widgets::pixels_to_color_image};
 

@@ -82,7 +82,7 @@ The core provides an 8-bit-per-channel RGBA canvas, canvas-sized layers, pixel e
 Use Rust 1.98 or later and Cargo. After downloading dependencies with `cargo fetch --locked`, you can run the commands offline.
 
 ```sh
-cargo test --locked --offline
+cargo test --locked --offline --workspace
 cargo run --locked --offline --no-default-features --features parallel -- demo openpaintr-demo.pam
 cargo run --locked --offline --no-default-features --features parallel -- demo-png openpaintr-demo.png
 cargo run --locked --offline --no-default-features --features parallel -- png input.png output.png

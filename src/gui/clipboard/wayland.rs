@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use openpaintr::{Pixel, decode_png_rgba};
+use openpaintr_core::{Pixel, decode_png_rgba};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle,
     backend::Backend,
@@ -107,7 +107,7 @@ impl Clipboard {
                     if error.kind() == io::ErrorKind::OutOfMemory
                         || error
                             .get_ref()
-                            .is_some_and(|source| source.is::<openpaintr::Diagnostic>())
+                            .is_some_and(|source| source.is::<openpaintr_core::Diagnostic>())
                     {
                         error
                     } else {

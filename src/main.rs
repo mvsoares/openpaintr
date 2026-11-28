@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-use openpaintr::{Document, LayerProps, Pixel};
+use openpaintr_core::{Document, LayerProps, Pixel};
 
 #[cfg(feature = "gui")]
 mod gui;

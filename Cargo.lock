@@ -2047,12 +2047,8 @@ dependencies = [
  "eframe",
  "image",
  "jflib-gfx",
- "jflib-img-core",
- "jflib-img-pdn",
- "jflib-plat",
- "jflib-rt",
+ "openpaintr-core",
  "png",
- "rayon",
  "rfd",
  "serde",
  "serde_json",
@@ -2061,6 +2057,21 @@ dependencies = [
  "url",
  "wayland-client",
  "winit",
+]
+
+[[package]]
+name = "openpaintr-core"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "jflib-gfx",
+ "jflib-img-core",
+ "jflib-img-pdn",
+ "jflib-plat",
+ "jflib-rt",
+ "png",
+ "rayon",
+ "serde_json",
 ]
 
 [[package]]

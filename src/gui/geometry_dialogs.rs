@@ -9,7 +9,7 @@ use super::widgets::{dimension_inputs, enum_combo, max_canvas_side, max_texture_
 use super::{App, geometry};
 use eframe::egui;
 use eframe::egui::Vec2;
-use openpaintr::Document;
+use openpaintr_core::Document;
 use std::io;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -198,7 +198,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use openpaintr::Pixel;
+    use openpaintr_core::Pixel;
 
     use super::*;
 

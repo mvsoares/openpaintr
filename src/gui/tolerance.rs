@@ -1,4 +1,4 @@
-use openpaintr::{Pixel, mul_u8};
+use openpaintr_core::{Pixel, mul_u8};
 
 use super::{
     selection::{Bounds, Point, Selection},

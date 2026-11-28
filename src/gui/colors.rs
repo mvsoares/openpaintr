@@ -10,7 +10,7 @@ use eframe::egui::{
     self, Color32, CornerRadius, Mesh, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
     ecolor::Hsva, pos2, vec2,
 };
-use openpaintr::Pixel;
+use openpaintr_core::Pixel;
 
 use super::{
     mouse_shortcuts::{MouseAction, MouseBindings, Scope, Trigger},

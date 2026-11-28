@@ -1,5 +1,5 @@
 use eframe::egui::{self, Color32, CursorIcon, Painter, Pos2, Rect, Stroke, Vec2, vec2};
-use openpaintr::Pixel;
+use openpaintr_core::Pixel;
 
 use super::{
     app_settings::GlobalSettings,

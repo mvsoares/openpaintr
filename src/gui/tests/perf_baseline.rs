@@ -526,13 +526,13 @@ fn save_format(variant: &str) -> SaveFormat {
         };
     }
     let compression = match variant {
-        "png-none" => openpaintr::PngCompression::None,
-        "png-fast" => openpaintr::PngCompression::Fast,
-        "png-balanced" => openpaintr::PngCompression::Balanced,
-        _ => openpaintr::PngCompression::High,
+        "png-none" => openpaintr_core::PngCompression::None,
+        "png-fast" => openpaintr_core::PngCompression::Fast,
+        "png-balanced" => openpaintr_core::PngCompression::Balanced,
+        _ => openpaintr_core::PngCompression::High,
     };
     SaveFormat::Png {
-        depth: openpaintr::PngDepth::Rgba32,
+        depth: openpaintr_core::PngDepth::Rgba32,
         compression,
     }
 }

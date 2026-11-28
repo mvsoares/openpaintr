@@ -1,6 +1,6 @@
 use std::{io, ops::Range};
 
-use openpaintr::{Document, Pixel};
+use openpaintr_core::{Document, Pixel};
 
 use super::{selection::Point, stroke_raster::SSAA_OFFSETS_UNIT};
 
@@ -388,7 +388,7 @@ pub fn orthogonal(document: &Document, operation: Orthogonal) -> io::Result<Docu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openpaintr::LayerProps;
+    use openpaintr_core::LayerProps;
 
     #[test]
     fn resizing_and_rotating_keep_layer_properties_and_alpha() -> io::Result<()> {

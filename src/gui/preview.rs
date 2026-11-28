@@ -5,7 +5,7 @@
 use super::engine_messages::{MISSING_ACTIVE_LAYER, failed};
 use std::io;
 
-use openpaintr::{CompositeCache, Pixel, try_vec_with_capacity};
+use openpaintr_core::{CompositeCache, Pixel, try_vec_with_capacity};
 
 use super::{
     app_settings::GlobalSettings,

@@ -12,7 +12,7 @@ use gfx::{
     raster::Raster,
     {JOIN_ROUND, RULE_EVENODD, RULE_NONZERO},
 };
-use openpaintr::Pixel;
+use openpaintr_core::Pixel;
 
 use super::{
     canvas::overlays::paint_dashed_line,
