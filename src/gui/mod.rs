@@ -4656,6 +4656,7 @@ mod tests {
 
     mod golden_gradient;
     mod golden_history;
+    mod golden_preview;
     mod golden_resample;
     mod golden_vector;
     mod perf_baseline;
