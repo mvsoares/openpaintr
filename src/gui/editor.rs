@@ -112,6 +112,36 @@ fn bounds_of(points: impl IntoIterator<Item = Point>) -> Option<Bounds> {
     })
 }
 
+/// How many pixels differ between two layers `width` pixels wide, and the
+/// rectangle around them.
+fn difference(before: &[Pixel], after: &[Pixel], width: u32) -> (usize, Option<Bounds>) {
+    let width = width as usize;
+    let mut changed = 0;
+    let mut bounds: Option<Bounds> = None;
+    let rows = before.chunks_exact(width).zip(after.chunks_exact(width));
+    for (y, (before, after)) in (0_u32..).zip(rows) {
+        // Comparing a whole row at once skips unchanged ones quickly.
+        if before == after {
+            continue;
+        }
+        let differs = |(before, after): (&Pixel, &Pixel)| before != after;
+        let mut pairs = before.iter().zip(after);
+        let first = pairs.position(differs).unwrap_or_default();
+        let last = before.iter().zip(after).rposition(differs).unwrap_or(first);
+        changed += before[first..=last]
+            .iter()
+            .zip(&after[first..=last])
+            .map(|pair| usize::from(differs(pair)))
+            .sum::<usize>();
+        let (min, max) = bounds.unwrap_or(((first as u32, y), (last as u32, y)));
+        bounds = Some((
+            (min.0.min(first as u32), min.1),
+            (max.0.max(last as u32), y),
+        ));
+    }
+    (changed, bounds)
+}
+
 /// A copy of the pixels of `rect` in a layer `stride` pixels wide.
 fn copy_rect(pixels: &[Pixel], stride: u32, (min, max): Bounds) -> io::Result<Vec<Pixel>> {
     let (width, height) = bounds_size((min, max));
@@ -862,24 +892,7 @@ impl Editor {
                 tr("invalid-preview-size"),
             ));
         }
-        let position = |index: usize| {
-            (
-                (index % size.0 as usize) as u32,
-                (index / size.0 as usize) as u32,
-            )
-        };
-        let differences = || {
-            source
-                .iter()
-                .zip(&after)
-                .enumerate()
-                .filter(|(_, (before, after))| before != after)
-        };
-        let mut changed = 0;
-        let rect = bounds_of(differences().map(|(index, _)| {
-            changed += 1;
-            position(index)
-        }));
+        let (changed, rect) = difference(source, &after, size.0);
         let storage = rect.map_or(Storage::Sparse, |rect| {
             Storage::for_change(changed, rect, size)
         });
@@ -899,10 +912,17 @@ impl Editor {
             },
             _ => {
                 let mut pixels = try_vec_with_capacity(changed)?;
-                pixels.extend(
-                    differences()
-                        .map(|(index, (&before, &after))| (position(index), before, after)),
-                );
+                if let Some((min, max)) = rect {
+                    for y in min.1..=max.1 {
+                        let row = y as usize * size.0 as usize;
+                        for x in min.0..=max.0 {
+                            let index = row + x as usize;
+                            if source[index] != after[index] {
+                                pixels.push(((x, y), source[index], after[index]));
+                            }
+                        }
+                    }
+                }
                 Edit::Raster {
                     label,
                     layer,
