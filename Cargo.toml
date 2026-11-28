@@ -14,6 +14,7 @@ edition = "2024"
 
 [workspace.dependencies]
 openpaintr-core = { path = "crates/openpaintr-core", default-features = false }
+openpaintr-cli = { path = "crates/openpaintr-cli", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 arboard = { version = "3.7", features = ["wayland-data-control"] }
@@ -46,11 +47,12 @@ unsafe_op_in_unsafe_fn = "deny"
 [features]
 default = ["gui", "parallel"]
 # Computes image rows on several threads.
-parallel = ["openpaintr-core/parallel"]
+parallel = ["openpaintr-core/parallel", "openpaintr-cli/parallel"]
 gui = ["dep:eframe", "dep:winit", "dep:rfd", "dep:tempfile", "dep:arboard", "dep:serde", "dep:serde_json", "dep:arabic_reshaper", "dep:unicode-bidi", "dep:wayland-client", "dep:image", "dep:url", "dep:ab_glyph", "dep:png"]
 
 [dependencies]
 openpaintr-core.workspace = true
+openpaintr-cli.workspace = true
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 arboard = { workspace = true, optional = true }

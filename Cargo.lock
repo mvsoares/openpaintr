@@ -2047,6 +2047,7 @@ dependencies = [
  "eframe",
  "image",
  "jflib-gfx",
+ "openpaintr-cli",
  "openpaintr-core",
  "png",
  "rfd",
@@ -2057,6 +2058,13 @@ dependencies = [
  "url",
  "wayland-client",
  "winit",
+]
+
+[[package]]
+name = "openpaintr-cli"
+version = "0.1.0"
+dependencies = [
+ "openpaintr-core",
 ]
 
 [[package]]

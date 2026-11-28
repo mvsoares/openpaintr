@@ -1,0 +1,16 @@
+[package]
+name = "openpaintr-cli"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "The command line of OpenPaintR"
+
+[features]
+default = ["parallel"]
+parallel = ["openpaintr-core/parallel"]
+
+[dependencies]
+openpaintr-core.workspace = true
+
+[lints]
+workspace = true
