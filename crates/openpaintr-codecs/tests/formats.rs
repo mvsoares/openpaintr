@@ -4,6 +4,7 @@
 
 use std::{
     io::{self, Cursor},
+    path::Path,
     sync::Arc,
 };
 
@@ -11,6 +12,12 @@ use openpaintr_codecs::{CancelToken, Codec, Decoded, Job, Loss, Options, Registr
 use openpaintr_core::{Document, Pixel};
 
 const SIDE: (u32, u32) = (32, 24);
+
+/// A reference image.
+fn fixture(name: &str) -> io::Result<Vec<u8>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/images");
+    std::fs::read(root.join(name))
+}
 
 /// Two layers, 300 x 150 DPI, opaque on the left and half transparent in the
 /// right half, with smooth colors that survive lossy compression.
@@ -177,5 +184,91 @@ fn bmp_and_tga_write_32_or_24_bits() -> io::Result<()> {
         read(&*tga, &plain)?.document.composite()?,
         flat.composite()?
     );
+    Ok(())
+}
+
+#[test]
+fn tiff_writes_each_compression() -> io::Result<()> {
+    let tiff = codec("openpaintr.tiff");
+    let mut document = sample()?;
+
+    // Runs of equal bytes, which every compression shrinks, PackBits included.
+    document.fill_layer(1, Pixel([255, 255, 255, 255]))?;
+    let plain = write(&*tiff, &document, &[("compression", "none")])?;
+    let mut sizes = Vec::new();
+    for compression in ["lzw", "deflate", "packbits"] {
+        let packed = write(&*tiff, &document, &[("compression", compression)])?;
+        assert!(packed.len() < plain.len(), "{compression}");
+        let decoded = read(&*tiff, &packed)?;
+        assert_eq!(decoded.document.composite()?, document.composite()?);
+        close_resolution(&decoded.document);
+        sizes.push(packed);
+    }
+    assert_ne!(sizes[0], sizes[1]);
+    assert_ne!(sizes[0], sizes[2]);
+    assert_eq!(
+        write(&*tiff, &document, &[])?,
+        write(&*tiff, &document, &[("compression", "lzw")])?
+    );
+    assert_eq!(
+        read(&*tiff, &plain)?.document.composite()?,
+        document.composite()?
+    );
+    assert_eq!(losses(&*tiff, &document, &[]), [Loss::LayersMerged]);
+    Ok(())
+}
+
+#[test]
+fn tiff_says_what_it_did_not_open() -> io::Result<()> {
+    let tiff = codec("openpaintr.tiff");
+    let opened = |name: &str| read(&*tiff, &fixture(&format!("tif/{name}"))?);
+    assert_eq!(opened("pages.tif")?.losses, [Loss::Pages]);
+    assert_eq!(opened("gray16.tif")?.losses, [Loss::Depth]);
+    assert_eq!(opened("rgb-lzw.tif")?.losses, []);
+    let error = read(&*tiff, &fixture("refused/float.tif")?)
+        .map(|_| ())
+        .expect_err("floating point");
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    Ok(())
+}
+
+/// Writers may store few colors as a palette: transparency must survive it.
+#[test]
+fn few_colors_keep_their_transparency() -> io::Result<()> {
+    let colors = [
+        Pixel([255, 255, 255, 255]),
+        Pixel([200, 30, 40, 255]),
+        Pixel([200, 30, 40, 128]),
+        Pixel([10, 90, 250, 1]),
+        Pixel([0, 0, 0, 0]),
+    ];
+    // One color, two opaque ones, one with full transparency, and all of them.
+    for used in [
+        &colors[..1],
+        &colors[..2],
+        &[colors[0], colors[4]],
+        &colors[2..3],
+        &colors,
+    ] {
+        let pixels: Vec<_> = (0..24 * 8).map(|index| used[index % used.len()]).collect();
+        let document = Document::from_pixels(24, 8, pixels, None)?;
+        let expected = document.composite()?;
+        for id in [
+            "openpaintr.png",
+            "openpaintr.bmp",
+            "openpaintr.tga",
+            "openpaintr.tiff",
+        ] {
+            let format = codec(id);
+            let found = read(&*format, &write(&*format, &document, &[])?)?
+                .document
+                .composite()?;
+            for (found, wanted) in found.iter().zip(&expected) {
+                // The color of a transparent pixel is not seen.
+                let same = found == wanted || (found.0[3] == 0 && wanted.0[3] == 0);
+                assert!(same, "{id} {used:?}: {found:?} != {wanted:?}");
+            }
+        }
+    }
     Ok(())
 }

@@ -12,8 +12,13 @@ use openpaintr_codecs::{CancelToken, Job, Registry};
 
 /// How far a channel may be from the expected value, for lossy formats.
 fn tolerance(name: &str) -> u8 {
-    // Decoders of JPEG may round differently.
-    if name.ends_with(".jpg") { 2 } else { 0 }
+    match name {
+        // Decoders of JPEG may round differently.
+        _ if name.ends_with(".jpg") || name == "rgb-jpeg.tif" => 2,
+        // Palettes and deep samples are reduced to 8 bits.
+        "palette.tif" | "gray16.tif" => 1,
+        _ => 0,
+    }
 }
 
 /// Formats whose references are elsewhere: PDN files from Paint.NET are checked

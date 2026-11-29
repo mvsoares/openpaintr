@@ -49,6 +49,7 @@ const RULES: &[Rule] = &[
             "jflib-img-core",
             "jflib-img-jpeg",
             "jflib-img-tga",
+            "jflib-img-tiff",
         ]),
         headless: true,
     },

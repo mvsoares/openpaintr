@@ -47,10 +47,16 @@ def formats():
 
 def main():
     failures = []
-    source = ROOT / "tests" / "fixtures" / "images" / "png" / "rgba.png"
     with tempfile.TemporaryDirectory() as directory:
+        # Many colors, and few, which writers may store as a palette.
+        few = Path(directory) / "few.png"
+        image = Image.new("RGBA", (24, 8), (255, 255, 255, 255))
+        image.paste((200, 30, 40, 128), (0, 0, 8, 8))
+        image.paste((0, 0, 0, 0), (8, 0, 16, 4))
+        image.save(few)
+        sources = [ROOT / "tests" / "fixtures" / "images" / "png" / "rgba.png", few]
         count = 0
-        for extension, options in formats():
+        for source, (extension, options) in itertools.product(sources, formats()):
             names = list(options)
             for values in itertools.product(*(options[name] for name in names)):
                 chosen = [f"{name}={value}" for name, value in zip(names, values)]
@@ -72,7 +78,12 @@ def main():
                             value in ("24", "rgb24-white", "rgb24-black", "palette") for value in values
                         )
                         if exact:
-                            difference = ImageChops.difference(written.convert("RGBA"), original.convert("RGBA"))
+                            # The color of a transparent pixel is not seen.
+                            seen = [Image.new("RGBA", original.size) for _ in range(2)]
+                            for target, shown in zip(seen, (written, original)):
+                                shown = shown.convert("RGBA")
+                                target.paste(shown, mask=shown.getchannel("A").point(lambda a: 255 if a else 0))
+                            difference = ImageChops.difference(*seen)
                             if any(channel[1] for channel in difference.getextrema()):
                                 failures.append(f"{extension} {chosen}: pixels differ")
                 except Exception as error:  # Reported, and the rest is checked.

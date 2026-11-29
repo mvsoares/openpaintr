@@ -117,6 +117,7 @@ jflib-img-jpeg	0.2.1	(MIT OR Apache-2.0) AND IJG AND BSD-3-Clause AND Zlib AND (
 jflib-img-pdn	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
 jflib-img-png	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
 jflib-img-tga	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
+jflib-img-tiff	0.2.1	(MIT OR Apache-2.0) AND libtiff	https://github.com/JFLibrary/JFLib
 jflib-plat	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
 jflib-rt	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
 jflib-simd	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib

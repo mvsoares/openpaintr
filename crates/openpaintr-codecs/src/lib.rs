@@ -18,6 +18,7 @@ mod pdn;
 mod png;
 mod registry;
 mod tga;
+mod tiff;
 
 pub use bmp::BmpCodec;
 pub use codec::{Codec, Decoded, Job, Probe, Source};
@@ -31,6 +32,7 @@ pub use pdn::PdnCodec;
 pub use png::PngCodec;
 pub use registry::Registry;
 pub use tga::TgaCodec;
+pub use tiff::TiffCodec;
 
 /// Shows over the option `background` what a save without transparency would.
 fn flatten_preview(options: &Options, pixels: &mut [openpaintr_core::Pixel]) {

@@ -121,7 +121,42 @@ def tga():
         save("tga", f"{name}-rle.tga", image, compression="tga_rle")
 
 
-FORMATS = {"png": png, "jpg": jpeg, "bmp": bmp, "tga": tga}
+def tif():
+    rgba = source()
+    rgb = rgba.convert("RGB")
+    for name, compression in (
+        ("raw", "raw"),
+        ("lzw", "tiff_lzw"),
+        ("deflate", "tiff_adobe_deflate"),
+        ("packbits", "packbits"),
+        ("jpeg", "jpeg"),
+    ):
+        save("tif", f"rgb-{name}.tif", rgb, compression=compression)
+    save("tif", "rgba.tif", rgba, compression="tiff_lzw")
+    save("tif", "gray.tif", rgb.convert("L"))
+    save("tif", "palette.tif", rgb.quantize(32))
+    save("tif", "cmyk.tif", rgb.convert("CMYK"))
+    black = rgb.convert("1")
+    save("tif", "fax-group3.tif", black, compression="group3")
+    save("tif", "fax-group4.tif", black, compression="group4")
+    # Sixteen bits are reduced to their high byte.
+    values = [(x * 2749 + y * 977) % 65536 for y in range(HEIGHT) for x in range(WIDTH)]
+    deep = Image.new("I;16", (WIDTH, HEIGHT))
+    deep.putdata(values)
+    high = Image.new("L", (WIDTH, HEIGHT))
+    high.putdata([value >> 8 for value in values])
+    save("tif", "gray16.tif", deep, expected=high.convert("RGBA"))
+    # Of several pages, the first opens.
+    pages = [rgb.rotate(180), rgb.convert("L").convert("RGB")]
+    save("tif", "pages.tif", rgb, expected=rgb.convert("RGBA"), save_all=True, append_images=pages)
+    upright = rgb.convert("RGBA").transpose(Image.Transpose.ROTATE_270)
+    save("tif", "sideways.tif", rgb, expected=upright, tiffinfo={274: 6})
+    # Floating point samples are refused: no reference pixels.
+    (ROOT / "refused").mkdir(parents=True, exist_ok=True)
+    rgb.convert("F").save(ROOT / "refused" / "float.tif")
+
+
+FORMATS = {"png": png, "jpg": jpeg, "bmp": bmp, "tga": tga, "tif": tif}
 
 
 if __name__ == "__main__":

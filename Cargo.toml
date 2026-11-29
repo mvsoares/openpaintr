@@ -34,6 +34,7 @@ jflib-img-pdn = "=0.2.1"
 jflib-img-jpeg = "=0.2.1"
 jflib-img-bmp = "=0.2.1"
 jflib-img-tga = "=0.2.1"
+jflib-img-tiff = "=0.2.1"
 # Use the host standard library for JFLib's runtime.
 jflib-plat = { version = "=0.2.1", features = ["std"] }
 jflib-rt = "=0.2.1"

@@ -285,4 +285,6 @@ TGA image (.tga): read, write\n  \
 --option depth=32|24 [default: 32]\n  \
 --option rle=true|false [default: true]\n  \
 --option background=#rrggbb [default: #ffffff]\n\
+TIFF image (.tif, .tiff): read, write\n  \
+--option compression=none|lzw|deflate|packbits [default: lzw]\n\
 ";
