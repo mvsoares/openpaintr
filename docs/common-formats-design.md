@@ -1,6 +1,6 @@
 # Common formats: proposal
 
-Status: **implemented, awaiting the project owner's tests**; [what differs](#what-differs-from-this-design) is at the end. Approved by the project owner, with the recommended answers to the four questions below and one addition: an **About** menu item opening a **Credits** window, which describes what OpenPaintR uses, lists the licenses involved, and links to them in the web browser (part of step 1, with the license entries).
+Status: **implemented and signed off by the project owner** (the Paint.NET 5.2 check is not recorded); [what differs](#what-differs-from-this-design) is at the end. Approved by the project owner, with the recommended answers to the four questions below and one addition: an **About** menu item opening a **Credits** window, which describes what OpenPaintR uses, lists the licenses involved, and links to them in the web browser (part of step 1, with the license entries).
 
 The roadmap's [Common formats](roadmap.md#phase-4--color-formats-desktop-integration-and-performance) item adds JPEG, BMP, GIF, TGA, and TIFF, completes the PNG options, and defines how animations are handled. Each format becomes a codec in the [format registry](codec-design.md).
 
