@@ -127,13 +127,13 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 - **CMYK photographs** are converted to RGB by the library without their profile, so their colors are approximate.
 - Color management costs time on every redraw of a wide-gamut document.
 
-## Decisions requested
+## Decisions
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 | --- | --- | --- |
-| 1 | Convert the view to sRGB for documents with another profile? | Yes; without it, assigning or keeping a profile shows wrong colors |
+| 1 | Convert the view to sRGB for documents with another profile? | **Decided:** yes |
 | 2 | Keep EXIF, XMP, and text in saved and exported files? | **Decided:** keep everything, with no option to leave it out |
 | 3 | Remove the EXIF thumbnail when saving? | **Decided:** no; replace it with one of the current picture |
-| 4 | Convert pasted and imported layers to the document's profile without asking? | Yes, with a message saying so |
-| 5 | HDR: only the warning and a written evaluation in this item? | Yes |
-| 6 | Order of the four steps? | As listed |
+| 4 | Convert pasted and imported layers to the document's profile without asking? | **Decided:** yes, with a message |
+| 5 | HDR: only the warning and a written evaluation in this item? | **Decided:** yes |
+| 6 | Order of the four steps? | **Decided:** as listed |
