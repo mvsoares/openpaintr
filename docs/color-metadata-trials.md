@@ -1,0 +1,45 @@
+# Color and metadata: what can be preserved
+
+Report of step 1 of the [approved design](color-metadata-design.md). Status: **awaiting the project owner's decisions** below and the Paint.NET 5.2 trial.
+
+## What step 1 changed
+
+- Golden tests pin the bytes every format writes for documents without metadata, and what a PDN file keeps through a save.
+- The core has its own metadata model (`Metadata`: resolution, color profile, EXIF, XMP, and text), with size limits. Only PDN's resolution and profile and PNG's resolution fill it, as before. Copies of a document share it, so undo history holds no extra copies. A PDN file's blocks are kept as read, bounded by the limit on the file.
+- No change of behavior.
+
+## Trials
+
+A script outside the repository took files with metadata, saved them with the current release (which dropped every added block), put the blocks into the result, and read it with Pillow. All 21 checks passed. The files were **made for the trial**: no photograph from a real camera or phone was tried, and no program other than Pillow read the results.
+
+| Subject | Result |
+| --- | --- |
+| JPEG: EXIF, XMP, ICC, IPTC, other application segments, comments | Copied; the uncorrected ones byte for byte |
+| EXIF corrections: orientation, dimensions, thumbnail | Changed where they are; the other data does not move. A larger thumbnail goes to the end of the block. The new thumbnail matched the saved picture |
+| JPEG with further pictures (MPF) | Readable only after recomputing the positions in the MPF block |
+| JPEG with data after the picture | Copied |
+| PNG: profile, CICP, resolution, time, text, EXIF, private chunks | Inserted; profile, resolution, text, and EXIF read back |
+| TIFF: descriptions, XMP, IPTC, profile, private tags | Written in a new directory appended to the file; the pixels are unchanged |
+| TIFF: Exif and GPS directories | Moved into the file and read back |
+| PDN | Paint.NET stores EXIF fields as items grouped by directory: a fixture saved by Paint.NET 5.2 holds one of the Exif directory. OpenPaintR keeps all items through a save |
+
+## What cannot be kept as it is
+
+| # | Case | Problem | Recommendation |
+| --- | --- | --- | --- |
+| 1 | Further pictures in a JPEG (HDR gain map, depth map) and data after it (video of a "motion photo") | They can be kept, but still show the **picture before editing**, including what was cropped or covered, and a gain map no longer lines up | Keep them, and warn when the picture changed |
+| 2 | PNG chunks marked **unsafe to copy** that the program does not know | The PNG specification forbids copying them once the pixels changed | Keep them while the pixels are unchanged; afterwards, list them as lost before saving |
+| 3 | The profile of a **CMYK** photograph | It describes CMYK pixels, and the file opens as RGB: writing it would give wrong colors | List it as lost; the original is not saved over |
+| 4 | Segments that describe the encoding (JFIF, Adobe APP14) | Copied, they would misdescribe the new file | Replace them with those of the new file |
+| 5 | Camera **maker notes** | Their layout is kept between JPEG and PNG. In TIFF the block moves, and offsets some makers store inside it would break | Keep the bytes, and warn when a TIFF is involved |
+| 6 | The old thumbnail, once replaced by a larger one | Its bytes would remain inside the block | Overwrite them with zeros |
+
+## Not yet tried
+
+- Photographs from real cameras and phones. A few of yours would make step 2 much safer; they stay on your computer and are not committed.
+- Extended XMP, thumbnails in TIFF, and the blocks of further TIFF pages.
+- Whether Paint.NET 5.2 keeps the items OpenPaintR would add.
+
+## Paint.NET 5.2 trial
+
+`target/m/color-trials/metadata-trial.pdn` holds a Display P3 profile, 300 dpi, EXIF fields of three directories, XMP, IPTC, a private tag, and an item of OpenPaintR's own for the document and for the layer. Open it in Paint.NET 5.2, change something, save it under another name, and return that file: `python3 -I target/m/color-trials/readpdn.py <file>` lists what remained.

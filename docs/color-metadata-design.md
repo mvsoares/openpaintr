@@ -1,6 +1,6 @@
 # Color and metadata: proposal
 
-Status: **approved by the project owner**; **Common formats** is closed, so implementation can start. No product code has changed.
+Status: **approved by the project owner**; step 1 is done: see [what can be preserved](color-metadata-trials.md).
 
 The roadmap's [Color and metadata](roadmap.md#phase-4--color-formats-desktop-integration-and-performance) item asks for a **Color Profile** command with assignment and conversion for sRGB, Adobe RGB, Display P3, ProPhoto RGB, and imported ICC profiles; preservation of profiles, print resolution, and metadata where formats support them; PNG text, EXIF orientation, and CICP; and an evaluation of HDR import.
 
