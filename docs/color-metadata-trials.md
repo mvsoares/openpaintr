@@ -1,6 +1,6 @@
 # Color and metadata: what can be preserved
 
-Report of step 1 of the [approved design](color-metadata-design.md). Status: **step 1 signed off by the project owner**, who approved the six recommendations below. The [Paint.NET 5.2 trial](#paintnet-52-trial) **passed** on November 29, 2026.
+Report of step 1 of the [approved design](color-metadata-design.md). Status: **step 1 signed off by the project owner**, who approved the six recommendations below. The [Paint.NET 5.2 trials](#paintnet-52-trial) are **partly done**: Paint.NET keeps EXIF items and drops OpenPaintR's own; the profile, resolution, and layer items are **pending**.
 
 ## What step 1 changed
 
@@ -52,26 +52,25 @@ The further pictures show the picture as taken. None of the photographs that has
 
 - Photographs from other cameras and phones, and further pictures in a photograph stored sideways.
 - Extended XMP, thumbnails in TIFF, and the blocks of further TIFF pages.
-- Whether Paint.NET 5.2 keeps items as large as the blocks of a photograph.
+- Whether Paint.NET 5.2 keeps the profile, the resolution, items of a layer, and EXIF items holding XMP, IPTC, or private tags.
 
 ## Paint.NET 5.2 trial
 
 `target/m/color-trials/metadata-trial.pdn` holds a Display P3 profile, 300 dpi, EXIF fields of three directories, XMP, IPTC, a private tag, and an item of OpenPaintR's own for the document and for the layer. Open it in Paint.NET 5.2, change something, save it under another name, and return that file: `python3 -I target/m/color-trials/readpdn.py <file>` lists what remained.
 
-### Result
+### Result of the small file: pending
 
-The project owner changed the picture in Paint.NET 5.2 and saved it under another name.
-
-| Subject | Result |
-| --- | --- |
-| 15 EXIF items of the IFD0, Exif, and GPS directories, among them XMP, IPTC, a maker note, and a private tag | All kept, with the same name, type, length, and value |
-| OpenPaintR's own items of the document and of the layer | Both present |
-| 300 dpi and the Display P3 profile | Kept, as `openpaintr info` reports them |
-| Pixels | 422 of 3072 differ, from the change made |
-
-The file was made by a trial generator and its values are small: large items are still untried. Step 2 stores the metadata under names of OpenPaintR's own, through the same kind of item.
-
+A file returned on November 29, 2026 was first recorded here as a pass. **That was wrong:** it was not saved by Paint.NET 5.2. It names version 5.112.9563.32325, which the library OpenPaintR uses writes, and its thumbnail lacks the chunks Paint.NET adds; files saved by Paint.NET 5.2 name 5.200. Its permissions also match a save by OpenPaintR. The trial of this file has still to be made.
 
 ### Large items
 
-`target/m/color-trials/metadata-large.pdn`, **pending**, was saved by OpenPaintR from a made-up 640 x 480 JPEG with an EXIF block of about 50 KB (a 30,000-byte maker note and a long comment), 40 KB of XMP, and 600,000 bytes after the picture. It holds 13 EXIF items as Paint.NET stores them and OpenPaintR's own items. Converted back to JPEG before any visit to Paint.NET, Pillow reads the same EXIF fields, and the bytes after the picture are identical.
+`target/m/color-trials/metadata-large.pdn` was saved by OpenPaintR from a made-up 640 x 480 JPEG with an EXIF block of about 50 KB (a 30,000-byte maker note and a long comment), 40 KB of XMP, and 600,000 bytes after the picture. It held 13 EXIF items as Paint.NET stores them and four items of OpenPaintR's own. The project owner changed it in **Paint.NET 5.2** (version 5.200.9810.35277) and saved it on November 29, 2026.
+
+| Subject | Result |
+| --- | --- |
+| The 13 EXIF items, among them the 30,000-byte maker note, the long comment, and GPS | All kept, with the same type and value; Paint.NET added the program's name and the color space |
+| OpenPaintR's four items: the EXIF block, XMP, other blocks, and the mark of the source picture | **All dropped** |
+| Converted by OpenPaintR to JPEG and PNG | The EXIF fields compared by Pillow are equal to the source's |
+| XMP and the 600,000 bytes after the picture | **Lost** |
+
+So what a file holds only in items of OpenPaintR's does not survive Paint.NET: XMP, IPTC, other blocks, data after the picture, and the exact EXIF block with its thumbnail. EXIF fields survive through Paint.NET's own items.

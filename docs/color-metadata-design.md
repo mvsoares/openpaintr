@@ -141,7 +141,7 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 ## What differs in step 2
 
 - **Comments and text** stay in their own format: a JPEG comment is not turned into a PNG text entry, nor the reverse. The save dialog counts them as metadata that will not be saved.
-- **PDN** keeps the metadata as items of OpenPaintR's own, so that its files round-trip. After the [Paint.NET 5.2 trial](color-metadata-trials.md#paintnet-52-trial), EXIF also goes both ways between Paint.NET's items and other formats:
+- **PDN** keeps the metadata as items of OpenPaintR's own, so that its files round-trip in OpenPaintR; [Paint.NET 5.2 drops them](color-metadata-trials.md#large-items). After the [Paint.NET 5.2 trial](color-metadata-trials.md#paintnet-52-trial), EXIF also goes both ways between Paint.NET's items and other formats:
   - the fields of the IFD0, Exif, GPS, and interoperability directories that Paint.NET stores make the document's EXIF block, and a PDN save keeps their items as read, storing nothing twice;
   - an EXIF block from another format is saved as OpenPaintR's own item, which holds it exactly, and also as Paint.NET's items, without the orientation and dimensions of the source file and without the thumbnail. OpenPaintR reads its own item;
   - resolution, color profile and space, and the program's name are stated anew, as before;
