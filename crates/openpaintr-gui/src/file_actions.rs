@@ -5,10 +5,10 @@ use super::i18n::text as tr;
 use super::widgets::max_texture_side;
 use super::{App, i18n, storage};
 use eframe::egui;
-use openpaintr_codecs::{Codec, Registry, unsupported_format};
+use openpaintr_codecs::{Codec, Loss, Registry, unsupported_format};
 use openpaintr_core::{Document, Pixel};
 pub(super) use openpaintr_engine::files::has_extension;
-use openpaintr_engine::files::{self, SaveFormat};
+use openpaintr_engine::files::{self, Opened, SaveFormat};
 use rfd::FileDialog;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -92,12 +92,20 @@ pub(super) fn new_document(width: u32, height: u32) -> io::Result<Document> {
     Ok(document)
 }
 
-pub(super) fn open_document(formats: &Registry, path: &Path) -> io::Result<(Document, bool)> {
-    let (mut document, project) = files::read_document(formats, path)?;
-    if !project {
-        document.set_layer_name(0, i18n::logical_text("background"))?;
+pub(super) fn open_document(formats: &Registry, path: &Path) -> io::Result<Opened> {
+    let mut opened = files::read_document(formats, path)?;
+    if !opened.project {
+        opened
+            .document
+            .set_layer_name(0, i18n::logical_text("background"))?;
     }
-    Ok((document, project))
+    Ok(opened)
+}
+
+/// What the interface says a file lost on opening; empty when nothing.
+fn losses_text(losses: &[Loss]) -> String {
+    let texts: Vec<_> = losses.iter().map(|loss| tr(loss.message().key)).collect();
+    texts.join(" ")
 }
 
 pub(super) fn display_name(path: &Path) -> String {
@@ -191,7 +199,11 @@ impl App {
 
     pub(super) fn open_path(&mut self, ctx: &egui::Context, path: PathBuf) {
         let result = (|| {
-            let (document, project) = open_document(&self.formats, &path)?;
+            let Opened {
+                document,
+                project,
+                losses,
+            } = open_document(&self.formats, &path)?;
             let (width, height) = document.dimensions();
             let limit = max_texture_side(ctx);
             if (width.max(height) as usize) > limit {
@@ -201,9 +213,15 @@ impl App {
             let stored_path = project.then(|| path.clone());
             self.recent.push(path);
             self.open_in_new_tab(document, name, stored_path);
-            Ok(())
+            Ok(losses)
         })();
-        self.report(result, tr("file-opened"));
+        match result {
+            Ok(losses) => {
+                let message = format!("{} {}", tr("file-opened"), losses_text(&losses));
+                self.report(Ok(()), message.trim_end());
+            }
+            Err(error) => self.report(Err(error), ""),
+        }
     }
 
     pub(super) fn import_layer_from_file(&mut self, ctx: &egui::Context) {
@@ -213,8 +231,14 @@ impl App {
     }
 
     pub(super) fn import_layer(&mut self, ctx: &egui::Context, path: &Path) {
+        let mut lost = String::new();
         let result = (|| {
-            let (imported, _) = open_document(&self.formats, path)?;
+            let Opened {
+                document: imported,
+                losses,
+                ..
+            } = open_document(&self.formats, path)?;
+            lost = losses_text(&losses);
             let cur = self.tab().editor.document.dimensions();
             let imp = imported.dimensions();
             let limit = max_texture_side(ctx);
@@ -223,7 +247,11 @@ impl App {
             }
             self.tab_mut().editor.import_document_layers(imported)
         })();
+        let imported = result.is_ok();
         self.finish_geometry(result);
+        if imported && !lost.is_empty() {
+            self.notice = Some((lost, false));
+        }
     }
 
     pub(super) fn save_project(&mut self, ctx: &egui::Context, save_as: bool) -> bool {

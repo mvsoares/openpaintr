@@ -101,7 +101,9 @@ fn every_save_option_writes_the_same_bytes() -> io::Result<()> {
 /// the error.
 fn describe(path: &Path) -> String {
     match files::read_document(&Registry::builtin(), path) {
-        Ok((document, project)) => {
+        Ok(files::Opened {
+            document, project, ..
+        }) => {
             let layers: Vec<_> = (0..document.layer_count())
                 .map(|layer| {
                     let meta = document.layer_meta(layer).expect("layer");

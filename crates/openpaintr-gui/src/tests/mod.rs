@@ -76,7 +76,7 @@ use openpaintr_core::Document;
 use openpaintr_core::LayerProps;
 use openpaintr_core::Pixel;
 use openpaintr_core::{PngCompression, PngDepth};
-use openpaintr_engine::files::SaveFormat;
+use openpaintr_engine::files::{Opened, SaveFormat};
 use std::fs::File;
 use std::io;
 use std::io::BufReader;

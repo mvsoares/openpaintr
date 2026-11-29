@@ -138,7 +138,11 @@ fn pdn_edit_undo_and_png_export_work_in_each_language() -> io::Result<()> {
     let path = fixture_path("pdn/Untitled.pdn");
     for locale in i18n::Locale::all() {
         locale.with(|| -> io::Result<()> {
-            let (document, pdn) = open_document(&Registry::builtin(), &path)?;
+            let Opened {
+                document,
+                project: pdn,
+                ..
+            } = open_document(&Registry::builtin(), &path)?;
             assert!(pdn);
             let mut editor = Editor::new(document);
             let color = Pixel([255, 0, 255, 255]);

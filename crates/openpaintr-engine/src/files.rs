@@ -8,7 +8,7 @@ use std::{
 };
 
 use openpaintr_codecs::{
-    CancelToken, Codec, Job, Options, Registry, invalid_option, unsupported_format,
+    CancelToken, Codec, Job, Loss, Options, Registry, invalid_option, unsupported_format,
 };
 use openpaintr_core::Document;
 
@@ -17,23 +17,31 @@ pub fn has_extension(path: &Path, extension: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
 }
 
-/// Reads a file with the codec that recognizes it. The second value tells
-/// whether the format keeps documents, so that the file can be saved back.
-pub fn read_document(registry: &Registry, path: &Path) -> io::Result<(Document, bool)> {
+/// A file read as a document.
+pub struct Opened {
+    pub document: Document,
+    /// Whether the format keeps documents, so that the file can be saved back.
+    pub project: bool,
+    /// What the file held that the document does not.
+    pub losses: Vec<Loss>,
+}
+
+/// Reads a file with the codec that recognizes it.
+pub fn read_document(registry: &Registry, path: &Path) -> io::Result<Opened> {
     let cancel = CancelToken::new();
     read_document_with(registry, path, &Job::new(&cancel))
 }
 
 /// [`read_document`] under the limits and cancellation of `job`.
-pub fn read_document_with(
-    registry: &Registry,
-    path: &Path,
-    job: &Job,
-) -> io::Result<(Document, bool)> {
+pub fn read_document_with(registry: &Registry, path: &Path, job: &Job) -> io::Result<Opened> {
     let mut file = BufReader::new(File::open(path)?);
     let extension = path.extension().and_then(|extension| extension.to_str());
     let (codec, decoded) = registry.decode(&mut file, extension, job)?;
-    Ok((decoded.document, codec.format().keeps_document()))
+    Ok(Opened {
+        document: decoded.document,
+        project: codec.format().keeps_document(),
+        losses: decoded.losses,
+    })
 }
 
 /// A format to save in, with a value for each of its options.

@@ -16,7 +16,9 @@ use std::{
 };
 
 use clap::{CommandFactory as _, FromArgMatches as _, builder::PossibleValuesParser};
-use openpaintr_codecs::{CancelToken, Job, OptionKind, OptionSpec, Registry, unsupported_format};
+use openpaintr_codecs::{
+    CancelToken, Job, Loss, OptionKind, OptionSpec, Registry, unsupported_format,
+};
 use openpaintr_core::{Document, LayerProps, Pixel};
 use openpaintr_engine::{
     files::{self, SaveFormat},
@@ -105,6 +107,18 @@ fn report(result: Result<(), Vec<String>>) -> ExitCode {
             }
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Says what was lost reading or writing the file at `path`.
+fn warn(path: &Path, losses: &[Loss]) {
+    for loss in losses {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "warning: {}: {}",
+            path.display(),
+            loss.message().text
+        );
     }
 }
 
@@ -215,7 +229,9 @@ fn values(spec: &OptionSpec) -> String {
 }
 
 fn info(registry: &Registry, args: &InfoArgs) -> Result<(), String> {
-    let (document, _) = files::read_document(registry, &args.input).map_err(about(&args.input))?;
+    let opened = files::read_document(registry, &args.input).map_err(about(&args.input))?;
+    warn(&args.input, &opened.losses);
+    let document = opened.document;
     let info = Info::new(&document);
     let text = if args.json {
         serde_json::to_string_pretty(&info).map_err(|error| error.to_string())?
@@ -337,18 +353,12 @@ fn transform(
                         .set_text(name, value)
                         .map_err(|error| format!("--option {name}={value}: {error}"))?;
                 }
-                let (document, _) =
-                    files::read_document(registry, &input).map_err(about(&input))?;
+                let opened = files::read_document(registry, &input).map_err(about(&input))?;
+                warn(&input, &opened.losses);
+                let document = opened.document;
                 let document = change(document).map_err(about(&input))?;
                 save(&document, &output, &format).map_err(about(&output))?;
-                for loss in format.codec.losses(&document, &format.options) {
-                    let _ = writeln!(
-                        io::stderr().lock(),
-                        "warning: {}: {}",
-                        output.display(),
-                        loss.message().text
-                    );
-                }
+                warn(&output, &format.codec.losses(&document, &format.options));
                 Ok(())
             };
             let result: Result<(), String> = apply();

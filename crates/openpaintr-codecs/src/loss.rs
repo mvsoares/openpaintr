@@ -1,4 +1,4 @@
-//! What a file cannot keep of a document.
+//! What is lost between a file and a document, in either direction.
 
 use openpaintr_core::{Document, Message};
 
@@ -12,16 +12,25 @@ pub enum Loss {
     Lossy,
     Resolution,
     TooLarge,
+    /// Only the first frame of an animation was opened.
+    Animation,
+    /// Only the first page of a file was opened.
+    Pages,
+    /// Samples of more than 8 bits were reduced.
+    Depth,
 }
 
 impl Loss {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::LayersMerged,
         Self::TransparencyRemoved,
         Self::TransparencyReduced,
         Self::Lossy,
         Self::Resolution,
         Self::TooLarge,
+        Self::Animation,
+        Self::Pages,
+        Self::Depth,
     ];
 
     /// The translation key and the English text.
@@ -41,6 +50,9 @@ impl Loss {
             Self::Lossy => ("loss.lossy", "Compression will discard image detail."),
             Self::Resolution => ("loss.resolution", "The print resolution will not be saved."),
             Self::TooLarge => ("loss.too-large", "The image is too large for this format."),
+            Self::Animation => ("loss.animation", "Only the first frame was opened."),
+            Self::Pages => ("loss.pages", "Only the first page was opened."),
+            Self::Depth => ("loss.depth", "Colors were reduced to 8 bits per channel."),
         };
         Message { key, text }
     }

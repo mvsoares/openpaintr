@@ -119,7 +119,7 @@ The commands inspect and edit images without opening the editor. They run the sa
 | `demo <file.pam>` and `demo-png <file.png>` | Write the demonstration image |
 | `formats` | Lists the file formats and their save options |
 
-Save options follow `--option name=value`, once for each, as `formats` lists them, for example `--option compression=high`. When an output cannot keep something, such as the layers, a warning says so on the standard error output; `png` and `pdn` give none.
+Save options follow `--option name=value`, once for each, as `formats` lists them, for example `--option compression=high`. When an input or an output cannot keep something, such as the layers or further frames, a warning says so on the standard error output; `png` and `pdn` give none.
 
 To process several files, replace the output with `--out-dir <directory>` and list the inputs. Each output takes the name of its input and its format, or the one in `--format png|pdn`; `export-layer` writes PNG by default. The directory must exist. A file that fails is reported, and the others are still processed.
 

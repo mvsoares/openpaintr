@@ -113,7 +113,7 @@ Paths start at `crates/`.
 
 1. A module in `openpaintr-codecs/src/` implementing `Codec`, with its `Format` and options, and one line in `Registry::builtin`.
 2. Translation keys for its name and options in every catalog in `translations/`.
-3. Tests of round trips, limits, malformed input, cancellation, and reference files from the program that defines the format.
+3. Reference images from another implementation in `tests/fixtures/images/<extension>/` (see [`make_image_fixtures.py`](../scripts/make_image_fixtures.py)), which the codec tests open and damage at random, and tests of its options, losses, limits, and cancellation.
 4. A new dependency, if any, approved and added to the architecture test and license policy.
 
 Nothing changes in the interface or command line.

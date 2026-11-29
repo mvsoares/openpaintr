@@ -4,7 +4,7 @@
 use std::{io::Write, sync::Arc};
 
 use openpaintr_codecs::{
-    Alpha, Capabilities, Choice, Codec, Decoded, Format, Job, MetadataKinds, OptionKind,
+    Alpha, Capabilities, Choice, Codec, Decoded, Format, Job, Loss, MetadataKinds, OptionKind,
     OptionSpec, Options, Probe, Source,
 };
 
@@ -92,7 +92,7 @@ impl Codec for Flat {
     fn decode(&self, _input: &mut dyn Source, _job: &Job) -> io::Result<Decoded> {
         Ok(Decoded {
             document: Document::new(6, 4)?,
-            losses: Vec::new(),
+            losses: vec![Loss::Animation, Loss::Depth],
         })
     }
 
@@ -128,8 +128,14 @@ fn a_registered_format_appears_in_the_interface() -> io::Result<()> {
     let mut driver = TestDriver::new(Document::new(8, 8)?);
     driver.app.formats = Arc::clone(&registry);
     driver.step();
-    driver.app.open_path(&driver.ctx, input);
+    driver.app.open_path(&driver.ctx, input.clone());
     assert_eq!(driver.app.tab().editor.document.dimensions(), (6, 4));
+    // What the file lost on opening is said, and not as an error.
+    let lost = format!("{} {}", tr("loss.animation"), tr("loss.depth"));
+    let opened = format!("{} {lost}", tr("file-opened"));
+    assert_eq!(driver.app.notice, Some((opened, false)));
+    driver.app.import_layer(&driver.ctx, &input);
+    assert_eq!(driver.app.notice, Some((lost, false)));
     // It keeps no layers, so it is not a project file.
     assert_eq!(driver.app.tab().project_path, None);
 
