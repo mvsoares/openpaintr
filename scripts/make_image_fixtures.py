@@ -156,7 +156,24 @@ def tif():
     rgb.convert("F").save(ROOT / "refused" / "float.tif")
 
 
-FORMATS = {"png": png, "jpg": jpeg, "bmp": bmp, "tga": tga, "tif": tif}
+def gif():
+    rgb = source().convert("RGB")
+    palette = rgb.quantize(32)
+    save("gif", "static.gif", palette)
+    save("gif", "interlaced.gif", palette, interlace=True)
+    save("gif", "transparent.gif", palette, transparency=3)
+    # Of an animation, the first frame opens.
+    frames = [palette.rotate(angle) for angle in (0, 90, 180)]
+    save("gif", "animated.gif", frames[0], save_all=True, append_images=frames[1:], duration=100, loop=0)
+
+
+def apng():
+    rgba = source()
+    frames = [rgba, rgba.rotate(180), rgba.rotate(90)]
+    save("png", "animated.png", rgba, expected=rgba, save_all=True, append_images=frames[1:], duration=100, loop=0)
+
+
+FORMATS = {"png": png, "jpg": jpeg, "bmp": bmp, "tga": tga, "tif": tif, "gif": gif, "apng": apng}
 
 
 if __name__ == "__main__":

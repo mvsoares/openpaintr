@@ -272,3 +272,89 @@ fn few_colors_keep_their_transparency() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn gif_keeps_256_colors_and_one_bit_of_transparency() -> io::Result<()> {
+    let gif = codec("openpaintr.gif");
+    let document = sample()?;
+    // The right half is half transparent: opaque at the default threshold, and
+    // gone above it.
+    for (threshold, alpha) in [("128", 255), ("129", 0), ("0", 255)] {
+        let bytes = write(&*gif, &document, &[("threshold", threshold)])?;
+        let found = read(&*gif, &bytes)?.document.composite()?;
+        assert_eq!(found[0].0[3], 255, "{threshold}");
+        assert_eq!(found[SIDE.0 as usize - 1].0[3], alpha, "{threshold}");
+    }
+    let dithered = |level| write(&*gif, &document, &[("dithering", level)]);
+    assert_ne!(dithered("0")?, dithered("8")?);
+    assert_eq!(
+        losses(&*gif, &document, &[]),
+        [
+            Loss::LayersMerged,
+            Loss::TransparencyReduced,
+            Loss::Resolution,
+            Loss::Colors
+        ]
+    );
+    // Few colors are exact.
+    let mut flat = Document::new(9, 9)?;
+    flat.fill_layer(0, Pixel([12, 200, 99, 255]))?;
+    let found = read(&*gif, &write(&*gif, &flat, &[])?)?;
+    assert_eq!(found.document.composite()?, flat.composite()?);
+    assert_eq!(found.losses, []);
+    Ok(())
+}
+
+#[test]
+fn png_writes_a_palette() -> io::Result<()> {
+    let png = codec("openpaintr.png");
+    let document = sample()?;
+    let set = [("depth", "palette")];
+    let indexed = write(&*png, &document, &set)?;
+    // The header's color type: indexed.
+    assert_eq!(indexed[25], 3);
+    let found = read(&*png, &indexed)?.document.composite()?;
+    assert!(found.iter().all(|pixel| matches!(pixel.0[3], 0 | 255)));
+    assert_eq!(
+        losses(&*png, &document, &set),
+        [
+            Loss::LayersMerged,
+            Loss::Resolution,
+            Loss::TransparencyReduced,
+            Loss::Colors
+        ]
+    );
+    // Few opaque colors and transparency are exact.
+    let colors = [
+        Pixel([255, 0, 0, 255]),
+        Pixel([0, 0, 0, 0]),
+        Pixel([1, 2, 3, 255]),
+    ];
+    let pixels: Vec<_> = (0..60).map(|index| colors[index % 3]).collect();
+    let few = Document::from_pixels(10, 6, pixels, None)?;
+    let found = read(&*png, &write(&*png, &few, &set)?)?
+        .document
+        .composite()?;
+    for (found, wanted) in found.iter().zip(few.composite()?) {
+        assert!(*found == wanted || (found.0[3] == 0 && wanted.0[3] == 0));
+    }
+    Ok(())
+}
+
+#[test]
+fn animations_open_their_first_image_and_say_so() -> io::Result<()> {
+    for (id, name) in [
+        ("openpaintr.gif", "gif/animated.gif"),
+        ("openpaintr.png", "png/animated.png"),
+    ] {
+        let format = codec(id);
+        assert_eq!(
+            read(&*format, &fixture(name)?)?.losses,
+            [Loss::Animation],
+            "{id}"
+        );
+    }
+    let gif = codec("openpaintr.gif");
+    assert_eq!(read(&*gif, &fixture("gif/static.gif")?)?.losses, []);
+    Ok(())
+}

@@ -272,7 +272,7 @@ const FORMATS: &str = "\
 Paint.NET document (.pdn): read, write\n  \
 --option compression=<1 to 9> [default: 1]\n\
 PNG image (.png): read, write\n  \
---option depth=rgba32|rgb24-white|rgb24-black [default: rgba32]\n  \
+--option depth=rgba32|rgb24-white|rgb24-black|palette [default: rgba32]\n  \
 --option compression=none|fast|balanced|high [default: balanced]\n\
 JPEG image (.jpg, .jpeg, .jpe, .jfif): read, write\n  \
 --option quality=<1 to 100> [default: 90]\n  \
@@ -287,4 +287,7 @@ TGA image (.tga): read, write\n  \
 --option background=#rrggbb [default: #ffffff]\n\
 TIFF image (.tif, .tiff): read, write\n  \
 --option compression=none|lzw|deflate|packbits [default: lzw]\n\
+GIF image (.gif): read, write\n  \
+--option dithering=<0 to 8> [default: 7]\n  \
+--option threshold=<0 to 255> [default: 128]\n\
 ";

@@ -1449,6 +1449,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "jflib-img-gif"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23fb21c76105072bfc52e107235bc3f7105adaa0dd5ca1ffabe659a2ec73c1a8"
+dependencies = [
+ "jflib-gfx",
+ "jflib-img-core",
+ "jflib-rt",
+ "jflib-simd",
+]
+
+[[package]]
 name = "jflib-img-jpeg"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2167,6 +2179,7 @@ dependencies = [
  "jflib-gfx",
  "jflib-img-bmp",
  "jflib-img-core",
+ "jflib-img-gif",
  "jflib-img-jpeg",
  "jflib-img-tga",
  "jflib-img-tiff",

@@ -6,8 +6,8 @@ use std::{
 };
 
 use crate::{
-    BmpCodec, Codec, Decoded, Job, JpegCodec, PdnCodec, PngCodec, Probe, Source, TgaCodec,
-    TiffCodec, unsupported_format,
+    BmpCodec, Codec, Decoded, GifCodec, Job, JpegCodec, PdnCodec, PngCodec, Probe, Source,
+    TgaCodec, TiffCodec, unsupported_format,
 };
 
 /// Bytes that codecs see to recognize a file.
@@ -35,6 +35,7 @@ impl Registry {
                 Arc::new(BmpCodec),
                 Arc::new(TgaCodec),
                 Arc::new(TiffCodec),
+                Arc::new(GifCodec),
             ],
         }
     }

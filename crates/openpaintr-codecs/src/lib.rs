@@ -9,6 +9,7 @@
 mod bmp;
 mod codec;
 mod format;
+mod gif;
 mod jflib;
 mod jpeg;
 mod loss;
@@ -23,6 +24,7 @@ mod tiff;
 pub use bmp::BmpCodec;
 pub use codec::{Codec, Decoded, Job, Probe, Source};
 pub use format::{Alpha, Capabilities, Format, MetadataKinds};
+pub use gif::GifCodec;
 pub use jpeg::JpegCodec;
 pub use loss::{Loss, losses_of};
 pub use messages::{invalid_option, unsupported_format};

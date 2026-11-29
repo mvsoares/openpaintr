@@ -21,7 +21,7 @@ const FORMAT: Format = Format {
         layers: false,
         blend_modes: false,
         alpha: Alpha::Full,
-        // Animated PNG is refused.
+        // Only the first image of an animation opens.
         animation: false,
         lossy: false,
         // The resolution is read, and not yet written.
@@ -42,6 +42,9 @@ const DEPTHS: [(&str, PngDepth); 3] = [
     ("rgb24-white", PngDepth::Rgb24White),
     ("rgb24-black", PngDepth::Rgb24Black),
 ];
+
+/// The depth that stores a palette of 256 colors.
+const PALETTE: &str = "palette";
 
 const COMPRESSIONS: [(&str, PngCompression); 4] = [
     ("none", PngCompression::None),
@@ -68,6 +71,10 @@ const OPTIONS: &[OptionSpec] = &[
                 Choice {
                     value: DEPTHS[2].0,
                     label_key: "png-rgb-black",
+                },
+                Choice {
+                    value: PALETTE,
+                    label_key: "png-palette",
                 },
             ],
             default: "rgba32",
@@ -127,11 +134,13 @@ impl Codec for PngCodec {
     }
 
     fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
-        let document = Document::read_png_within(input, &job.limits, job.cancel)?;
-        Ok(Decoded {
-            document,
-            losses: Vec::new(),
-        })
+        let (document, animated) = Document::read_png_within(input, &job.limits, job.cancel)?;
+        let losses = if animated {
+            vec![Loss::Animation]
+        } else {
+            Vec::new()
+        };
+        Ok(Decoded { document, losses })
     }
 
     fn options(&self) -> &[OptionSpec] {
@@ -145,6 +154,10 @@ impl Codec for PngCodec {
         output: &mut dyn Write,
         job: &Job,
     ) -> io::Result<()> {
+        if options.choice("depth")? == PALETTE {
+            let compression = chosen(options, "compression", &COMPRESSIONS)?;
+            return document.write_png_palette(output, compression, job.cancel);
+        }
         document.write_png_cancellable(
             output,
             chosen(options, "depth", &DEPTHS)?,
@@ -155,7 +168,11 @@ impl Codec for PngCodec {
     }
 
     fn preview(&self, options: &Options, pixels: &mut [Pixel]) {
-        if let Ok(depth) = chosen(options, "depth", &DEPTHS) {
+        if options.choice("depth").is_ok_and(|depth| depth == PALETTE) {
+            for pixel in pixels {
+                pixel.0[3] = if pixel.0[3] < 128 { 0 } else { 255 };
+            }
+        } else if let Ok(depth) = chosen(options, "depth", &DEPTHS) {
             for pixel in pixels {
                 *pixel = depth.flatten_pixel(*pixel);
             }
@@ -166,6 +183,9 @@ impl Codec for PngCodec {
         let mut losses = losses_of(&FORMAT, document);
         if chosen(options, "depth", &DEPTHS).is_ok_and(|depth| depth.background().is_some()) {
             losses.push(Loss::TransparencyRemoved);
+        }
+        if options.choice("depth").is_ok_and(|depth| depth == PALETTE) {
+            losses.extend([Loss::TransparencyReduced, Loss::Colors]);
         }
         losses
     }

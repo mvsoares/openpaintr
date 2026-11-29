@@ -47,6 +47,7 @@ const RULES: &[Rule] = &[
             "jflib-gfx",
             "jflib-img-bmp",
             "jflib-img-core",
+            "jflib-img-gif",
             "jflib-img-jpeg",
             "jflib-img-tga",
             "jflib-img-tiff",

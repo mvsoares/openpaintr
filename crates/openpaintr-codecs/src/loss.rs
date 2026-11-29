@@ -18,10 +18,12 @@ pub enum Loss {
     Pages,
     /// Samples of more than 8 bits were reduced.
     Depth,
+    /// A save keeps at most 256 colors.
+    Colors,
 }
 
 impl Loss {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::LayersMerged,
         Self::TransparencyRemoved,
         Self::TransparencyReduced,
@@ -31,6 +33,7 @@ impl Loss {
         Self::Animation,
         Self::Pages,
         Self::Depth,
+        Self::Colors,
     ];
 
     /// The translation key and the English text.
@@ -50,6 +53,7 @@ impl Loss {
             Self::Lossy => ("loss.lossy", "Compression will discard image detail."),
             Self::Resolution => ("loss.resolution", "The print resolution will not be saved."),
             Self::TooLarge => ("loss.too-large", "The image is too large for this format."),
+            Self::Colors => ("loss.colors", "Colors will be reduced to 256."),
             Self::Animation => ("loss.animation", "Only the first frame was opened."),
             Self::Pages => ("loss.pages", "Only the first page was opened."),
             Self::Depth => ("loss.depth", "Colors were reduced to 8 bits per channel."),

@@ -1,5 +1,7 @@
 use std::io::{self, BufRead, Seek, Write};
 
+use gfx::{FMT_ARGB, Surface};
+use img_core::{ImgOpt, quantize};
 use png::{BitDepth, ColorType, Compression, Decoder, Encoder, Limits, Transformations, Unit};
 
 use crate::{
@@ -81,6 +83,8 @@ pub struct DecodedPng {
     pub height: u32,
     pub pixels: Vec<Pixel>,
     pub dpi: Option<(f64, f64)>,
+    /// Whether the file is an animation, of which these are the first image.
+    pub animated: bool,
 }
 
 pub fn decode_png_rgba(input: impl BufRead + Seek) -> io::Result<DecodedPng> {
@@ -105,12 +109,8 @@ fn decode_png_within(
     // The header alone decides how much is allocated below.
     check_image_dimensions(reader.info().width, reader.info().height, 1)?;
     limits.check_image(reader.info().width, reader.info().height, 1)?;
-    if reader.info().animation_control.is_some() {
-        return Err(crate::Diagnostic::io(
-            io::ErrorKind::Unsupported,
-            msg::ANIMATED_PNG,
-        ));
-    }
+    // Of an animation, the first image is read.
+    let animated = reader.info().animation_control.is_some();
 
     let size = reader
         .output_buffer_size()
@@ -150,6 +150,7 @@ fn decode_png_within(
             )
         });
     Ok(DecodedPng {
+        animated,
         width: frame.width,
         height: frame.height,
         pixels,
@@ -160,20 +161,80 @@ fn decode_png_within(
 impl Document {
     pub fn read_png(input: impl BufRead + Seek) -> io::Result<Self> {
         Self::read_png_within(input, &ReadLimits::default(), &CancelToken::new())
+            .map(|(document, _)| document)
     }
 
-    /// [`Self::read_png`] under stricter limits, stopping when cancelled.
+    /// [`Self::read_png`] under stricter limits, stopping when cancelled. The
+    /// second value tells whether the file is an animation.
     pub fn read_png_within(
         input: impl BufRead + Seek,
         limits: &ReadLimits,
         cancel: &CancelToken,
-    ) -> io::Result<Self> {
+    ) -> io::Result<(Self, bool)> {
         let decoded = decode_png_within(input, limits, cancel)?;
         let mut document = Self::from_layer_pixels(decoded.width, decoded.height, decoded.pixels)?;
         if let Some((dpi_x, dpi_y)) = decoded.dpi {
             document.pdn_metadata = PdnMetadata::with_dpi(dpi_x, dpi_y);
         }
-        Ok(document)
+        Ok((document, decoded.animated))
+    }
+
+    /// Writes the composite with a palette of at most 256 colors, where a
+    /// color is either opaque or transparent, stopping when cancelled.
+    pub fn write_png_palette(
+        &self,
+        output: impl Write,
+        compression: PngCompression,
+        cancel: &CancelToken,
+    ) -> io::Result<()> {
+        cancel.check()?;
+        let mut bytes = try_vec_with_capacity(self.width as usize * self.height as usize * 4)?;
+        for pixel in self.composite()? {
+            bytes.extend_from_slice(&pixel.to_bgra());
+        }
+        let side = |value: u32| i32::try_from(value).map_err(|_| crate::image_too_large());
+        let surface = Surface {
+            px: bytes,
+            w: side(self.width)?,
+            h: side(self.height)?,
+            stride: side(self.width * 4)?,
+            fmt: FMT_ARGB,
+            ..Surface::default()
+        };
+        // Full error diffusion, and half transparency as the threshold.
+        let options = ImgOpt {
+            dither: 9,
+            athresh: 129,
+            ..ImgOpt::default()
+        };
+        let mut palette = [0_u32; 256];
+        let (colors, transparent, indices) =
+            quantize::quantize_alloc(&surface, 256, quantize::opt_qcfg(&options), &mut palette)
+                .ok_or_else(|| io::Error::from(io::ErrorKind::OutOfMemory))?;
+        cancel.check()?;
+        let entries = &palette[..(colors as usize).min(palette.len())];
+        let mut encoder = Encoder::new(output, self.width, self.height);
+        encoder.set_color(ColorType::Indexed);
+        encoder.set_depth(BitDepth::Eight);
+        encoder.set_compression(compression.into_png());
+        let rgb: Vec<u8> = entries
+            .iter()
+            .flat_map(|color| {
+                let [_, red, green, blue] = color.to_be_bytes();
+                [red, green, blue]
+            })
+            .collect();
+        encoder.set_palette(rgb);
+        if let Ok(transparent) = usize::try_from(transparent) {
+            // Entries up to the transparent one; the others are opaque.
+            let mut alphas = vec![255; transparent + 1];
+            alphas[transparent] = 0;
+            encoder.set_trns(alphas);
+        }
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&indices)?;
+        writer.finish()?;
+        Ok(())
     }
 
     pub fn write_png(&self, output: impl Write) -> io::Result<()> {

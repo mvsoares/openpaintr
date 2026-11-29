@@ -26,7 +26,6 @@ macro_rules! messages {
 /// Core error messages, one entry per localization key.
 pub(crate) mod msg {
     messages! {
-        ANIMATED_PNG = "error.animated-png" => "Animated PNG is not supported yet.";
         CANCELLED = "error.cancelled" => "The operation was cancelled.";
         EMPTY_CANVAS = "error.empty-canvas" => "The canvas is empty.";
         FILE_TOO_LARGE = "error.file-too-large" => "The file is too large.";

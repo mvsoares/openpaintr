@@ -177,7 +177,7 @@ fn a_registered_format_works_in_every_command() -> io::Result<()> {
         run(&[
             &word("convert"),
             &word("--format"),
-            &word("gif"),
+            &word("xyz"),
             &word("--out-dir"),
             &path("out"),
             &path("in.flat")

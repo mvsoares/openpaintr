@@ -13,6 +13,7 @@ parallel = ["openpaintr-core/parallel"]
 openpaintr-core.workspace = true
 jflib-gfx.workspace = true
 jflib-img-core.workspace = true
+jflib-img-gif.workspace = true
 jflib-img-jpeg.workspace = true
 jflib-img-bmp.workspace = true
 jflib-img-tga.workspace = true
