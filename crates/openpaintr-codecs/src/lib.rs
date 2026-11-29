@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+mod bmp;
 mod codec;
 mod format;
 mod jflib;
@@ -16,7 +17,9 @@ mod options;
 mod pdn;
 mod png;
 mod registry;
+mod tga;
 
+pub use bmp::BmpCodec;
 pub use codec::{Codec, Decoded, Job, Probe, Source};
 pub use format::{Alpha, Capabilities, Format, MetadataKinds};
 pub use jpeg::JpegCodec;
@@ -27,6 +30,7 @@ pub use options::{Choice, OptionKind, OptionSpec, Options, Value};
 pub use pdn::PdnCodec;
 pub use png::PngCodec;
 pub use registry::Registry;
+pub use tga::TgaCodec;
 
 /// Shows over the option `background` what a save without transparency would.
 fn flatten_preview(options: &Options, pixels: &mut [openpaintr_core::Pixel]) {

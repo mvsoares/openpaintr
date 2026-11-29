@@ -133,3 +133,49 @@ fn jpeg_writes_its_quality_color_detail_and_background() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn bmp_and_tga_write_32_or_24_bits() -> io::Result<()> {
+    let document = sample()?;
+    for (id, keeps_resolution) in [("openpaintr.bmp", true), ("openpaintr.tga", false)] {
+        let format = codec(id);
+        let full = write(&*format, &document, &[])?;
+        let decoded = read(&*format, &full)?;
+        assert_eq!(decoded.losses, [], "{id}");
+        assert_eq!(decoded.document.composite()?, document.composite()?, "{id}");
+        if keeps_resolution {
+            close_resolution(&decoded.document);
+        }
+        let set = [("depth", "24"), ("background", "#102030")];
+        let opaque = write(&*format, &document, &set)?;
+        assert!(opaque.len() < full.len(), "{id}");
+        assert_eq!(
+            worst(&read(&*format, &opaque)?.document, over([16, 32, 48]))?,
+            0,
+            "{id}"
+        );
+        let resolution = (!keeps_resolution).then_some(Loss::Resolution);
+        let common: Vec<_> = [Loss::LayersMerged].into_iter().chain(resolution).collect();
+        assert_eq!(losses(&*format, &document, &[]), common, "{id}");
+        let mut with_depth = common;
+        with_depth.push(Loss::TransparencyRemoved);
+        assert_eq!(losses(&*format, &document, &set), with_depth, "{id}");
+    }
+    // Runs of one color shrink with run-length encoding.
+    let tga = codec("openpaintr.tga");
+    let mut flat = Document::new(40, 30)?;
+    flat.fill_layer(0, Pixel([9, 8, 7, 255]))?;
+    let packed = write(&*tga, &flat, &[])?;
+    let plain = write(&*tga, &flat, &[("rle", "false")])?;
+    assert!(
+        packed.len() * 4 < plain.len(),
+        "{} {}",
+        packed.len(),
+        plain.len()
+    );
+    assert_eq!(
+        read(&*tga, &plain)?.document.composite()?,
+        flat.composite()?
+    );
+    Ok(())
+}

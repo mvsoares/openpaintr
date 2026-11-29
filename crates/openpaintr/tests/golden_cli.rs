@@ -278,4 +278,11 @@ JPEG image (.jpg, .jpeg, .jpe, .jfif): read, write\n  \
 --option quality=<1 to 100> [default: 90]\n  \
 --option chroma=420|444 [default: 420]\n  \
 --option background=#rrggbb [default: #ffffff]\n\
+BMP image (.bmp, .dib, .rle): read, write\n  \
+--option depth=32|24 [default: 32]\n  \
+--option background=#rrggbb [default: #ffffff]\n\
+TGA image (.tga): read, write\n  \
+--option depth=32|24 [default: 32]\n  \
+--option rle=true|false [default: true]\n  \
+--option background=#rrggbb [default: #ffffff]\n\
 ";

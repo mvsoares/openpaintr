@@ -78,9 +78,11 @@ fn seeds(codec: &dyn Codec) -> io::Result<Vec<Vec<u8>>> {
     for folder in folders.iter().filter(|folder| folder.is_dir()) {
         for entry in fs::read_dir(folder)? {
             let path = entry?.path();
-            if path.extension().is_some_and(|ext| ext == extension)
-                && fs::metadata(&path)?.len() <= LARGEST_SEED
-            {
+            let own = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| codec.format().has_extension(ext));
+            if own && fs::metadata(&path)?.len() <= LARGEST_SEED {
                 paths.push(path);
             }
         }

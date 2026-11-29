@@ -11,7 +11,63 @@ use img_core::{
 use openpaintr_core::{Document, MAX_PIXELS, Pixel, check_image_dimensions, try_vec_with_capacity};
 
 use crate::messages::{invalid_image, unsupported_variant};
-use crate::{Decoded, Job, Loss, Source, invalid_option};
+use crate::{Choice, Decoded, Job, Loss, OptionKind, OptionSpec, Options, Source, invalid_option};
+
+/// Whether a file keeps transparency, in 32 bits, or not, in 24.
+pub(crate) const DEPTH: OptionSpec = OptionSpec {
+    key: "depth",
+    label_key: "color-depth",
+    heading_key: None,
+    kind: OptionKind::Choice {
+        choices: &[
+            Choice {
+                value: "32",
+                label_key: "png-rgba32",
+            },
+            Choice {
+                value: "24",
+                label_key: "depth-24",
+            },
+        ],
+        default: "32",
+    },
+};
+
+/// The color behind transparency, in files that keep none.
+pub(crate) const BACKGROUND: OptionSpec = OptionSpec {
+    key: "background",
+    label_key: "background-color",
+    heading_key: None,
+    kind: OptionKind::Color {
+        default: [255, 255, 255],
+    },
+};
+
+pub(crate) const DEPTH_OPTIONS: &[OptionSpec] = &[DEPTH, BACKGROUND];
+
+/// The bits per pixel that [`DEPTH`] asks for, and the background to flatten
+/// onto when they hold no transparency.
+pub(crate) fn depth(options: &Options) -> io::Result<(u32, Option<[u8; 3]>)> {
+    let bits: u32 = options
+        .choice("depth")?
+        .parse()
+        .map_err(|_| invalid_option())?;
+    let background = options.color("background")?;
+    Ok((bits, (bits == 24).then_some(background)))
+}
+
+pub(crate) fn preview_depth(options: &Options, pixels: &mut [Pixel]) {
+    if depth(options).is_ok_and(|(_, background)| background.is_some()) {
+        crate::flatten_preview(options, pixels);
+    }
+}
+
+/// Adds the transparency that 24 bits do not keep.
+pub(crate) fn depth_losses(options: &Options, losses: &mut Vec<Loss>) {
+    if depth(options).is_ok_and(|(_, background)| background.is_some()) {
+        losses.push(Loss::TransparencyRemoved);
+    }
+}
 
 /// A reader of JFLib: the file, the surface to fill, options, and what it found.
 pub(crate) type Decoder = fn(&[u8], &mut Surface, &ImgDec, &mut ImgMeta) -> i32;

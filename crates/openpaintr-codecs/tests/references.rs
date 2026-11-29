@@ -51,11 +51,13 @@ fn reference_images_open_with_their_pixels() -> io::Result<()> {
             let side = |at: usize| u32::from_le_bytes([0, 1, 2, 3].map(|i| expected[at + i]));
             let cancel = CancelToken::new();
             let extension = path.extension().and_then(|ext| ext.to_str());
-            let (found, decoded) = registry.decode(
-                &mut Cursor::new(fs::read(&path)?),
-                extension,
-                &Job::new(&cancel),
-            )?;
+            let (found, decoded) = registry
+                .decode(
+                    &mut Cursor::new(fs::read(&path)?),
+                    extension,
+                    &Job::new(&cancel),
+                )
+                .map_err(|error| io::Error::new(error.kind(), format!("{name}: {error}")))?;
             assert_eq!(found.format().id, format.id, "{name}");
             let document = decoded.document;
             assert_eq!(document.dimensions(), (side(0), side(4)), "{name}");

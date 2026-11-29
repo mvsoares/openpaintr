@@ -43,7 +43,13 @@ const RULES: &[Rule] = &[
     Rule {
         name: "openpaintr-codecs",
         internal: &["openpaintr-core"],
-        external: Some(&["jflib-gfx", "jflib-img-core", "jflib-img-jpeg"]),
+        external: Some(&[
+            "jflib-gfx",
+            "jflib-img-bmp",
+            "jflib-img-core",
+            "jflib-img-jpeg",
+            "jflib-img-tga",
+        ]),
         headless: true,
     },
     Rule {

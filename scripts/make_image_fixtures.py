@@ -75,7 +75,53 @@ def jpeg():
     save("jpg", "sideways.jpg", rgb, expected=upright, quality=92, exif=exif.tobytes())
 
 
-FORMATS = {"png": png, "jpg": jpeg}
+def bmp():
+    rgba = source()
+    rgb = rgba.convert("RGB")
+    save("bmp", "rgb.bmp", rgb)
+    save("bmp", "rgba.bmp", rgba)
+    save("bmp", "gray.bmp", rgb.convert("L"))
+    save("bmp", "palette.bmp", rgb.quantize(32))
+    save("bmp", "black-and-white.bmp", rgb.convert("1"))
+    # A bitmap without its file header, as .dib files may be.
+    directory = ROOT / "bmp"
+    plain = (directory / "rgb.bmp").read_bytes()
+    (directory / "headerless.dib").write_bytes(plain[14:])
+    (directory / "headerless.dib.rgba").write_bytes((directory / "rgb.bmp.rgba").read_bytes())
+    # Run-length encoded, which Pillow does not write: each row is runs of a
+    # palette index.
+    palette = [(0, 0, 0), (220, 40, 30), (30, 200, 60), (40, 60, 210)]
+    rows = [[(x // 5 + y // 3) % 4 for x in range(WIDTH)] for y in range(HEIGHT)]
+    data = bytearray()
+    for row in reversed(rows):
+        x = 0
+        while x < WIDTH:
+            run = 1
+            while x + run < WIDTH and row[x + run] == row[x]:
+                run += 1
+            data += bytes((run, row[x]))
+            x += run
+        data += b"\x00\x00"
+    data += b"\x00\x01"
+    colors = b"".join(bytes((blue, green, red, 0)) for red, green, blue in palette)
+    offset = 14 + 40 + len(colors)
+    header = struct.pack("<2sIHHI", b"BM", offset + len(data), 0, 0, offset)
+    info = struct.pack("<IiiHHIIiiII", 40, WIDTH, HEIGHT, 1, 8, 1, len(data), 0, 0, 4, 0)
+    (directory / "runs.rle").write_bytes(header + info + colors + bytes(data))
+    pixels = bytes(value for row in rows for index in row for value in (*palette[index], 255))
+    (directory / "runs.rle.rgba").write_bytes(struct.pack("<II", WIDTH, HEIGHT) + pixels)
+
+
+def tga():
+    rgba = source()
+    rgb = rgba.convert("RGB")
+    images = {"rgb": rgb, "rgba": rgba, "gray": rgb.convert("L"), "palette": rgb.quantize(32)}
+    for name, image in images.items():
+        save("tga", f"{name}.tga", image)
+        save("tga", f"{name}-rle.tga", image, compression="tga_rle")
+
+
+FORMATS = {"png": png, "jpg": jpeg, "bmp": bmp, "tga": tga}
 
 
 if __name__ == "__main__":

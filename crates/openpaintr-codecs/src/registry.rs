@@ -6,7 +6,8 @@ use std::{
 };
 
 use crate::{
-    Codec, Decoded, Job, JpegCodec, PdnCodec, PngCodec, Probe, Source, unsupported_format,
+    BmpCodec, Codec, Decoded, Job, JpegCodec, PdnCodec, PngCodec, Probe, Source, TgaCodec,
+    unsupported_format,
 };
 
 /// Bytes that codecs see to recognize a file.
@@ -27,7 +28,13 @@ impl Registry {
     /// The formats that come with the program.
     pub fn builtin() -> Self {
         Self {
-            codecs: vec![Arc::new(PdnCodec), Arc::new(PngCodec), Arc::new(JpegCodec)],
+            codecs: vec![
+                Arc::new(PdnCodec),
+                Arc::new(PngCodec),
+                Arc::new(JpegCodec),
+                Arc::new(BmpCodec),
+                Arc::new(TgaCodec),
+            ],
         }
     }
 

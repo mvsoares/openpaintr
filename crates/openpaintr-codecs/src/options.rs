@@ -137,6 +137,14 @@ impl Options {
         }
     }
 
+    /// Whether the option `key` is on.
+    pub fn toggle(&self, key: &str) -> io::Result<bool> {
+        match self.get(key) {
+            Some(Value::Toggle(on)) => Ok(*on),
+            _ => Err(invalid_option()),
+        }
+    }
+
     /// The color set for `key`.
     pub fn color(&self, key: &str) -> io::Result<[u8; 3]> {
         match self.get(key) {
