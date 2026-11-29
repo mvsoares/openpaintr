@@ -1,6 +1,6 @@
 # File format registry: design note
 
-Status: **proposed, awaiting the project owner's approval.** No product code has changed. The proposed item comes before [architecture plan item 6.3](architecture-improvement-plan.md#63-asynchronous-io) (asynchronous I/O), which builds on it.
+Status: **approved by the project owner**, with the recommended answers to the four questions below. The item comes before [architecture plan item 6.3](architecture-improvement-plan.md#63-asynchronous-io) (asynchronous I/O), which builds on it.
 
 ## Goal
 
@@ -199,7 +199,7 @@ To be decided by the **Common formats** item, after testing quality, malformed i
 
 PNG stays on the `png` crate, so today's files do not change.
 
-## Proposed item
+## The item
 
 **6.6 File format registry** (before 6.3). Crates: a new `openpaintr-codecs`, plus `engine`, `cli`, and `gui`. Architecture rules A1, A2, A3, B1, D1 to D5, E1, E2, and F1.
 
@@ -221,11 +221,13 @@ The clipboard keeps reading copied JPEG files with its current library until the
 
 **Out of scope:** new formats, plugin codecs, color management, and moving the PDN and PNG code out of the core.
 
-## Decisions requested
+## Decisions
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 | --- | --- | --- |
 | 1 | A new crate, or modules in the core? | New crate: the core's dependencies stay small and formats can be left out of a build |
 | 2 | Recognize files by content instead of extension? | Yes, accepting the two changed behaviors above |
 | 3 | Keep **Save** for formats that preserve the document and **Export** for the others, or offer every format in **Save As** with its losses? | Keep the distinction: it is today's behavior, and it protects layers from being lost by saving |
 | 4 | Add item 6.6 to the plan and a **File format registry** item to phase 4 of the roadmap, before **Common formats**? | Yes |
+
+Question 2 accepts the two behaviors that change.

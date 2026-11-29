@@ -467,6 +467,20 @@ This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend")
 - **Commit:** blend results with the selection's own `TMask` coverage (decision 2).
 - **Tests:** malicious packages (ZIP bomb, path traversal, infinite loop, memory exhaustion).
 
+### 6.6 File format registry
+
+- **Problem.** Reading assumes that a file is PDN or else PNG, saving is a two-variant enum, and the interface and command line each describe the formats themselves. Every format of roadmap phase 4 would change all of them, and so would the background jobs of item 6.3.
+- **Change.** Following the approved [design note](codec-design.md), a new headless crate, `openpaintr-codecs`, between the core and the engine, holds a codec interface and a registry. Each format declares its description, capabilities, and options, and reads and writes streams with limits, cancellation, and optional progress. Files are recognized by their content. **Save** stays for formats that keep the document and **Export** for the others.
+  1. Golden tests of every current open, import, save, and export path (rule F1).
+  2. The crate, interface, registry, and PDN and PNG adapters, with the architecture document and test.
+  3. The engine, command line, and clipboard use the registry.
+  4. The interface builds its filters and save dialog from the registry, with the list of losses.
+- **Acceptance.**
+  - PDN and PNG files are byte-identical to the earlier ones for every option, and the golden tests pass.
+  - A format registered only by a test appears in the open filters, in the save dialog with its options and losses, and in the command line, with no change to them.
+  - A file is recognized by its content. Limits and cancellation are tested through the interface for both formats.
+  - New text is translated in every catalog.
+
 ---
 
 ## Sequencing
@@ -477,12 +491,13 @@ This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend")
 4. **Stage 3.**
 5. **Stage 4:** 4.1, then 4.2 and 4.3, then 4.4.
 6. **Stage 5:** 5.1 steps 2 and 3, 5.2 to 5.5, then 5.6 (including the CLI crate), then 5.7.
-7. **Stage 6:** 6.4 can start at any point in phase 4. 6.1 to 6.3 follow Stage 5. 6.5 comes with phase 5.
+7. **Stage 6:** 6.4 can start at any point in phase 4. 6.1 to 6.3 follow Stage 5, with 6.6 before 6.3. 6.5 comes with phase 5.
 
 ### Mapping to the roadmap
 
 | Roadmap item | Plan items |
 | --- | --- |
+| Phase 4 — File format registry | 6.6 |
 | Phase 4 — Performance | 0.3, Stage 2, Stage 4, 6.2, 6.4 |
 | Phase 4 — Desktop and support | 1.4, 5.3, 6.3 |
 | Phase 5 — Shared infrastructure and plugin engine (prerequisites) | 5.5, 5.6, 6.1, 6.5 |
@@ -526,3 +541,4 @@ This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend")
 - [ ] 6.3 Asynchronous I/O
 - [ ] 6.4 `wgpu` renderer with `glow` fallback
 - [ ] 6.5 Plugin host hardening checklist
+- [ ] 6.6 File format registry
