@@ -199,8 +199,13 @@ impl Codec for PngCodec {
         if meta::png::drops_chunks(document) && !losses.contains(&Loss::Metadata) {
             losses.push(Loss::Metadata);
         }
-        if meta::thumbnail_stays_old(document) {
+        if meta::png::has_trailer(document) && !document.has_source_picture()
+            || meta::thumbnail_stays_old(document)
+        {
             losses.push(Loss::StalePreview);
+        }
+        if meta::maker_note_moved(document.metadata()) {
+            losses.push(Loss::MakerNote);
         }
         losses
     }

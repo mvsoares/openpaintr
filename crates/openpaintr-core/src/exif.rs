@@ -170,18 +170,25 @@ impl Tree {
     ) -> Option<Self> {
         let (entries, _) = tiff.directory(at)?;
         let mut tree = Self::default();
+        let mut followed = Vec::new();
         for entry in entries {
             let pointer = matches!(
                 entry.tag,
                 EXIF_DIRECTORY | GPS_DIRECTORY | INTEROP_DIRECTORY
             );
             if pointer {
+                // Each kind once, so that directories pointing to one another
+                // are read a few times at most.
                 if depth < 2
+                    && !followed.contains(&entry.tag)
                     && let Some(at) = tiff.number(&entry)
-                    && let Some(child) =
-                        Self::read_level(tiff, at as usize, &|_| false, depth + 1, budget)
                 {
-                    tree.children.push((entry.tag, child));
+                    followed.push(entry.tag);
+                    if let Some(child) =
+                        Self::read_level(tiff, at as usize, &|_| false, depth + 1, budget)
+                    {
+                        tree.children.push((entry.tag, child));
+                    }
                 }
                 continue;
             }

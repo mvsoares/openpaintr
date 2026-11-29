@@ -2,7 +2,9 @@
 
 use std::io;
 
-use openpaintr_core::{Block, BlockFormat, BlockPlace, Document, Metadata};
+use openpaintr_core::{
+    Block, BlockFormat, BlockPlace, Document, MAX_BLOCKS, MAX_METADATA_BLOCK, Metadata,
+};
 
 use crate::Loss;
 
@@ -23,25 +25,33 @@ struct Chunk<'a> {
 }
 
 /// The chunks of a file, up to its end chunk or the first that is cut short.
-fn chunks(bytes: &[u8]) -> Vec<Chunk<'_>> {
-    let mut chunks = Vec::new();
+fn chunks(bytes: &[u8]) -> impl Iterator<Item = Chunk<'_>> {
     let mut rest = bytes.get(SIGNATURE.len()..).unwrap_or_default();
-    while let Some((&length, tail)) = rest.split_first_chunk::<4>() {
+    std::iter::from_fn(move || {
+        let (&length, tail) = rest.split_first_chunk::<4>()?;
         let length = u32::from_be_bytes(length) as usize;
-        let Some((&kind, tail)) = tail.split_first_chunk::<4>() else {
-            break;
+        let (&kind, tail) = tail.split_first_chunk::<4>()?;
+        let data = tail.get(..length)?;
+        let whole = rest.get(..length.checked_add(12)?)?;
+        rest = if &kind == b"IEND" {
+            &[]
+        } else {
+            &rest[whole.len()..]
         };
-        let (Some(data), Some(whole)) = (tail.get(..length), rest.get(..length.saturating_add(12)))
-        else {
-            break;
-        };
-        chunks.push(Chunk { kind, data, whole });
-        if &kind == b"IEND" {
-            break;
+        Some(Chunk { kind, data, whole })
+    })
+}
+
+/// What follows the end chunk of a file.
+fn trailer(bytes: &[u8]) -> &[u8] {
+    let mut end = SIGNATURE.len();
+    for chunk in chunks(bytes) {
+        end += chunk.whole.len();
+        if &chunk.kind == b"IEND" {
+            return bytes.get(end..).unwrap_or_default();
         }
-        rest = &rest[whole.len()..];
     }
-    chunks
+    &[]
 }
 
 /// Whether a chunk belongs to how the picture is stored, which a save replaces
@@ -74,13 +84,12 @@ fn outlives_changes(kind: u32) -> bool {
 /// read with the picture: `profile` is the one found.
 pub(crate) fn read(bytes: &[u8], profile: &[u8], losses: &mut Vec<Loss>) -> Metadata {
     let mut metadata = Metadata::default();
-    let chunks = chunks(bytes);
     // A profile of gray pixels says nothing about the colors of the opened image.
-    let gray = chunks
-        .first()
+    let gray = chunks(bytes)
+        .next()
         .and_then(|header| header.data.get(9))
         .is_some_and(|color| matches!(color, 0 | 4));
-    if chunks.iter().any(|chunk| &chunk.kind == b"iCCP") {
+    if chunks(bytes).any(|chunk| &chunk.kind == b"iCCP") {
         if gray || profile.is_empty() {
             losses.push(Loss::ProfileDiscarded);
         } else {
@@ -88,37 +97,70 @@ pub(crate) fn read(bytes: &[u8], profile: &[u8], losses: &mut Vec<Loss>) -> Meta
         }
     }
     let mut place = BlockPlace::Before;
-    for chunk in &chunks {
+    let mut left_out = false;
+    for chunk in chunks(bytes) {
         if &chunk.kind == b"IDAT" {
             place = BlockPlace::After;
         }
-        if describes_encoding(chunk) {
+        if describes_encoding(&chunk) {
             continue;
         }
         if &chunk.kind == b"eXIf" && metadata.exif.is_empty() {
             metadata.exif = chunk.data.to_vec();
         } else if &chunk.kind == b"iTXt" && metadata.xmp.is_empty() && chunk.data.starts_with(XMP) {
             metadata.xmp = chunk.data[XMP.len()..].to_vec();
-        } else {
+        } else if metadata.blocks.len() < MAX_BLOCKS {
             metadata.blocks.push(Block {
                 format: BlockFormat::Png,
                 kind: u32::from_be_bytes(chunk.kind),
                 place,
                 data: chunk.data.to_vec(),
             });
+        } else {
+            left_out = true;
         }
     }
+    let trailer = trailer(bytes);
+    if !trailer.is_empty() {
+        // It takes the place of the last block if there are as many as can be.
+        if metadata.blocks.len() == MAX_BLOCKS {
+            metadata.blocks.pop();
+            left_out = true;
+        }
+        if trailer.len() <= MAX_METADATA_BLOCK {
+            metadata.blocks.push(Block {
+                format: BlockFormat::Png,
+                kind: 0,
+                place: BlockPlace::Trailer,
+                data: trailer.to_vec(),
+            });
+        } else {
+            left_out = true;
+        }
+    }
+    if left_out {
+        losses.push(Loss::MetadataDiscarded);
+    }
     metadata
+}
+
+/// Whether the document holds data that followed the end of a PNG file.
+pub(crate) fn has_trailer(document: &Document) -> bool {
+    document
+        .metadata()
+        .blocks
+        .iter()
+        .any(|block| block.format == BlockFormat::Png && block.place == BlockPlace::Trailer)
 }
 
 /// Whether a save of `document` leaves out chunks that its changes made invalid.
 pub(crate) fn drops_chunks(document: &Document) -> bool {
     !document.has_source_picture()
-        && document
-            .metadata()
-            .blocks
-            .iter()
-            .any(|block| block.format == BlockFormat::Png && !outlives_changes(block.kind))
+        && document.metadata().blocks.iter().any(|block| {
+            block.format == BlockFormat::Png
+                && block.place != BlockPlace::Trailer
+                && !outlives_changes(block.kind)
+        })
 }
 
 fn crc32(bytes: &[u8]) -> u32 {
@@ -171,7 +213,8 @@ pub(crate) fn write(encoded: Vec<u8>, document: &Document) -> io::Result<Vec<u8>
     let unchanged = document.has_source_picture();
     let blocks = || {
         metadata.blocks.iter().filter(move |block| {
-            block.format == BlockFormat::Png && (unchanged || outlives_changes(block.kind))
+            block.format == BlockFormat::Png
+                && (unchanged || block.place == BlockPlace::Trailer || outlives_changes(block.kind))
         })
     };
     if !resolution
@@ -182,8 +225,8 @@ pub(crate) fn write(encoded: Vec<u8>, document: &Document) -> io::Result<Vec<u8>
     {
         return Ok(encoded);
     }
-    let found = chunks(&encoded);
-    let Some((header, rest)) = found.split_first() else {
+    let mut rest = chunks(&encoded);
+    let Some(header) = rest.next() else {
         return Err(crate::messages::invalid_image());
     };
     let mut output = SIGNATURE.to_vec();
@@ -212,12 +255,15 @@ pub(crate) fn write(encoded: Vec<u8>, document: &Document) -> io::Result<Vec<u8>
     for block in blocks().filter(|block| block.place == BlockPlace::Before) {
         push(&mut output, block.kind.to_be_bytes(), &[&block.data])?;
     }
-    for chunk in rest.iter().filter(|chunk| &chunk.kind != b"IEND") {
+    for chunk in rest.filter(|chunk| &chunk.kind != b"IEND") {
         output.extend_from_slice(chunk.whole);
     }
-    for block in blocks().filter(|block| block.place != BlockPlace::Before) {
+    for block in blocks().filter(|block| block.place == BlockPlace::After) {
         push(&mut output, block.kind.to_be_bytes(), &[&block.data])?;
     }
     push(&mut output, *b"IEND", &[])?;
+    for block in blocks().filter(|block| block.place == BlockPlace::Trailer) {
+        output.extend_from_slice(&block.data);
+    }
     Ok(output)
 }

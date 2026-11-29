@@ -106,7 +106,7 @@ impl Codec for JpegCodec {
     fn losses(&self, document: &Document, options: &Options) -> Vec<Loss> {
         let _ = options;
         let mut losses = losses_of(&FORMAT, document);
-        if meta::jpeg::cannot_hold(document.metadata()) {
+        if meta::jpeg::cannot_hold(document.metadata()) && !losses.contains(&Loss::Metadata) {
             losses.push(Loss::Metadata);
         }
         let trailer =
@@ -116,7 +116,9 @@ impl Codec for JpegCodec {
         if trailer && !document.has_source_picture() || meta::thumbnail_stays_old(document) {
             losses.push(Loss::StalePreview);
         }
-        losses.dedup();
+        if meta::maker_note_moved(document.metadata()) {
+            losses.push(Loss::MakerNote);
+        }
         losses
     }
 

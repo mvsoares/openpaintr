@@ -108,7 +108,9 @@ impl Codec for TiffCodec {
         let _ = options;
         let mut losses = losses_of(&FORMAT, document);
         let metadata = document.metadata();
-        if meta::tiff::drops_thumbnail(metadata) && !losses.contains(&Loss::Metadata) {
+        if (meta::tiff::drops_thumbnail(metadata) || meta::tiff::drops_packet(metadata))
+            && !losses.contains(&Loss::Metadata)
+        {
             losses.push(Loss::Metadata);
         }
         if meta::exif::has_maker_note(&metadata.exif) {

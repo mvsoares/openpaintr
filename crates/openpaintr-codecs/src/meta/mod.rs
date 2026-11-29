@@ -32,6 +32,14 @@ pub(crate) fn attach(document: &mut Document, mut metadata: Metadata, losses: &m
     document.mark_source_picture();
 }
 
+/// Whether the maker's data in the EXIF block is no longer where the camera put
+/// it: the block was built anew, from the tags of a TIFF file or the items of a
+/// PDN file, which is known by its layout being the one this program builds.
+pub(crate) fn maker_note_moved(metadata: &Metadata) -> bool {
+    exif::has_maker_note(&metadata.exif)
+        && jpeg::exif_tree(&metadata.exif).is_some_and(|tree| tree.to_block() == metadata.exif)
+}
+
 /// Whether the thumbnail of the document's EXIF block no longer shows its
 /// picture: it changed, or was turned upright when opening.
 fn thumbnail_is_old(document: &Document) -> bool {

@@ -153,5 +153,9 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 - Notices that take nothing away (stale previews, moved maker data) are listed with the losses and do not keep a document unsaved.
 - A picture counts as changed after any edit, even one that is undone.
 - JPEG, PNG, and TIFF files are read whole into memory before decoding.
-- Photoshop resources go from JPEG to TIFF and back; PNG has no place for them or for IPTC.
+- Photoshop resources go from JPEG to TIFF and back; PNG has no place for them or for IPTC. IPTC records outside them are added to them in JPEG; if they already hold other records, the loss is reported.
+- **Data after the end of a PNG** is kept and written back after the end, like that of a JPEG, with the same warning once the picture changes.
+- **Packets inside an EXIF block**, where Paint.NET puts XMP in the JPEG files it writes, go to their TIFF tags. One whose tag the document fills otherwise, or a color profile there, is reported as lost.
+- **Maker data** is warned about when saving to JPEG, PNG, or TIFF any block that was built anew, from a TIFF file or from Paint.NET's items.
+- **Limits** apply while reading: at most 4096 blocks of a file are gathered, the rest being reported, and each kind of EXIF sub-directory is followed once in each directory.
 

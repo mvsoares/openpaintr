@@ -1,7 +1,11 @@
 //! The segments of a JPEG file that hold information besides the picture, and
 //! the data that may follow it.
 
-use openpaintr_core::{Block, BlockFormat, BlockPlace, Document, MAX_METADATA_BLOCK, Metadata};
+use std::borrow::Cow;
+
+use openpaintr_core::{
+    Block, BlockFormat, BlockPlace, Document, MAX_BLOCKS, MAX_METADATA_BLOCK, Metadata,
+};
 
 use crate::Loss;
 
@@ -25,12 +29,23 @@ const MPF: &[u8] = b"MPF\0";
 const ADOBE: &[u8] = b"Adobe";
 /// The tag of the table of pictures in an MPF segment.
 const MPF_ENTRIES: u16 = 45058;
+/// The number of the Photoshop resource that holds IPTC records.
+const IPTC_RESOURCE: u16 = 0x0404;
 /// The most bytes of a segment after its length.
 const MAX_PAYLOAD: usize = 65533;
 
+/// The most segments gathered: all the blocks a document may have, and as many
+/// that go into fields of their own or describe the encoding.
+const MAX_SEGMENTS: usize = 2 * MAX_BLOCKS;
+
 /// Segments of one image: markers with their payloads, up to the first scan.
 struct Layout<'a> {
+    /// The application segments and comments, up to [`MAX_SEGMENTS`].
     segments: Vec<(u8, &'a [u8])>,
+    /// Whether there are more.
+    more: bool,
+    /// The payload of the frame header.
+    frame: Option<&'a [u8]>,
     /// Where the first scan starts.
     scan: usize,
 }
@@ -40,6 +55,7 @@ fn layout(bytes: &[u8]) -> Option<Layout<'_>> {
         return None;
     }
     let mut segments = Vec::new();
+    let (mut more, mut frame) = (false, None);
     let mut at = 2;
     loop {
         if *bytes.get(at)? != 0xff {
@@ -51,7 +67,14 @@ fn layout(bytes: &[u8]) -> Option<Layout<'_>> {
             0xff => at += 1,
             0x01 | 0xd0..=0xd8 => at += 2,
             EOI => return None,
-            SOS => return Some(Layout { segments, scan: at }),
+            SOS => {
+                return Some(Layout {
+                    segments,
+                    more,
+                    frame,
+                    scan: at,
+                });
+            }
             _ => {
                 let length = usize::from(u16::from_be_bytes([
                     *bytes.get(at + 2)?,
@@ -60,7 +83,16 @@ fn layout(bytes: &[u8]) -> Option<Layout<'_>> {
                 if length < 2 {
                     return None;
                 }
-                segments.push((marker, bytes.get(at + 4..at + 2 + length)?));
+                let payload = bytes.get(at + 4..at + 2 + length)?;
+                if matches!(marker, 0xc0..=0xcf) && !matches!(marker, 0xc4 | 0xc8 | 0xcc) {
+                    frame = frame.or(Some(payload));
+                } else if (APP0..=0xef).contains(&marker) || marker == COMMENT {
+                    if segments.len() < MAX_SEGMENTS {
+                        segments.push((marker, payload));
+                    } else {
+                        more = true;
+                    }
+                }
                 at += 2 + length;
             }
         }
@@ -87,7 +119,7 @@ fn end_of_image(bytes: &[u8], scan: usize) -> Option<usize> {
 
 /// The width and height a JPEG image states.
 pub(crate) fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    let frame = frame(&layout(bytes)?)?;
+    let frame = layout(bytes)?.frame?;
     let number = |at| {
         Some(u32::from(u16::from_be_bytes([
             *frame.get(at)?,
@@ -95,15 +127,6 @@ pub(crate) fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
         ])))
     };
     Some((number(3)?, number(1)?))
-}
-
-/// The payload of the frame header.
-fn frame<'a>(layout: &Layout<'a>) -> Option<&'a [u8]> {
-    layout
-        .segments
-        .iter()
-        .find(|(marker, _)| matches!(marker, 0xc0..=0xcf) && !matches!(marker, 0xc4 | 0xc8 | 0xcc))
-        .map(|&(_, payload)| payload)
 }
 
 /// The places of the offsets and sizes in the table of an MPF segment.
@@ -172,10 +195,8 @@ pub(crate) fn read(bytes: &[u8], losses: &mut Vec<Loss>) -> Metadata {
     };
     let end = end_of_image(bytes, layout.scan);
     let trailer = end.map_or(&[][..], |end| &bytes[end..]);
+    let mut left_out = layout.more;
     for &(marker, payload) in &layout.segments {
-        if !(APP0..=0xef).contains(&marker) && marker != COMMENT {
-            continue;
-        }
         // These describe how the old file was encoded.
         if marker == APP0 && (payload.starts_with(b"JFIF\0") || payload.starts_with(b"JFXX\0"))
             || marker == APP14 && payload.starts_with(ADOBE)
@@ -192,6 +213,10 @@ pub(crate) fn read(bytes: &[u8], losses: &mut Vec<Loss>) -> Metadata {
                 .photoshop
                 .extend_from_slice(&payload[PHOTOSHOP.len()..]);
         } else {
+            if metadata.blocks.len() == MAX_BLOCKS {
+                left_out = true;
+                continue;
+            }
             let mut data = payload.to_vec();
             if marker == APP2 && payload.starts_with(MPF) {
                 let place = |end: usize| {
@@ -216,6 +241,11 @@ pub(crate) fn read(bytes: &[u8], losses: &mut Vec<Loss>) -> Metadata {
         }
     }
     if !trailer.is_empty() {
+        // It takes the place of the last block if there are as many as can be.
+        if metadata.blocks.len() == MAX_BLOCKS {
+            metadata.blocks.pop();
+            left_out = true;
+        }
         if trailer.len() <= MAX_METADATA_BLOCK {
             metadata.blocks.push(Block {
                 format: BlockFormat::Jpeg,
@@ -224,15 +254,18 @@ pub(crate) fn read(bytes: &[u8], losses: &mut Vec<Loss>) -> Metadata {
                 data: trailer.to_vec(),
             });
         } else {
-            losses.push(Loss::MetadataDiscarded);
+            left_out = true;
         }
+    }
+    if left_out && !losses.contains(&Loss::MetadataDiscarded) {
+        losses.push(Loss::MetadataDiscarded);
     }
 
     let (code, profile) = img_core::icc::icc_jpeg_collect(bytes);
     if code == 1 {
         // A profile of gray or CMYK pixels says nothing about the colors of the
         // opened image.
-        if frame(&layout).and_then(|frame| frame.get(5)) == Some(&3) {
+        if layout.frame.and_then(|frame| frame.get(5)) == Some(&3) {
             metadata.color_profile = profile;
         } else {
             losses.push(Loss::ProfileDiscarded);
@@ -258,7 +291,10 @@ fn fits(prefix: &[u8], length: usize) -> bool {
 
 /// Photoshop resources holding the IPTC records `iptc`.
 fn resources(iptc: &[u8]) -> Vec<u8> {
-    let mut resources = b"8BIM\x04\x04\0\0".to_vec();
+    let mut resources = b"8BIM".to_vec();
+    resources.extend_from_slice(&IPTC_RESOURCE.to_be_bytes());
+    // An empty name.
+    resources.extend_from_slice(&[0, 0]);
     resources.extend_from_slice(&(iptc.len() as u32).to_be_bytes());
     resources.extend_from_slice(iptc);
     if !iptc.len().is_multiple_of(2) {
@@ -267,9 +303,57 @@ fn resources(iptc: &[u8]) -> Vec<u8> {
     resources
 }
 
+/// The data of the resource numbered `wanted` among Photoshop's: `None` if the
+/// resources cannot be read to their end, and so cannot be added to.
+fn resource(mut resources: &[u8], wanted: u16) -> Option<Option<&[u8]>> {
+    let mut found = None;
+    while !resources.is_empty() {
+        let rest = resources.strip_prefix(b"8BIM")?;
+        let (&number, rest) = rest.split_first_chunk::<2>()?;
+        // A name of one length byte and as many more, padded to an even length.
+        let name = (usize::from(*rest.first()?) + 2) & !1;
+        let (&length, rest) = rest.get(name..)?.split_first_chunk::<4>()?;
+        let length = u32::from_be_bytes(length) as usize;
+        let data = rest.get(..length)?;
+        if u16::from_be_bytes(number) == wanted {
+            found = found.or(Some(data));
+        }
+        // The last may lack its padding, which then cannot be followed.
+        resources = rest.get(length.checked_add(length % 2)?..)?;
+    }
+    Some(found)
+}
+
+/// IPTC records without the zeros that may pad them.
+fn unpadded(records: &[u8]) -> &[u8] {
+    let end = records.iter().rposition(|&byte| byte != 0);
+    &records[..end.map_or(0, |last| last + 1)]
+}
+
+/// The Photoshop resources to save, which hold the IPTC records too, and
+/// whether the records have no place there.
+fn saved_resources(metadata: &Metadata) -> (Cow<'_, [u8]>, bool) {
+    let Metadata {
+        iptc, photoshop, ..
+    } = metadata;
+    if iptc.is_empty() {
+        return (photoshop.into(), false);
+    }
+    match resource(photoshop, IPTC_RESOURCE) {
+        Some(None) => {
+            let mut all = photoshop.clone();
+            all.extend_from_slice(&resources(iptc));
+            (all.into(), false)
+        }
+        Some(Some(held)) => (photoshop.into(), unpadded(held) != unpadded(iptc)),
+        None => (photoshop.into(), true),
+    }
+}
+
 /// Whether the metadata holds something a JPEG file cannot.
 pub(crate) fn cannot_hold(metadata: &Metadata) -> bool {
-    !fits(EXIF, metadata.exif.len())
+    saved_resources(metadata).1
+        || !fits(EXIF, metadata.exif.len())
         || !fits(XMP, metadata.xmp.len())
         || img_core::icc::icc_jpeg_segments(&metadata.color_profile).is_err()
 }
@@ -305,13 +389,7 @@ pub(crate) fn write(encoded: Vec<u8>, document: &Document) -> std::io::Result<Ve
     if let Ok(segments) = img_core::icc::icc_jpeg_segments(&metadata.color_profile) {
         output.extend_from_slice(&segments);
     }
-    let wrapped;
-    let photoshop = if metadata.photoshop.is_empty() && !metadata.iptc.is_empty() {
-        wrapped = resources(&metadata.iptc);
-        &wrapped
-    } else {
-        &metadata.photoshop
-    };
+    let (photoshop, _) = saved_resources(metadata);
     for part in photoshop.chunks(MAX_PAYLOAD - PHOTOSHOP.len()) {
         segment(&mut output, APP13, PHOTOSHOP, part);
     }
@@ -339,8 +417,11 @@ pub(crate) fn write(encoded: Vec<u8>, document: &Document) -> std::io::Result<Ve
         let payload = &mut output[at..at + length];
         if let Some(pictures) = Pictures::find(payload) {
             let base = at + MPF.len();
-            // The first picture is the one just encoded.
-            pictures.set(payload, pictures.table + 4, end as u32);
+            // The first picture is the one just encoded; a table too short to
+            // describe it stays as it is.
+            if pictures.count > 0 {
+                pictures.set(payload, pictures.table + 4, end as u32);
+            }
             pictures.offsets(payload, |relative| {
                 u32::try_from(end + relative as usize - base).ok()
             });

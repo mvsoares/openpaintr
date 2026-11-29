@@ -90,6 +90,30 @@ pub(crate) fn read(bytes: &[u8], losses: &mut Vec<Loss>) -> Metadata {
     metadata
 }
 
+/// The packet of the metadata that a tag with a field of its own holds.
+fn own_value(metadata: &Metadata, tag: u16) -> &[u8] {
+    match tag {
+        XMP => &metadata.xmp,
+        IPTC => &metadata.iptc,
+        PHOTOSHOP => &metadata.photoshop,
+        _ => &metadata.color_profile,
+    }
+}
+
+/// Whether the EXIF block holds a packet that has no place in a TIFF file: its
+/// tag is taken by another packet of the document, or it is a color profile,
+/// which would change how the picture is read.
+pub(crate) fn drops_packet(metadata: &Metadata) -> bool {
+    super::jpeg::exif_tree(&metadata.exif).is_some_and(|tree| {
+        tree.fields.iter().any(|field| {
+            has_own_field(field.tag) && {
+                let own = own_value(metadata, field.tag);
+                own != field.value && (!own.is_empty() || field.tag == ICC)
+            }
+        })
+    })
+}
+
 /// Whether a TIFF file cannot hold all of the EXIF block: its thumbnail has no
 /// place there.
 pub(crate) fn drops_thumbnail(metadata: &Metadata) -> bool {
@@ -119,7 +143,11 @@ pub(crate) fn write(mut encoded: Vec<u8>, document: &Document) -> io::Result<Vec
     if let Some(found) = super::jpeg::exif_tree(&block) {
         for field in found.fields {
             let taken = tree.fields.iter().any(|own| own.tag == field.tag);
-            if !taken && !describes_encoding(field.tag) && !has_own_field(field.tag) {
+            // A packet inside the block goes to its tag, unless the document
+            // has one of its own for it.
+            let packet = has_own_field(field.tag)
+                && (field.tag == ICC || !own_value(metadata, field.tag).is_empty());
+            if !taken && !describes_encoding(field.tag) && !packet {
                 tree.fields.push(field);
             }
         }
