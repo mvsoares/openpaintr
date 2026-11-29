@@ -521,7 +521,7 @@ This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend")
 - [x] 5.5 Decouple the domain from i18n
 - [x] 5.6 Cargo workspace with separate core, engine, CLI, and GUI crates
 - [x] 5.7 CLI on the engine
-- [ ] 6.1 Copy-on-write layers
+- [x] 6.1 Copy-on-write layers
 - [ ] 6.2 Tiled display textures
 - [ ] 6.3 Asynchronous I/O
 - [ ] 6.4 `wgpu` renderer with `glow` fallback
