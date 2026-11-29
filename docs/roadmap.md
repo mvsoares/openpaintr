@@ -443,6 +443,13 @@ Expose the editing engine to AI agents as a local [Model Context Protocol](https
 
 ## Known bugs
 
+- [ ] **Wayland warns of proxies left on a queue when the program closes.** Reported by the project owner on November 29, 2026: `queue … destroyed while proxies still attached`, listing 2 to 12 `wl_data_offer` objects.
+  - *Cause:* the interface's Wayland clipboard has its own event queue on the window's connection, and handled its events only when copying or pasting. Each offer received meanwhile stayed alive, one or more for every change of focus or selection.
+  - *Fix, awaiting the project owner's tests:* the queue is handled on every frame, and on closing the clipboard takes in what is on its way and releases its devices.
+  - *Evidence:* a temporary build that closed itself after four seconds printed the warning in 3 of 3 runs before the fix and in 0 of 5 after it, on GNOME on Wayland. No automated test covers it, which would need a compositor.
+
+  **Acceptance criteria** — After a session that changes focus several times and copies and pastes images and files, closing prints no warning, and pasting works as before. *Crates:* `gui`. *Rules:* A5, B3.
+
 - [ ] **The program stops responding while a file dialog is open.** Reported by the project owner on November 29, 2026.
   - *Steps:* open the save dialog and browse folders.
   - *Observed:* the program stopped responding, and GNOME offered to wait or to force it to close.

@@ -73,6 +73,14 @@ impl Clipboard {
         Some(Self { state, queue })
     }
 
+    /// Handles the events that have arrived, without waiting. The window's event
+    /// loop reads them from the shared connection into this queue, where each
+    /// offer stays alive until it is handled, so this runs on every frame.
+    pub(super) fn dispatch(&mut self) {
+        let _ = self.queue.dispatch_pending(&mut self.state);
+        let _ = self.queue.flush();
+    }
+
     pub(super) fn supersede_selection(&mut self) {
         // The system write may use X11. Do not paste a Wayland offer that arrived
         // before the copy if the compositor does not bridge the two clipboards.
@@ -142,6 +150,16 @@ impl Clipboard {
             return Err(io::Error::other(tr("clipboard-image-too-large")));
         }
         Ok(bytes)
+    }
+}
+
+impl Drop for Clipboard {
+    fn drop(&mut self) {
+        // Offers still on their way would be left on the queue as it is destroyed.
+        // Take them in, then release the devices so that no more are sent.
+        let _ = self.queue.roundtrip(&mut self.state);
+        self.state.seats.clear();
+        let _ = self.queue.flush();
     }
 }
 

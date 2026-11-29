@@ -40,6 +40,14 @@ impl Clipboard {
         self.wayland = wayland::Clipboard::new(window);
     }
 
+    /// Keeps up with the system clipboard; called on every frame.
+    #[cfg(target_os = "linux")]
+    pub(super) fn poll(&mut self) {
+        if let Some(wayland) = &mut self.wayland {
+            wayland.dispatch();
+        }
+    }
+
     fn system(&mut self) -> Option<&mut arboard::Clipboard> {
         if self.system.is_none() {
             self.system = arboard::Clipboard::new().ok();

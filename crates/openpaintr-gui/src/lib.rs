@@ -1043,6 +1043,8 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        #[cfg(target_os = "linux")]
+        self.clipboard.poll();
         self.ui_frame(ctx);
     }
 }
