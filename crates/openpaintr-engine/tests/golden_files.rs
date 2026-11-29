@@ -123,12 +123,13 @@ fn documents_without_metadata_write_the_same_bytes() -> io::Result<()> {
 }
 
 /// "plain" is the layered sample at 96 dpi; "printed" its composite at 300 by
-/// 150 dpi, which PNG, TGA, and GIF do not write.
+/// 150 dpi, which TGA and GIF do not write. PNG writes it since the color and metadata
+/// item.
 const PLAIN: &str = "\
 openpaintr.pdn plain 9105 b8a18fdd6eeae62d
 openpaintr.pdn printed 6856 eacbf242175f27d3
 openpaintr.png plain 728 239ce5ba8320b697
-openpaintr.png printed 728 239ce5ba8320b697
+openpaintr.png printed 749 b280135ab0eb72c1
 openpaintr.jpeg plain 592 2c5c8cebcdeadf8b
 openpaintr.jpeg printed 592 cc118a3f8f4a519c
 openpaintr.bmp plain 3526 887538b34b9eb25c

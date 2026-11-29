@@ -152,8 +152,8 @@ fn what_the_format_cannot_keep_decides_whether_the_document_is_saved() -> io::Re
         // A resolution that the format drops.
         (
             Document::from_pixels(1, 1, vec![Pixel([1, 2, 3, 255])], Some((300.0, 300.0)))?,
-            "c.png",
-            "openpaintr.png",
+            "c.tga",
+            "openpaintr.tga",
             false,
         ),
     ] {

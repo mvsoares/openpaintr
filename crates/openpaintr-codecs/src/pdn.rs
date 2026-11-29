@@ -5,8 +5,8 @@ use std::io::{self, Write};
 use openpaintr_core::Document;
 
 use crate::{
-    Alpha, Capabilities, Codec, Decoded, Format, Job, MetadataKinds, OptionKind, OptionSpec,
-    Options, Probe, Source, invalid_option,
+    Alpha, Blocks, Capabilities, Codec, Decoded, Format, Job, MetadataKinds, OptionKind,
+    OptionSpec, Options, Probe, Source, invalid_option,
 };
 
 const FORMAT: Format = Format {
@@ -29,6 +29,8 @@ const FORMAT: Format = Format {
             color_profile: true,
             exif: false,
             xmp: false,
+            iptc: false,
+            blocks: Blocks::None,
         },
         max_side: None,
     },

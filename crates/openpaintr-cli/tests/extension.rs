@@ -39,6 +39,8 @@ const FLAT: Format = Format {
             color_profile: false,
             exif: false,
             xmp: false,
+            iptc: false,
+            blocks: openpaintr_codecs::Blocks::None,
         },
         max_side: Some(255),
     },

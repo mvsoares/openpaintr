@@ -1,13 +1,13 @@
 //! JPEG images, through JFLib.
 
-use std::io::{self, Write};
+use std::io::{self, Cursor, Write};
 
 use img_core::ImgOpt;
-use openpaintr_core::{Document, Pixel};
+use openpaintr_core::{BlockFormat, BlockPlace, Document, Pixel};
 
 use crate::{
-    Alpha, Capabilities, Choice, Codec, Decoded, Format, Job, Loss, MetadataKinds, OptionKind,
-    OptionSpec, Options, Probe, Source, invalid_option, jflib,
+    Alpha, Blocks, Capabilities, Choice, Codec, Decoded, Format, Job, Loss, MetadataKinds,
+    OptionKind, OptionSpec, Options, Probe, Source, invalid_option, jflib, losses_of, meta,
 };
 
 const FORMAT: Format = Format {
@@ -26,9 +26,11 @@ const FORMAT: Format = Format {
         lossy: true,
         metadata: MetadataKinds {
             resolution: true,
-            color_profile: false,
-            exif: false,
-            xmp: false,
+            color_profile: true,
+            exif: true,
+            xmp: true,
+            iptc: true,
+            blocks: Blocks::Of(BlockFormat::Jpeg),
         },
         max_side: Some(65535),
     },
@@ -89,7 +91,33 @@ impl Codec for JpegCodec {
     }
 
     fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
-        jflib::decode(input, job, img_jpeg::decode_ex, Loss::Pages)
+        let bytes = job.limits.read_file(input)?;
+        let mut decoded = jflib::decode(
+            &mut Cursor::new(&bytes),
+            job,
+            img_jpeg::decode_ex,
+            Loss::Pages,
+        )?;
+        let metadata = meta::jpeg::read(&bytes, &mut decoded.losses);
+        meta::attach(&mut decoded.document, metadata, &mut decoded.losses);
+        Ok(decoded)
+    }
+
+    fn losses(&self, document: &Document, options: &Options) -> Vec<Loss> {
+        let _ = options;
+        let mut losses = losses_of(&FORMAT, document);
+        if meta::jpeg::cannot_hold(document.metadata()) {
+            losses.push(Loss::Metadata);
+        }
+        let trailer =
+            document.metadata().blocks.iter().any(|block| {
+                block.format == BlockFormat::Jpeg && block.place == BlockPlace::Trailer
+            });
+        if trailer && !document.has_source_picture() || meta::thumbnail_stays_old(document) {
+            losses.push(Loss::StalePreview);
+        }
+        losses.dedup();
+        losses
     }
 
     fn options(&self) -> &[OptionSpec] {
@@ -112,14 +140,16 @@ impl Codec for JpegCodec {
             ..ImgOpt::default()
         };
         let background = Some(options.color("background")?);
+        let mut encoded = Vec::new();
         jflib::encode(
             document,
             background,
             settings,
             img_jpeg::encode_opt,
-            output,
+            &mut encoded,
             job,
-        )
+        )?;
+        output.write_all(&meta::jpeg::write(encoded, document)?)
     }
 
     fn preview(&self, options: &Options, pixels: &mut [Pixel]) {

@@ -1,12 +1,12 @@
 //! PNG images, through the core's reader and writer.
 
-use std::io::{self, Write};
+use std::io::{self, Cursor, Write};
 
-use openpaintr_core::{Document, Pixel, PngCompression, PngDepth};
+use openpaintr_core::{BlockFormat, Document, Pixel, PngCompression, PngDepth};
 
 use crate::{
-    Alpha, Capabilities, Choice, Codec, Decoded, Format, Job, Loss, MetadataKinds, OptionKind,
-    OptionSpec, Options, Probe, Source, invalid_option, losses_of,
+    Alpha, Blocks, Capabilities, Choice, Codec, Decoded, Format, Job, Loss, MetadataKinds,
+    OptionKind, OptionSpec, Options, Probe, Source, invalid_option, losses_of, meta,
 };
 
 const FORMAT: Format = Format {
@@ -24,12 +24,13 @@ const FORMAT: Format = Format {
         // Only the first image of an animation opens.
         animation: false,
         lossy: false,
-        // The resolution is read, and not yet written.
         metadata: MetadataKinds {
-            resolution: false,
-            color_profile: false,
-            exif: false,
-            xmp: false,
+            resolution: true,
+            color_profile: true,
+            exif: true,
+            xmp: true,
+            iptc: false,
+            blocks: Blocks::Of(BlockFormat::Png),
         },
         max_side: None,
     },
@@ -134,12 +135,17 @@ impl Codec for PngCodec {
     }
 
     fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
-        let (document, animated) = Document::read_png_within(input, &job.limits, job.cancel)?;
-        let losses = if animated {
+        let bytes = job.limits.read_file(input)?;
+        let (mut document, animated) =
+            Document::read_png_within(Cursor::new(&bytes), &job.limits, job.cancel)?;
+        let mut losses = if animated {
             vec![Loss::Animation]
         } else {
             Vec::new()
         };
+        let profile = document.metadata().color_profile.clone();
+        let metadata = meta::png::read(&bytes, &profile, &mut losses);
+        meta::attach(&mut document, metadata, &mut losses);
         Ok(Decoded { document, losses })
     }
 
@@ -154,17 +160,20 @@ impl Codec for PngCodec {
         output: &mut dyn Write,
         job: &Job,
     ) -> io::Result<()> {
+        let compression = chosen(options, "compression", &COMPRESSIONS)?;
+        let mut encoded = Vec::new();
         if options.choice("depth")? == PALETTE {
-            let compression = chosen(options, "compression", &COMPRESSIONS)?;
-            return document.write_png_palette(output, compression, job.cancel);
+            document.write_png_palette(&mut encoded, compression, job.cancel)?;
+        } else {
+            document.write_png_cancellable(
+                &mut encoded,
+                chosen(options, "depth", &DEPTHS)?,
+                compression,
+                job.cancel,
+                job.progress,
+            )?;
         }
-        document.write_png_cancellable(
-            output,
-            chosen(options, "depth", &DEPTHS)?,
-            chosen(options, "compression", &COMPRESSIONS)?,
-            job.cancel,
-            job.progress,
-        )
+        output.write_all(&meta::png::write(encoded, document)?)
     }
 
     fn preview(&self, options: &Options, pixels: &mut [Pixel]) {
@@ -186,6 +195,12 @@ impl Codec for PngCodec {
         }
         if options.choice("depth").is_ok_and(|depth| depth == PALETTE) {
             losses.extend([Loss::TransparencyReduced, Loss::Colors]);
+        }
+        if meta::png::drops_chunks(document) && !losses.contains(&Loss::Metadata) {
+            losses.push(Loss::Metadata);
+        }
+        if meta::thumbnail_stays_old(document) {
+            losses.push(Loss::StalePreview);
         }
         losses
     }

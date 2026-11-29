@@ -1,8 +1,8 @@
 //! What is lost between a file and a document, in either direction.
 
-use openpaintr_core::{Document, Message};
+use openpaintr_core::{Document, Message, Metadata};
 
-use crate::{Alpha, Format};
+use crate::{Alpha, Blocks, Format, MetadataKinds};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Loss {
@@ -20,10 +20,22 @@ pub enum Loss {
     Depth,
     /// A save keeps at most 256 colors.
     Colors,
+    /// A save does not keep the color profile.
+    ColorProfile,
+    /// A save does not keep all of the metadata.
+    Metadata,
+    /// The color profile of a file does not describe the opened image.
+    ProfileDiscarded,
+    /// Some of a file's metadata could not be kept.
+    MetadataDiscarded,
+    /// A save carries previews that show another picture.
+    StalePreview,
+    /// A save moves data of a camera maker, which may depend on its place.
+    MakerNote,
 }
 
 impl Loss {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 16] = [
         Self::LayersMerged,
         Self::TransparencyRemoved,
         Self::TransparencyReduced,
@@ -34,7 +46,19 @@ impl Loss {
         Self::Pages,
         Self::Depth,
         Self::Colors,
+        Self::ColorProfile,
+        Self::Metadata,
+        Self::ProfileDiscarded,
+        Self::MetadataDiscarded,
+        Self::StalePreview,
+        Self::MakerNote,
     ];
+
+    /// Whether the loss takes nothing the document holds: a warning about what
+    /// a save carries.
+    pub fn is_warning(self) -> bool {
+        matches!(self, Self::StalePreview | Self::MakerNote)
+    }
 
     /// The translation key and the English text.
     pub fn message(self) -> Message {
@@ -54,6 +78,24 @@ impl Loss {
             Self::Resolution => ("loss.resolution", "The print resolution will not be saved."),
             Self::TooLarge => ("loss.too-large", "The image is too large for this format."),
             Self::Colors => ("loss.colors", "Colors will be reduced to 256."),
+            Self::ColorProfile => ("loss.color-profile", "The color profile will not be saved."),
+            Self::Metadata => ("loss.metadata", "Some metadata will not be saved."),
+            Self::ProfileDiscarded => (
+                "loss.profile-discarded",
+                "The file's color profile does not fit the opened image and was not kept.",
+            ),
+            Self::MetadataDiscarded => (
+                "loss.metadata-discarded",
+                "Some of the file's metadata could not be kept.",
+            ),
+            Self::StalePreview => (
+                "loss.stale-preview",
+                "Previews and other pictures in the metadata will still show the original image.",
+            ),
+            Self::MakerNote => (
+                "loss.maker-note",
+                "Camera maker data will move and may no longer be readable.",
+            ),
             Self::Animation => ("loss.animation", "Only the first frame was opened."),
             Self::Pages => ("loss.pages", "Only the first page was opened."),
             Self::Depth => ("loss.depth", "Colors were reduced to 8 bits per channel."),
@@ -69,6 +111,7 @@ const DEFAULT_DPI: (f64, f64) = (96.0, 96.0);
 pub fn losses_of(format: &Format, document: &Document) -> Vec<Loss> {
     let capabilities = format.capabilities;
     let (width, height) = document.dimensions();
+    let metadata = document.metadata();
     [
         (
             !capabilities.layers && document.layer_count() > 1,
@@ -90,8 +133,29 @@ pub fn losses_of(format: &Format, document: &Document) -> Vec<Loss> {
                 .is_some_and(|side| width.max(height) > side),
             Loss::TooLarge,
         ),
+        (
+            !capabilities.metadata.color_profile && !metadata.color_profile.is_empty(),
+            Loss::ColorProfile,
+        ),
+        (
+            loses_metadata(capabilities.metadata, metadata),
+            Loss::Metadata,
+        ),
     ]
     .into_iter()
     .filter_map(|(lost, loss)| lost.then_some(loss))
     .collect()
+}
+
+/// Whether `metadata` holds something, besides resolution and profile, that a
+/// format keeping `kinds` leaves out.
+fn loses_metadata(kinds: MetadataKinds, metadata: &Metadata) -> bool {
+    !kinds.exif && !metadata.exif.is_empty()
+        || !kinds.xmp && !metadata.xmp.is_empty()
+        || !kinds.iptc && !(metadata.iptc.is_empty() && metadata.photoshop.is_empty())
+        || metadata.blocks.iter().any(|block| match kinds.blocks {
+            Blocks::All => false,
+            Blocks::Of(format) => block.format != format,
+            Blocks::None => true,
+        })
 }

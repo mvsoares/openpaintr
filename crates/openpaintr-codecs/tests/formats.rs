@@ -317,12 +317,7 @@ fn png_writes_a_palette() -> io::Result<()> {
     assert!(found.iter().all(|pixel| matches!(pixel.0[3], 0 | 255)));
     assert_eq!(
         losses(&*png, &document, &set),
-        [
-            Loss::LayersMerged,
-            Loss::Resolution,
-            Loss::TransparencyReduced,
-            Loss::Colors
-        ]
+        [Loss::LayersMerged, Loss::TransparencyReduced, Loss::Colors]
     );
     // Few opaque colors and transparency are exact.
     let colors = [

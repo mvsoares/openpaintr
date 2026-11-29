@@ -1,0 +1,282 @@
+//! What a file holds besides its picture comes back from a save in its own
+//! format, with the fields that describe the picture corrected, and goes to its
+//! place in other formats. The files come from another implementation; see
+//! `scripts/make_image_fixtures.py`.
+
+use std::{
+    fs,
+    io::{self, Cursor},
+    path::Path,
+    sync::Arc,
+};
+
+use openpaintr_codecs::{CancelToken, Codec, Decoded, Job, Loss, Options, Registry, keeps};
+use openpaintr_core::{Block, BlockPlace, Document, Metadata, Pixel};
+
+const SIZE: (u32, u32) = (184, 136);
+const MAKER: &[u8] = b"ACME maker note ";
+const THREE: [(&str, &str); 3] = [
+    ("openpaintr.jpeg", "full.jpg"),
+    ("openpaintr.png", "full.png"),
+    ("openpaintr.tiff", "full.tif"),
+];
+
+fn codec(id: &str) -> Arc<dyn Codec> {
+    Registry::builtin().shared(id).expect("built in")
+}
+
+fn read(id: &str, bytes: &[u8]) -> io::Result<Decoded> {
+    let cancel = CancelToken::new();
+    codec(id).decode(&mut Cursor::new(bytes), &Job::new(&cancel))
+}
+
+fn open(id: &str, name: &str) -> io::Result<Decoded> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/images/metadata")
+        .join(name);
+    read(id, &fs::read(path)?)
+}
+
+fn options(id: &str) -> Options {
+    Options::defaults(codec(id).options())
+}
+
+fn write(id: &str, document: &Document) -> io::Result<Vec<u8>> {
+    let cancel = CancelToken::new();
+    let mut bytes = Vec::new();
+    codec(id).encode(document, &options(id), &mut bytes, &Job::new(&cancel))?;
+    Ok(bytes)
+}
+
+fn losses(id: &str, document: &Document) -> Vec<Loss> {
+    codec(id).losses(document, &options(id))
+}
+
+fn contains(bytes: &[u8], part: &[u8]) -> bool {
+    bytes.windows(part.len()).any(|window| window == part)
+}
+
+fn count(bytes: &[u8], part: &[u8]) -> usize {
+    bytes.windows(part.len()).filter(|w| *w == part).count()
+}
+
+fn paint(document: &mut Document) -> io::Result<()> {
+    for y in 0..40 {
+        for x in 0..40 {
+            document.set_pixel(0, x, y, Pixel([255, 0, 255, 255]))?;
+        }
+    }
+    Ok(())
+}
+
+/// Takes the size of the first picture out of the table of pictures, which the
+/// fixture writes in little-endian order.
+fn first_size(metadata: &mut Metadata) -> usize {
+    let table = metadata
+        .blocks
+        .iter_mut()
+        .find(|block| block.data.starts_with(b"MPF\0II"))
+        .expect("a table of pictures");
+    let number =
+        |data: &[u8], at: usize| u32::from_le_bytes([0, 1, 2, 3].map(|i| data[at + i])) as usize;
+    // The third entry of the directory gives the place of the pictures' table.
+    let directory = 4 + number(&table.data, 8);
+    let entries = 4 + number(&table.data, directory + 2 + 2 * 12 + 8);
+    let size = number(&table.data, entries + 4);
+    table.data[entries + 4..entries + 8].fill(0);
+    size
+}
+
+/// The XMP packet with the orientation that saves make normal.
+fn upright(xmp: &[u8]) -> Vec<u8> {
+    String::from_utf8_lossy(xmp)
+        .replace("Orientation=\"6\"", "Orientation=\"1\"")
+        .into_bytes()
+}
+
+/// The metadata without the EXIF block, whose fields saves correct.
+fn but_exif(metadata: &Metadata) -> Metadata {
+    Metadata {
+        exif: Vec::new(),
+        ..metadata.clone()
+    }
+}
+
+#[test]
+fn jpeg_keeps_every_block_and_corrects_what_describes_the_picture() -> io::Result<()> {
+    let first = open("openpaintr.jpeg", "full.jpg")?;
+    assert_eq!(first.losses, []);
+    // Stored sideways, it opens upright.
+    assert_eq!(first.document.dimensions(), (SIZE.1, SIZE.0));
+    assert!(first.document.has_source_picture());
+    let before = first.document.metadata();
+    assert!(!before.color_profile.is_empty() && !before.photoshop.is_empty());
+    let trailer = |metadata: &Metadata| -> Vec<Block> {
+        metadata
+            .blocks
+            .iter()
+            .filter(|block| block.place == BlockPlace::Trailer)
+            .cloned()
+            .collect()
+    };
+    assert_eq!(trailer(before).len(), 1);
+    // What JPEG never keeps, of which this document has none.
+    let usual = [Loss::TransparencyRemoved, Loss::Lossy];
+    assert_eq!(losses("openpaintr.jpeg", &first.document), usual);
+    assert!(keeps(
+        &*codec("openpaintr.jpeg"),
+        &first.document,
+        &options("openpaintr.jpeg")
+    )?);
+
+    let saved = write("openpaintr.jpeg", &first.document)?;
+    let second = read("openpaintr.jpeg", &saved)?;
+    assert_eq!(second.losses, []);
+    assert_eq!(second.document.dimensions(), first.document.dimensions());
+    let after = second.document.metadata();
+    let mut wanted = but_exif(before);
+    wanted.xmp = upright(&before.xmp);
+    // The table of pictures states the size of the first, which is new.
+    let mut found = but_exif(after);
+    let new_size = first_size(&mut found);
+    let old_size = first_size(&mut wanted);
+    assert_eq!(found, wanted);
+    assert_ne!(new_size, old_size);
+    assert_eq!(&saved[new_size - 2..new_size], [0xff, 0xd9]);
+    // The old thumbnail is gone, and the maker note and the block's size stay.
+    assert_eq!(after.exif.len(), before.exif.len());
+    assert_ne!(after.exif, before.exif);
+    assert!(contains(&after.exif, MAKER));
+    // The offsets of the further picture lead to it again: it and the data after
+    // it follow the new picture unchanged.
+    assert!(saved.ends_with(&trailer(before)[0].data));
+    assert_eq!(count(&saved, MAKER), 1);
+    // A save of what was saved changes no metadata.
+    let third = read(
+        "openpaintr.jpeg",
+        &write("openpaintr.jpeg", &second.document)?,
+    )?;
+    let mut third = third.document.metadata().clone();
+    let mut second = after.clone();
+    first_size(&mut third);
+    first_size(&mut second);
+    assert_eq!(third, second);
+    Ok(())
+}
+
+#[test]
+fn changed_pictures_are_reported_where_previews_stay() -> io::Result<()> {
+    let mut jpeg = open("openpaintr.jpeg", "full.jpg")?.document;
+    let before = jpeg.metadata().exif.clone();
+    paint(&mut jpeg)?;
+    assert_eq!(
+        losses("openpaintr.jpeg", &jpeg),
+        [Loss::TransparencyRemoved, Loss::Lossy, Loss::StalePreview]
+    );
+    // A warning leaves the document saved.
+    assert!(keeps(
+        &*codec("openpaintr.jpeg"),
+        &jpeg,
+        &options("openpaintr.jpeg")
+    )?);
+    let saved = read("openpaintr.jpeg", &write("openpaintr.jpeg", &jpeg)?)?.document;
+    assert_ne!(saved.metadata().exif, before);
+
+    // Chunks that may not be copied after changes are left out, and said to be.
+    let mut png = open("openpaintr.png", "full.png")?.document;
+    assert_eq!(losses("openpaintr.png", &png), []);
+    assert!(contains(&write("openpaintr.png", &png)?, b"prVTunsafe"));
+    paint(&mut png)?;
+    assert_eq!(losses("openpaintr.png", &png), [Loss::Metadata]);
+    let saved = write("openpaintr.png", &png)?;
+    assert!(!contains(&saved, b"prVT") && contains(&saved, b"prVtsafe"));
+    Ok(())
+}
+
+#[test]
+fn png_keeps_every_chunk_where_it_was() -> io::Result<()> {
+    let first = open("openpaintr.png", "full.png")?;
+    assert_eq!(first.losses, []);
+    let saved = write("openpaintr.png", &first.document)?;
+    let second = read("openpaintr.png", &saved)?;
+    assert_eq!(second.losses, []);
+    let (before, after) = (first.document.metadata(), second.document.metadata());
+    let mut wanted = but_exif(before);
+    wanted.xmp = upright(&before.xmp);
+    assert_eq!(but_exif(after), wanted);
+    assert!(contains(&after.exif, MAKER));
+    for part in [
+        &b"cICP"[..],
+        b"tEXtAuthor\0someone",
+        b"zTXtComment",
+        b"tIME",
+        b"tEXtLate\0after the pixels",
+    ] {
+        assert_eq!(count(&saved, part), 1, "{part:?}");
+    }
+    let pixels = saved.windows(4).position(|w| w == b"IDAT").expect("pixels");
+    let late = saved.windows(4).rposition(|w| w == b"tEXt").expect("text");
+    assert!(late > pixels);
+    Ok(())
+}
+
+#[test]
+fn tiff_keeps_its_descriptive_tags() -> io::Result<()> {
+    let first = open("openpaintr.tiff", "full.tif")?;
+    assert_eq!(first.losses, []);
+    let saved = write("openpaintr.tiff", &first.document)?;
+    let second = read("openpaintr.tiff", &saved)?;
+    assert_eq!(second.losses, []);
+    let before = first.document.metadata();
+    let mut wanted = before.clone();
+    wanted.xmp = upright(&before.xmp);
+    assert_eq!(second.document.metadata(), &wanted);
+    assert_eq!(second.document.composite()?, first.document.composite()?);
+    for text in [
+        &b"a description"[..],
+        b"an artist",
+        b"a copyright",
+        b"private to a program",
+    ] {
+        assert!(contains(&saved, text), "{text:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn metadata_goes_to_its_place_in_other_formats() -> io::Result<()> {
+    let photo = open("openpaintr.jpeg", "full.jpg")?.document;
+    let source = photo.metadata();
+    for target in ["openpaintr.png", "openpaintr.tiff"] {
+        // The other blocks have no place there; neither has a TIFF a thumbnail.
+        let found = losses(target, &photo);
+        assert!(found.contains(&Loss::Metadata), "{target}: {found:?}");
+        assert!(!found.contains(&Loss::ColorProfile), "{target}");
+        assert_eq!(
+            found.contains(&Loss::MakerNote),
+            target == "openpaintr.tiff"
+        );
+        assert!(!keeps(&*codec(target), &photo, &options(target))?);
+
+        let saved = read(target, &write(target, &photo)?)?.document;
+        let carried = saved.metadata();
+        assert_eq!(carried.color_profile, source.color_profile, "{target}");
+        assert!(contains(&carried.xmp, b"x:xmpmeta"), "{target}");
+        assert!(contains(&carried.exif, MAKER), "{target}");
+        assert!(contains(&carried.exif, b"Artist"), "{target}");
+        // And back into a photograph.
+        let back = read("openpaintr.jpeg", &write("openpaintr.jpeg", &saved)?)?.document;
+        assert!(contains(&back.metadata().exif, MAKER), "{target}");
+        assert_eq!(back.metadata().color_profile, source.color_profile);
+    }
+    for target in ["openpaintr.bmp", "openpaintr.tga", "openpaintr.gif"] {
+        for (id, name) in THREE {
+            let found = losses(target, &open(id, name)?.document);
+            assert!(
+                found.contains(&Loss::ColorProfile) && found.contains(&Loss::Metadata),
+                "{name} to {target}: {found:?}"
+            );
+        }
+    }
+    Ok(())
+}

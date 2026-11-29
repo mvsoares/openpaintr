@@ -73,7 +73,11 @@ fn damage(seed: &[u8], random: &mut Random) -> Vec<u8> {
 fn seeds(codec: &dyn Codec) -> io::Result<Vec<Vec<u8>>> {
     let extension = codec.format().extensions[0];
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
-    let folders = [root.join(extension), root.join("images").join(extension)];
+    let folders = [
+        root.join(extension),
+        root.join("images").join(extension),
+        root.join("images").join("metadata"),
+    ];
     let mut paths: Vec<PathBuf> = Vec::new();
     for folder in folders.iter().filter(|folder| folder.is_dir()) {
         for entry in fs::read_dir(folder)? {

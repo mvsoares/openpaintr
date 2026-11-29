@@ -1,13 +1,13 @@
 //! TIFF images, through JFLib.
 
-use std::io::{self, Write};
+use std::io::{self, Cursor, Write};
 
 use img_core::{ImgOpt, TIFC_DEFLATE, TIFC_LZW, TIFC_NONE, TIFC_PACKBITS};
 use openpaintr_core::Document;
 
 use crate::{
-    Alpha, Capabilities, Choice, Codec, Decoded, Format, Job, Loss, MetadataKinds, OptionKind,
-    OptionSpec, Options, Probe, Source, invalid_option, jflib,
+    Alpha, Blocks, Capabilities, Choice, Codec, Decoded, Format, Job, Loss, MetadataKinds,
+    OptionKind, OptionSpec, Options, Probe, Source, invalid_option, jflib, losses_of, meta,
 };
 
 const FORMAT: Format = Format {
@@ -26,9 +26,11 @@ const FORMAT: Format = Format {
         lossy: false,
         metadata: MetadataKinds {
             resolution: true,
-            color_profile: false,
-            exif: false,
-            xmp: false,
+            color_profile: true,
+            exif: true,
+            xmp: true,
+            iptc: true,
+            blocks: Blocks::None,
         },
         max_side: None,
     },
@@ -90,7 +92,29 @@ impl Codec for TiffCodec {
     }
 
     fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
-        jflib::decode(input, job, img_tiff::dec::decode, Loss::Pages)
+        let bytes = job.limits.read_file(input)?;
+        let mut decoded = jflib::decode(
+            &mut Cursor::new(&bytes),
+            job,
+            img_tiff::dec::decode,
+            Loss::Pages,
+        )?;
+        let metadata = meta::tiff::read(&bytes, &mut decoded.losses);
+        meta::attach(&mut decoded.document, metadata, &mut decoded.losses);
+        Ok(decoded)
+    }
+
+    fn losses(&self, document: &Document, options: &Options) -> Vec<Loss> {
+        let _ = options;
+        let mut losses = losses_of(&FORMAT, document);
+        let metadata = document.metadata();
+        if meta::tiff::drops_thumbnail(metadata) && !losses.contains(&Loss::Metadata) {
+            losses.push(Loss::Metadata);
+        }
+        if meta::exif::has_maker_note(&metadata.exif) {
+            losses.push(Loss::MakerNote);
+        }
+        losses
     }
 
     fn options(&self) -> &[OptionSpec] {
@@ -113,6 +137,15 @@ impl Codec for TiffCodec {
             tiffcomp: compression,
             ..ImgOpt::default()
         };
-        jflib::encode(document, None, settings, img_tiff::enc::encode, output, job)
+        let mut encoded = Vec::new();
+        jflib::encode(
+            document,
+            None,
+            settings,
+            img_tiff::enc::encode,
+            &mut encoded,
+            job,
+        )?;
+        output.write_all(&meta::tiff::write(encoded, document)?)
     }
 }

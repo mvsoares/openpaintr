@@ -8,11 +8,13 @@ Each image NAME comes with NAME.rgba: the width and height as two little-endian
 add images: another version of Pillow may write the files differently.
 """
 
+import io
 import struct
 import sys
+import zlib
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageCms, TiffImagePlugin
 
 ROOT = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "images"
 WIDTH, HEIGHT = 23, 17
@@ -173,7 +175,126 @@ def apng():
     save("png", "animated.png", rgba, expected=rgba, save_all=True, append_images=frames[1:], duration=100, loop=0)
 
 
-FORMATS = {"png": png, "jpg": jpeg, "bmp": bmp, "tga": tga, "tif": tif, "gif": gif, "apng": apng}
+def exif_block(thumbnail):
+    """A big-endian EXIF block, as cameras write: IFD0 stored sideways, the Exif
+    and GPS directories, a maker note, and IFD1 with a thumbnail."""
+
+    def directory(entries, start, following=0):
+        head = 2 + 12 * len(entries) + 4
+        table, extra = b"", b""
+        for tag, kind, count, data in entries:
+            if len(data) <= 4:
+                value = data.ljust(4, b"\0")
+            else:
+                value = struct.pack(">I", start + head + len(extra))
+                extra += data + b"\0" * (len(data) & 1)
+            table += struct.pack(">HHI", tag, kind, count) + value
+        return struct.pack(">H", len(entries)) + table + struct.pack(">I", following) + extra
+
+    def short(value):
+        return struct.pack(">H", value)
+
+    def long(value):
+        return struct.pack(">I", value)
+
+    def rationals(*values):
+        return b"".join(struct.pack(">II", a, b) for a, b in values)
+
+    def main(exif_at, gps_at):
+        return [(271, 2, 5, b"ACME\0"), (274, 3, 1, short(6)), (282, 5, 1, rationals((72, 1))),
+                (283, 5, 1, rationals((72, 1))), (296, 3, 1, short(2)),
+                (315, 2, 7, b"Artist\0"), (34665, 4, 1, long(exif_at)), (34853, 4, 1, long(gps_at))]
+
+    exif = [(36867, 2, 20, b"2026:11:29 10:00:00\0"), (37500, 7, len(MAKER), MAKER),
+            (40962, 4, 1, long(WIDTH * 8)), (40963, 4, 1, long(HEIGHT * 8))]
+    gps = [(1, 2, 2, b"S\0"), (2, 5, 3, rationals((12, 1), (34, 1), (56, 1)))]
+
+    def preview(at):
+        return [(259, 3, 1, short(6)), (513, 4, 1, long(at)), (514, 4, 1, long(len(thumbnail)))]
+
+    exif_at = 8 + len(directory(main(0, 0), 8))
+    gps_at = exif_at + len(directory(exif, exif_at))
+    next_at = gps_at + len(directory(gps, gps_at))
+    thumbnail_at = next_at + len(directory(preview(0), next_at))
+    return (b"MM\0*" + long(8) + directory(main(exif_at, gps_at), 8, next_at)
+            + directory(exif, exif_at) + directory(gps, gps_at)
+            + directory(preview(thumbnail_at), next_at) + thumbnail)
+
+
+MAKER = b"ACME maker note " + bytes(range(48))
+XMP = (b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:Description '
+       b'tiff:Orientation="6"/></x:xmpmeta>')
+IPTC = b"\x1c\x02\x78\x00\x05hello"
+VIDEO = b"\0\0\0\x18ftypmp42 data that follows the picture"
+
+
+def metadata():
+    """Files holding every kind of metadata that is carried over."""
+    directory = ROOT / "metadata"
+    directory.mkdir(parents=True, exist_ok=True)
+    large = source().convert("RGB").resize((WIDTH * 8, HEIGHT * 8))
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    small = io.BytesIO()
+    thumbnail = large.copy()
+    thumbnail.thumbnail((64, 64))
+    thumbnail.save(small, "JPEG", quality=70)
+    exif = exif_block(small.getvalue())
+
+    def segment(marker, payload):
+        return bytes((0xFF, marker)) + struct.pack(">H", len(payload) + 2) + payload
+
+    blocks = [
+        segment(0xE1, b"Exif\0\0" + exif),
+        segment(0xE1, b"http://ns.adobe.com/xap/1.0/\0" + XMP),
+        segment(0xE2, b"ICC_PROFILE\0\x01\x01" + profile),
+        segment(0xED, b"Photoshop 3.0\x008BIM\x04\x04\0\0" + struct.pack(">I", len(IPTC)) + IPTC),
+        segment(0xE7, b"ACME\0private data"),
+        segment(0xFE, b"a comment"),
+    ]
+    pictures = io.BytesIO()
+    large.save(pictures, "MPO", save_all=True, append_images=[large.convert("L").convert("RGB")])
+    data = pictures.getvalue()
+    # After the first segment: the pictures that follow stay where the MPF
+    # segment, which moves with them, says.
+    at = 4 + struct.unpack_from(">H", data, 4)[0]
+    (directory / "full.jpg").write_bytes(data[:at] + b"".join(blocks) + data[at:] + VIDEO)
+
+    def chunk(kind, payload):
+        return (struct.pack(">I", len(payload)) + kind + payload
+                + struct.pack(">I", zlib.crc32(kind + payload)))
+
+    plain = io.BytesIO()
+    large.save(plain, "PNG")
+    data = plain.getvalue()
+    extra = [
+        chunk(b"iCCP", b"name\0\0" + zlib.compress(profile)),
+        chunk(b"pHYs", struct.pack(">IIB", 11811, 5906, 1)),
+        chunk(b"cICP", bytes((1, 13, 0, 1))),
+        chunk(b"eXIf", exif),
+        chunk(b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0" + XMP),
+        chunk(b"tEXt", b"Author\0someone"),
+        chunk(b"zTXt", b"Comment\0\0" + zlib.compress(b"packed")),
+        chunk(b"tIME", bytes((7, 234, 11, 29, 10, 0, 0))),
+        chunk(b"prVt", b"safe to copy"),
+        chunk(b"prVT", b"unsafe to copy"),
+    ]
+    after = chunk(b"tEXt", b"Late\0after the pixels")
+    # The header chunk takes the first 33 bytes, and the end chunk the last 12.
+    (directory / "full.png").write_bytes(
+        data[:33] + b"".join(extra) + data[33:-12] + after + data[-12:])
+
+    tags = TiffImagePlugin.ImageFileDirectory_v2()
+    for tag, value in ((270, "a description"), (315, "an artist"), (33432, "a copyright")):
+        tags[tag] = value
+    for tag, kind, value in ((700, 1, XMP), (33723, 7, IPTC), (34675, 7, profile),
+                             (65000, 7, b"private to a program")):
+        tags[tag] = value
+        tags.tagtype[tag] = kind
+    large.save(directory / "full.tif", "TIFF", tiffinfo=tags)
+
+
+FORMATS = {"png": png, "jpg": jpeg, "bmp": bmp, "tga": tga, "tif": tif, "gif": gif, "apng": apng,
+           "metadata": metadata}
 
 
 if __name__ == "__main__":

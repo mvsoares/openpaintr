@@ -7,8 +7,8 @@ use img_core::{ImgDec, ImgMeta, ImgOpt};
 use openpaintr_core::{Document, Pixel, try_vec_with_capacity};
 
 use crate::{
-    Alpha, Capabilities, Codec, Decoded, Format, Job, Loss, MetadataKinds, OptionSpec, Options,
-    Probe, Source, jflib, losses_of,
+    Alpha, Blocks, Capabilities, Codec, Decoded, Format, Job, Loss, MetadataKinds, OptionSpec,
+    Options, Probe, Source, jflib, losses_of,
 };
 
 const FORMAT: Format = Format {
@@ -30,6 +30,8 @@ const FORMAT: Format = Format {
             color_profile: false,
             exif: false,
             xmp: false,
+            iptc: false,
+            blocks: Blocks::None,
         },
         max_side: None,
     },

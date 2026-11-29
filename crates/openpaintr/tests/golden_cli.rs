@@ -223,6 +223,8 @@ fn failures_report_errors_and_never_overwrite() {
     assert_eq!(results, ERRORS, "behavior changed; actual:\n{results}");
 }
 
+// The two round-trip documents are not at 96 dpi, and their PNG files state it
+// since the color and metadata item.
 const FILES: &str = "\
 demo 307269 6b117ffb7f99c484\n\
 demo-png 946 6ea9f87854083493\n\
@@ -232,8 +234,8 @@ Untitled.pdn 12290 44608bc679d2415b\n\
 Untitled3.pdn 3179 0f16ca30be1eeace\n\
 oldPDN3510.pdn 42482 70ad6b30ac1706ba\n\
 pdn52_blend_mosaic.pdn 119894 a2dc9ca77ee3a47e\n\
-pdn52_roundtrip_layers.pdn 454 36de40174e605464\n\
-pdn52_roundtrip_resaved.pdn 454 36de40174e605464\n\
+pdn52_roundtrip_layers.pdn 475 29973c1c18c3039d\n\
+pdn52_roundtrip_resaved.pdn 475 29973c1c18c3039d\n\
 ";
 
 const ERRORS: &str = "\

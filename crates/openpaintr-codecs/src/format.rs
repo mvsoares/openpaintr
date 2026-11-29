@@ -1,5 +1,7 @@
 //! What a format is and what survives a save, as plain data.
 
+use openpaintr_core::BlockFormat;
+
 /// The description of a format.
 #[derive(Debug)]
 pub struct Format {
@@ -61,4 +63,17 @@ pub struct MetadataKinds {
     pub color_profile: bool,
     pub exif: bool,
     pub xmp: bool,
+    /// IPTC records and Photoshop resources.
+    pub iptc: bool,
+    /// Which format's own blocks are kept.
+    pub blocks: Blocks,
+}
+
+/// The blocks that belong to one format which a saved file keeps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Blocks {
+    #[default]
+    None,
+    Of(BlockFormat),
+    All,
 }

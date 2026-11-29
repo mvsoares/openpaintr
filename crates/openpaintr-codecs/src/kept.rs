@@ -23,12 +23,13 @@ pub fn keeps(codec: &dyn Codec, document: &Document, options: &Options) -> std::
         return Ok(false);
     }
     let losses = codec.losses(document, options);
-    if losses.iter().all(|loss| *loss == Loss::Lossy) {
+    let harmless = |loss: &Loss| *loss == Loss::Lossy || loss.is_warning();
+    if losses.iter().all(harmless) {
         return Ok(true);
     }
     let pixels = document.composite()?;
     Ok(losses.into_iter().all(|loss| match loss {
-        Loss::Lossy => true,
+        Loss::Lossy | Loss::StalePreview | Loss::MakerNote => true,
         Loss::TransparencyRemoved => pixels.iter().all(|pixel| pixel.0[3] == 255),
         Loss::TransparencyReduced => pixels.iter().all(|pixel| matches!(pixel.0[3], 0 | 255)),
         Loss::Colors => few_colors(&pixels),

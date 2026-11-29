@@ -15,6 +15,7 @@ mod jpeg;
 mod kept;
 mod loss;
 mod messages;
+mod meta;
 mod options;
 mod pdn;
 mod png;
@@ -24,7 +25,7 @@ mod tiff;
 
 pub use bmp::BmpCodec;
 pub use codec::{Codec, Decoded, Job, Probe, Source};
-pub use format::{Alpha, Capabilities, Format, MetadataKinds};
+pub use format::{Alpha, Blocks, Capabilities, Format, MetadataKinds};
 pub use gif::GifCodec;
 pub use jpeg::JpegCodec;
 pub use kept::keeps;
