@@ -32,10 +32,12 @@ pub enum Loss {
     StalePreview,
     /// A save moves data of a camera maker, which may depend on its place.
     MakerNote,
+    /// Paint.NET shows a layer's mode as Normal.
+    MergeMode,
 }
 
 impl Loss {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::LayersMerged,
         Self::TransparencyRemoved,
         Self::TransparencyReduced,
@@ -52,12 +54,13 @@ impl Loss {
         Self::MetadataDiscarded,
         Self::StalePreview,
         Self::MakerNote,
+        Self::MergeMode,
     ];
 
     /// Whether the loss takes nothing the document holds: a warning about what
     /// a save carries.
     pub fn is_warning(self) -> bool {
-        matches!(self, Self::StalePreview | Self::MakerNote)
+        matches!(self, Self::StalePreview | Self::MakerNote | Self::MergeMode)
     }
 
     /// The translation key and the English text.
@@ -95,6 +98,10 @@ impl Loss {
             Self::MakerNote => (
                 "loss.maker-note",
                 "Camera maker data will move and may no longer be readable.",
+            ),
+            Self::MergeMode => (
+                "loss.merge-mode",
+                "Paint.NET has no Merge mode and will show these layers as Normal; merge them down to keep the picture.",
             ),
             Self::Animation => ("loss.animation", "Only the first frame was opened."),
             Self::Pages => ("loss.pages", "Only the first page was opened."),

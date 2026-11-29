@@ -383,3 +383,21 @@ fn iptc_records_keep_their_bytes_whatever_their_type() {
     let block = b"MM\0*\0\0\0\x08\0\x01\x83\xbb\0\x04\0\0\0\x01\x1c\x02\x78\x07\0\0\0\0";
     assert_eq!(tree(block).fields[0].value, b"\x1c\x02\x78\x07");
 }
+
+#[test]
+fn a_merge_layer_is_normal_for_other_programs() -> io::Result<()> {
+    let mut document = Document::new(3, 2)?;
+    document.add_layer("Over")?;
+    document.set_layer_blend_mode(1, openpaintr_core::BlendMode::Merge)?;
+    let saved = write(&document)?;
+    let other = img_pdn::decode(&saved, None).expect("decodes");
+    assert_eq!(other.layers[1].blend, 0);
+    let read = Document::read_pdn(&saved[..])?;
+    assert_eq!(
+        read.layer_blend_mode(1),
+        Some(openpaintr_core::BlendMode::Merge)
+    );
+    // Saved again, the item is not added twice.
+    assert_eq!(write(&read)?.len(), saved.len());
+    Ok(())
+}

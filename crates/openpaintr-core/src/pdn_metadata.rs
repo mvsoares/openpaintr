@@ -16,6 +16,9 @@ const XMP: &str = "openpaintr.metadata.xmp";
 const IPTC: &str = "openpaintr.metadata.iptc";
 const PHOTOSHOP: &str = "openpaintr.metadata.photoshop";
 const BLOCKS: &str = "openpaintr.metadata.blocks";
+/// An item of a layer: the blend mode that PDN files cannot name.
+const BLEND: &str = "openpaintr.blend";
+const MERGE: &[u8] = b"merge";
 /// Present while the picture is the one the metadata came with.
 const PICTURE: &str = "openpaintr.metadata.picture";
 const SOURCE: &[u8] = b"source";
@@ -148,6 +151,32 @@ fn unpack(mut packed: &[u8]) -> Option<Vec<Block>> {
         packed = &rest[data.len()..];
     }
     Some(blocks)
+}
+
+/// The items of a layer without the one naming its blend mode, and whether it
+/// named Merge.
+pub(crate) fn take_blend(stored: Vec<u8>) -> (Vec<u8>, bool) {
+    let named = |item: &Item| item.name == BLEND.as_bytes() && item.value == MERGE;
+    if !items(&stored).any(|item| named(&item)) {
+        return (stored, false);
+    }
+    let mut others = Vec::new();
+    let mut end = 0;
+    for item in items(&stored) {
+        end = item.whole.end;
+        if !named(&item) {
+            others.extend_from_slice(&stored[item.whole]);
+        }
+    }
+    others.extend_from_slice(&stored[end..]);
+    (others, true)
+}
+
+/// The items of a layer in Merge mode.
+pub(crate) fn with_blend(stored: &[u8]) -> Vec<u8> {
+    let mut all = stored.to_vec();
+    push(&mut all, BLEND, MERGE);
+    all
 }
 
 /// Moves this program's items from `stored` into `metadata`, if they are whole

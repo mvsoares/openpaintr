@@ -136,6 +136,26 @@ impl Pixel {
             .or_else(|(_, bytes)| Self::from_rgba_bytes(&bytes))
     }
 
+    /// This pixel merged over `background` as parts of one picture that do not
+    /// overlap: their opacities add, and past full opacity the background gives
+    /// only what this pixel leaves free. Over an opaque background that is
+    /// Normal.
+    pub fn merge(self, background: Self, opacity: u8) -> Self {
+        let front = mul_u8(self.0[3], opacity);
+        if front == 0 {
+            return background;
+        }
+        let back = background.0[3].min(255 - front);
+        let alpha = front + back;
+        let (front, back, total) = (u32::from(front), u32::from(back), u32::from(alpha));
+        let mut channels = [0, 0, 0, alpha];
+        for (index, channel) in channels[..3].iter_mut().enumerate() {
+            let value = u32::from(self.0[index]) * front + u32::from(background.0[index]) * back;
+            *channel = ((value + total / 2) / total) as u8;
+        }
+        Self(channels)
+    }
+
     pub fn over(self, background: Self, opacity: u8) -> Self {
         let front_alpha = u32::from(self.0[3]) * u32::from(opacity);
         let front_weight = front_alpha * 255;
@@ -821,6 +841,20 @@ impl Document {
         pixels: &[Pixel],
         cache: &mut CompositeCache,
     ) -> io::Result<Vec<Pixel>> {
+        self.composite_with_override_as(min, max, layer, pixels, None, cache)
+    }
+
+    /// [`Self::composite_with_override`] with `layer` in the mode `blend`, if
+    /// one is given.
+    pub fn composite_with_override_as(
+        &self,
+        min: (u32, u32),
+        max: (u32, u32),
+        layer: usize,
+        pixels: &[Pixel],
+        blend: Option<BlendMode>,
+        cache: &mut CompositeCache,
+    ) -> io::Result<Vec<Pixel>> {
         let mut composite = self.blank_region(min, max)?;
         if pixels.len() != composite.len() {
             return Err(invalid_input(msg::INVALID_LAYER_SIZE));
@@ -853,7 +887,8 @@ impl Document {
             // The replacement pixels start at `min`.
             if replaced.shows() {
                 let source = &pixels[index * width..][..width];
-                blend_onto(row, source, replaced.blend, replaced.opacity);
+                let blend = blend.unwrap_or(replaced.blend);
+                blend_onto(row, source, blend, replaced.opacity);
             }
             Self::blend_rows(row, start, &self.layers[layer + 1..]);
         });
@@ -940,6 +975,13 @@ fn blend_mode_op(blend: BlendMode, opacity: u8) -> u32 {
 
 /// Blends a row of pixels onto another in place.
 fn blend_onto(destination: &mut [Pixel], source: &[Pixel], blend: BlendMode, opacity: u8) {
+    // The library has no such kernel.
+    if blend == BlendMode::Merge {
+        for (under, over) in destination.iter_mut().zip(source) {
+            *under = over.merge(*under, opacity);
+        }
+        return;
+    }
     bm_row_inplace(
         bytemuck::cast_slice_mut(destination),
         bytemuck::cast_slice(source),

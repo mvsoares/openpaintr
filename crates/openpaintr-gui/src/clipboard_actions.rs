@@ -19,10 +19,19 @@ impl App {
             Ok(image) => {
                 let system = self.clipboard.put(image);
                 if cut {
+                    let soft = self.tab().editor.has_soft_selection();
                     match self.tab_mut().editor.cut_image() {
                         Ok(changed) => {
                             if changed {
                                 self.tab_mut().editor.mark_full_refresh();
+                            }
+                            let editor = &self.tab().editor;
+                            if let Some(stamp) = editor
+                                .document
+                                .layer_revision(editor.selected)
+                                .filter(|_| changed && soft)
+                            {
+                                self.clipboard.mark_cut(stamp);
                             }
                         }
                         Err(error) => {
@@ -48,15 +57,20 @@ impl App {
         self.finish_opacity();
         self.commit_active_session();
         if new_layer {
-            let result = self
-                .clipboard
-                .get()
-                .and_then(|image| self.tab_mut().editor.paste_into_new_layer(image));
-            self.finish_geometry(result);
+            let result = self.clipboard.get().and_then(|image| {
+                let cut = self.clipboard.cut_of(&image);
+                self.tab_mut().editor.paste_cut_into_new_layer(image, cut)
+            });
+            let merged = matches!(result, Ok(true));
+            self.finish_geometry(result.map(drop));
+            if merged {
+                self.report(Ok(()), tr("merge-mode-applied"));
+            }
             return;
         }
         match self.clipboard.get() {
             Ok(mut image) => {
+                let cut = self.clipboard.cut_of(&image);
                 let size = self.tab().editor.document.dimensions();
                 image.origin = image.clamped_origin(size);
                 let end = (
@@ -73,6 +87,7 @@ impl App {
                     Some(Selection::new(Shape::Rectangle, image.origin, end)),
                     "paste",
                 );
+                tab.editor.restore_cut(&image, cut);
                 tab.session = Some(ActiveSession::Transform(Transform::with_floating(
                     affine,
                     (min, max),

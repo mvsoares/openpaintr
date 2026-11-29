@@ -83,6 +83,15 @@ impl PreviewState {
             _ => Some(whole(size)),
         };
 
+        // The mode the layer will have once the paste in progress is committed.
+        let blend = match session {
+            ActiveSession::Transform(transform) => transform
+                .floating
+                .as_ref()
+                .and_then(|floating| editor.floating_blend(floating, transform.affine)),
+            _ => None,
+        };
+
         let (backdrop, content, region, pixels) = match session {
             ActiveSession::Transform(transform) => {
                 let selected = transform.target == TransformTarget::Pixels;
@@ -119,6 +128,11 @@ impl PreviewState {
                             transform.method,
                             region,
                         )?,
+                        // Dropped where they were, the pixels stay as they
+                        // are, as the commit leaves them.
+                        None if transform.affine.is_identity() && !transform.clone_source => {
+                            crop(source, size, region)?
+                        }
                         None => editor.transform_region(
                             transform.affine,
                             transform.method,
@@ -158,11 +172,12 @@ impl PreviewState {
         let frame = match (region, pixels) {
             (Some(region), Some(pixels)) => Some(Frame {
                 region,
-                pixels: editor.document.composite_with_override(
+                pixels: editor.document.composite_with_override_as(
                     region.0,
                     region.1,
                     layer,
                     &pixels,
+                    blend,
                     &mut self.cache,
                 )?,
             }),

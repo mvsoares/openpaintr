@@ -10,7 +10,8 @@ use std::{
 };
 
 use openpaintr_core::{
-    Document, LayerData, Pixel, Pixels, for_each_row, mul_u8, try_vec_filled, try_vec_with_capacity,
+    BlendMode, Document, LayerData, Pixel, Pixels, for_each_row, mul_u8, try_vec_filled,
+    try_vec_with_capacity,
 };
 
 use super::selection::{Bounds, Point, Selection, Shape, bounds_size};
@@ -20,9 +21,21 @@ use super::{
     geometry::{self, Affine, Area, Resampling},
     paint,
     render_settings::AaMode,
-    stroke_raster,
+    soft_cut, stroke_raster,
     tolerance::{self, AlphaMatchMode, FillPattern, StrokeBlend},
 };
+
+/// How moved or pasted pixels combine with the layer under them.
+type Join = fn(Pixel, Pixel) -> Pixel;
+
+fn over(piece: Pixel, under: Pixel) -> Pixel {
+    piece.over(under, 255)
+}
+
+/// For a piece put back where it was cut.
+fn summed(piece: Pixel, under: Pixel) -> Pixel {
+    piece.merge(under, 255)
+}
 
 const TILE_SHIFT: u32 = 6;
 const TILE_SIDE: usize = 64;
@@ -53,7 +66,8 @@ impl LayerChanges {
         match edit {
             Edit::Raster { layer, .. }
             | Edit::RasterRect { layer, .. }
-            | Edit::LayerPixels { layer, .. } => {
+            | Edit::LayerPixels { layer, .. }
+            | Edit::PastedMerge { layer, .. } => {
                 self.layers.insert(*layer);
             }
             Edit::Document { .. }
@@ -215,6 +229,26 @@ enum Edit {
         before: LayerMeta,
         after: LayerMeta,
     },
+    /// A paste into an empty layer, which gives it the Merge mode.
+    PastedMerge {
+        layer: usize,
+        other: Pixels,
+        blend: BlendMode,
+        selection: SelectionSwap,
+    },
+}
+
+/// A paste at the place of a cut: the piece restores the picture when it is
+/// committed without being moved.
+#[derive(Clone, Copy)]
+struct Restoring {
+    /// The state of the layer pasted into.
+    stamp: u64,
+    origin: Point,
+    size: Point,
+    /// Into the layer cut from, whose pixels are summed; otherwise into an empty
+    /// layer, which takes the Merge mode.
+    same_layer: bool,
 }
 
 impl Edit {
@@ -230,6 +264,7 @@ impl Edit {
             | Self::LayerMoved { label, .. }
             | Self::LayerMetadata { label, .. } => label,
             Self::LayerMergedDown { .. } => "merge-layer-down",
+            Self::PastedMerge { .. } => "paste",
         }
     }
 
@@ -242,7 +277,9 @@ impl Edit {
                 let (w, h) = other.dimensions();
                 w as usize * h as usize * 4 * other.layer_count() + 256
             }
-            Self::LayerPixels { other, .. } => other.len() * mem::size_of::<Pixel>() + 128,
+            Self::LayerPixels { other, .. } | Self::PastedMerge { other, .. } => {
+                other.len() * mem::size_of::<Pixel>() + 128
+            }
             Self::LayerInserted { data, .. } | Self::LayerRemoved { data, .. } => {
                 data.as_ref().map_or(0, |d| d.pixels.len() * 4) + 128
             }
@@ -263,7 +300,8 @@ impl Edit {
         match self {
             Self::Raster { selection, .. }
             | Self::RasterRect { selection, .. }
-            | Self::LayerPixels { selection, .. } => selection.as_ref().map(Option::as_ref),
+            | Self::LayerPixels { selection, .. }
+            | Self::PastedMerge { selection, .. } => selection.as_ref().map(Option::as_ref),
             Self::Selection { before, .. } => Some(before.as_ref()),
             Self::Document {
                 other_selection, ..
@@ -283,6 +321,22 @@ impl Edit {
     fn apply(&mut self, editor: &mut Editor, redo: bool) -> io::Result<()> {
         let document = &mut editor.document;
         match self {
+            Self::PastedMerge {
+                layer,
+                other,
+                blend,
+                selection,
+            } => {
+                let mut meta = document
+                    .layer_meta(*layer)
+                    .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))?;
+                mem::swap(&mut meta.blend, blend);
+                document.set_layer_blend_mode(*layer, meta.blend)?;
+                document.swap_layer_pixels(*layer, other)?;
+                editor.mark_full_refresh();
+                editor.selected = *layer;
+                editor.swap_selection(selection);
+            }
             Self::Raster {
                 layer,
                 pixels,
@@ -669,6 +723,8 @@ pub struct Editor {
     saved_revision: u64,
     next_revision: u64,
     stroke: Option<Stroke>,
+    /// How the pixels being pasted restore what was cut, if they can.
+    restoring: Option<Restoring>,
     dirty: DirtyState,
     layer_changes: LayerChanges,
 }
@@ -692,6 +748,7 @@ impl Editor {
             saved_revision: 0,
             next_revision: 1,
             stroke: None,
+            restoring: None,
             dirty: DirtyState {
                 full: true,
                 rect: None,
@@ -1425,13 +1482,86 @@ impl Editor {
         }
     }
 
+    /// Whether the selection covers some pixels in part, so that cutting it
+    /// leaves part of them behind.
+    pub fn has_soft_selection(&self) -> bool {
+        let size = self.document.dimensions();
+        self.selection
+            .as_ref()
+            .is_some_and(|selection| soft_cut::is_soft(selection, size))
+    }
+
+    /// Adds `image` as a new layer on top. With `cut`, the state of the layer it
+    /// was cut from in part, the new layer takes the Merge mode where that
+    /// restores the picture; returns whether it did.
+    pub fn paste_cut_into_new_layer(&mut self, image: Image, cut: Option<u64>) -> io::Result<bool> {
+        let size = self.document.dimensions();
+        let top = self.document.layer_count();
+        let merge = cut.is_some_and(|stamp| {
+            image.clamped_origin(size) == image.origin
+                && soft_cut::merges_at(&self.document, stamp, &image, top)
+        });
+        self.insert_pasted_layer(image, merge)?;
+        Ok(merge)
+    }
+
     pub fn paste_into_new_layer(&mut self, image: Image) -> io::Result<()> {
+        self.insert_pasted_layer(image, false)
+    }
+
+    /// Prepares the paste of `image`, cut in part from the layer in the state
+    /// `cut`, to restore the picture if it is committed where it was cut.
+    pub fn restore_cut(&mut self, image: &Image, cut: Option<u64>) {
+        self.finish_stroke();
+        let layer = self.selected;
+        let current = self.document.layer_revision(layer);
+        self.restoring = cut.and_then(|stamp| {
+            let same_layer = current == Some(stamp);
+            let empty = || {
+                self.document
+                    .layer_pixels(layer)
+                    .is_some_and(|pixels| pixels.iter().all(|pixel| pixel.0[3] == 0))
+            };
+            let restores =
+                same_layer || empty() && soft_cut::merges_at(&self.document, stamp, image, layer);
+            current.filter(|_| restores).map(|current| Restoring {
+                stamp: current,
+                origin: image.origin,
+                size: image.size,
+                same_layer,
+            })
+        });
+    }
+
+    /// The paste in progress, if `floating` stands where it restores the cut.
+    fn restores(&self, floating: &Image, transform: Affine) -> Option<Restoring> {
+        self.restoring.filter(|restoring| {
+            transform.is_identity()
+                && restoring.origin == floating.origin
+                && restoring.size == floating.size
+                && self.document.layer_revision(self.selected) == Some(restoring.stamp)
+        })
+    }
+
+    /// The mode the active layer takes if `floating` is committed with
+    /// `transform`, when it differs from its own.
+    pub fn floating_blend(&self, floating: &Image, transform: Affine) -> Option<BlendMode> {
+        self.restores(floating, transform)
+            .filter(|restoring| !restoring.same_layer)
+            .map(|_| BlendMode::Merge)
+    }
+
+    fn insert_pasted_layer(&mut self, image: Image, merge: bool) -> io::Result<()> {
         self.finish_stroke();
         let size = self.document.dimensions();
         let origin = image.clamped_origin(size);
         let mut pixels = blit_onto_blank(&image.pixels, image.size, size, origin)?.into();
         let index = self.document.add_layer((self.names.paste_preview)())?;
         self.document.swap_layer_pixels(index, &mut pixels)?;
+        if merge {
+            self.document
+                .set_layer_blend_mode(index, BlendMode::Merge)?;
+        }
         let prev_selected = self.selected;
         let prev_selection = self.selection.take();
         self.record_inserted_layer("paste-new-layer", index, prev_selected, prev_selection);
@@ -1477,14 +1607,15 @@ impl Editor {
     }
 
     /// Resamples the content of `at`, which is transparent outside `content`,
-    /// over `base_at` or over transparency, inside `region`.
+    /// onto the base of `under`, joined by its function, or onto transparency,
+    /// inside `region`.
     fn resample_over(
         &self,
         transform: Affine,
         method: Resampling,
         content: Option<Area>,
         at: impl Fn(i64, i64) -> Pixel + Sync,
-        base_at: Option<impl Fn(u32, u32) -> Pixel + Sync>,
+        under: Option<(impl Fn(u32, u32) -> Pixel + Sync, Join)>,
         (min, max): Bounds,
     ) -> io::Result<Vec<Pixel>> {
         let size = self.document.dimensions();
@@ -1494,9 +1625,9 @@ impl Editor {
         let (width, height) = bounds_size((min, max));
         let mut out = try_vec_filled(width as usize * height as usize, Pixel::default())?;
         let untouched = |x: u32, y: u32| {
-            base_at
+            under
                 .as_ref()
-                .map_or_else(Pixel::default, |base_at| base_at(x, y))
+                .map_or_else(Pixel::default, |(base_at, _)| base_at(x, y))
         };
         let end = max.0 + 1;
         for_each_row(&mut out, width as usize, |index, row| {
@@ -1514,10 +1645,10 @@ impl Editor {
                     continue;
                 }
                 let fg = geometry::resample(&at, |pt| transform.inverse(pt), (x, y), method);
-                *out = match &base_at {
+                *out = match &under {
                     None => fg,
-                    Some(base_at) if fg.0[3] == 0 => base_at(x, y),
-                    Some(base_at) => fg.over(base_at(x, y), 255),
+                    Some((base_at, _)) if fg.0[3] == 0 => base_at(x, y),
+                    Some((base_at, join)) => join(fg, base_at(x, y)),
                 };
             }
         });
@@ -1577,14 +1708,15 @@ impl Editor {
             },
             // The moved pixels go over the layer they leave.
             selection.map(|selection| {
-                move |x, y| {
+                let base = move |x, y| {
                     let pixel = geometry::pixel(source, size, i64::from(x), i64::from(y));
                     if clone_source {
                         pixel
                     } else {
                         pixel.scale_alpha(255 - selection.coverage_u8((x, y)))
                     }
-                }
+                };
+                (base, over as Join)
             }),
             region,
         )
@@ -1611,6 +1743,10 @@ impl Editor {
         let size = self.document.dimensions();
         let source = self.active_pixels()?;
         let origin = floating.origin;
+        let sum = self
+            .restores(floating, transform)
+            .is_some_and(|restoring| restoring.same_layer);
+        let join: Join = if sum { summed } else { over };
         self.resample_over(
             transform,
             method,
@@ -1623,7 +1759,10 @@ impl Editor {
                     y - i64::from(origin.1),
                 )
             },
-            Some(|x, y| geometry::pixel(source, size, i64::from(x), i64::from(y))),
+            Some((
+                |x, y| geometry::pixel(source, size, i64::from(x), i64::from(y)),
+                join,
+            )),
             region,
         )
     }
@@ -1636,7 +1775,20 @@ impl Editor {
     ) -> io::Result<()> {
         let pixels = self.preview_floating(floating, transform, method)?;
         let selection = self.transformed_mask(transform)?;
-        self.commit_buffer(pixels, Some(selection), "paste")
+        let blend = self.floating_blend(floating, transform);
+        self.restoring = None;
+        match blend {
+            Some(blend) => {
+                self.finish_stroke();
+                self.apply_and_record(Edit::PastedMerge {
+                    layer: self.selected,
+                    other: pixels.into(),
+                    blend,
+                    selection: Some(selection),
+                })
+            }
+            None => self.commit_buffer(pixels, Some(selection), "paste"),
+        }
     }
 
     pub fn apply_transform(

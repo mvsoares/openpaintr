@@ -2,11 +2,11 @@
 
 use std::io::{self, Write};
 
-use openpaintr_core::Document;
+use openpaintr_core::{BlendMode, Document};
 
 use crate::{
-    Alpha, Blocks, Capabilities, Codec, Decoded, Format, Job, MetadataKinds, OptionKind,
-    OptionSpec, Options, Probe, Source, invalid_option,
+    Alpha, Blocks, Capabilities, Codec, Decoded, Format, Job, Loss, MetadataKinds, OptionKind,
+    OptionSpec, Options, Probe, Source, invalid_option, losses_of,
 };
 
 const FORMAT: Format = Format {
@@ -74,6 +74,17 @@ impl Codec for PdnCodec {
 
     fn options(&self) -> &[OptionSpec] {
         OPTIONS
+    }
+
+    fn losses(&self, document: &Document, options: &Options) -> Vec<Loss> {
+        let _ = options;
+        let mut losses = losses_of(&FORMAT, document);
+        let merges = (0..document.layer_count())
+            .any(|layer| document.layer_blend_mode(layer) == Some(BlendMode::Merge));
+        if merges {
+            losses.push(Loss::MergeMode);
+        }
+        losses
     }
 
     fn encode(

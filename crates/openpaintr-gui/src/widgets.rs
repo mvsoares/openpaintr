@@ -56,7 +56,7 @@ pub fn blend_mode_combo(ui: &mut egui::Ui, combo: egui::ComboBox, blend: &mut Bl
     combo
         .selected_text(i18n::blend_name(*blend))
         .show_ui(ui, |ui| {
-            for mode in BlendMode::ALL {
+            for mode in BlendMode::CHOICES {
                 ui.selectable_value(blend, mode, i18n::blend_name(mode));
             }
         });

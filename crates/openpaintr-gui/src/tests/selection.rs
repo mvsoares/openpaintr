@@ -232,3 +232,33 @@ fn selection_keyboard_events_fill_and_delete() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn a_soft_cut_pasted_onto_a_new_layer_looks_as_before() -> io::Result<()> {
+    for into_added_layer in [true, false] {
+        let context = egui::Context::default();
+        let mut document = Document::new(8, 8)?;
+        document.fill_layer(0, Pixel([220, 40, 40, 255]))?;
+        let mut app = App::new(&context, document);
+        app.tab_mut().editor.selection = Some(Selection::from_coverage((8, 8), |(x, y)| {
+            (x * 32 + y) as u8
+        })?);
+        let before = app.tab().editor.document.composite()?;
+        app.copy_to_clipboard(false, true);
+        assert_ne!(app.tab().editor.document.composite()?, before);
+        if into_added_layer {
+            app.execute_command(&context, Command::AddLayer);
+            app.paste_from_clipboard(false);
+            app.commit_active_session();
+        } else {
+            app.paste_from_clipboard(true);
+        }
+        let editor = &app.tab().editor;
+        assert_eq!(editor.document.composite()?, before, "{into_added_layer}");
+        assert_eq!(
+            editor.document.layer_blend_mode(1),
+            Some(openpaintr_core::BlendMode::Merge)
+        );
+    }
+    Ok(())
+}

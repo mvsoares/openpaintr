@@ -3,6 +3,7 @@
 use super::editor::Editor;
 use super::geometry::{Affine, Orthogonal, Resampling};
 use super::geometry_dialogs::{SizeDialog, SizeKind};
+use super::i18n::text as tr;
 use super::session::ActiveSession;
 use super::shortcuts::Command;
 use super::transform::{Transform, TransformTarget};
@@ -21,10 +22,11 @@ impl App {
 
     pub fn commit_transform(&mut self, transform: Transform) {
         let transform = transform.into_state();
+        let mut merged = false;
         let result = if let Some(floating) = transform.floating {
-            self.tab_mut()
-                .editor
-                .commit_floating(&floating, transform.affine, transform.method)
+            let editor = &mut self.tab_mut().editor;
+            merged = editor.floating_blend(&floating, transform.affine).is_some();
+            editor.commit_floating(&floating, transform.affine, transform.method)
         } else {
             match transform.target {
                 TransformTarget::Mask => self.tab_mut().editor.transform_mask(transform.affine),
@@ -36,7 +38,11 @@ impl App {
                 ),
             }
         };
+        merged &= result.is_ok();
         self.finish_geometry(result);
+        if merged {
+            self.report(Ok(()), tr("merge-mode-applied"));
+        }
     }
 
     pub(super) fn run_layer_op(&mut self, op: impl FnOnce(&mut Editor) -> io::Result<()>) {

@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     io::{self, Read, Write},
     sync::Arc,
 };
@@ -110,15 +111,22 @@ impl Document {
                     pixels.push(Pixel::from_bgra(bgra));
                 }
             }
+            let (layer_items, merge) = pdn_metadata::take_blend(layer.meta);
+            let stored = BlendMode::from_pdn_id(layer.blend).unwrap_or_default();
             document.layers.push(Layer::new(LayerData {
                 name: String::from_utf8_lossy(name).into_owned(),
                 visible: layer.visible != 0,
                 opacity: layer.opacity,
                 // The decoder reads modes it does not know as Normal.
-                blend: BlendMode::from_pdn_id(layer.blend).unwrap_or_default(),
+                // The item holds only while no other program changed the mode.
+                blend: if merge && stored == BlendMode::Normal {
+                    BlendMode::Merge
+                } else {
+                    stored
+                },
                 pixels: pixels.into(),
                 pdn_background: layer.isbg,
-                pdn_metadata: layer.meta,
+                pdn_metadata: layer_items,
             }));
         }
         if source_picture {
@@ -176,6 +184,17 @@ impl Document {
         }
         let metadata = &self.metadata;
         let items = pdn_metadata::with(&self.pdn_items, metadata, self.has_source_picture())?;
+        let layer_items: Vec<_> = self
+            .layers
+            .iter()
+            .map(|layer| {
+                if layer.blend == BlendMode::Merge {
+                    Cow::Owned(pdn_metadata::with_blend(&layer.pdn_metadata))
+                } else {
+                    Cow::Borrowed(&layer.pdn_metadata[..])
+                }
+            })
+            .collect();
         let source = DocRef {
             w: self.width,
             h: self.height,
@@ -188,14 +207,15 @@ impl Document {
                 .layers
                 .iter()
                 .zip(&surfaces)
-                .map(|(layer, sf)| LayerRef {
+                .zip(&layer_items)
+                .map(|((layer, sf), meta)| LayerRef {
                     sf,
                     name: layer.name.as_bytes(),
                     visible: u8::from(layer.visible),
                     opacity: layer.opacity,
                     blend: layer.blend.pdn_id(),
                     isbg: layer.pdn_background,
-                    meta: &layer.pdn_metadata,
+                    meta,
                 })
                 .collect(),
         };

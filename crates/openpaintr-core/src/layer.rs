@@ -1,7 +1,7 @@
 //! A layer's blend mode and properties.
 
 /// How a layer combines with those below it. The variants follow Paint.NET's
-/// numbering.
+/// numbering, but for [`Self::Merge`], which it lacks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BlendMode {
     #[default]
@@ -19,10 +19,32 @@ pub enum BlendMode {
     Darken,
     Screen,
     Xor,
+    /// Adds opacities, taking the layer and what is below it for parts of one
+    /// picture that do not overlap: [`crate::Pixel::merge`].
+    Merge,
 }
 
 impl BlendMode {
-    /// Every mode, in Paint.NET's order.
+    /// Every mode a layer can have: Paint.NET's, then the ones it lacks.
+    pub const CHOICES: [Self; 15] = [
+        Self::Normal,
+        Self::Multiply,
+        Self::Additive,
+        Self::ColorBurn,
+        Self::ColorDodge,
+        Self::Reflect,
+        Self::Glow,
+        Self::Overlay,
+        Self::Difference,
+        Self::Negation,
+        Self::Lighten,
+        Self::Darken,
+        Self::Screen,
+        Self::Xor,
+        Self::Merge,
+    ];
+
+    /// Every mode of Paint.NET, in its order.
     pub const ALL: [Self; 14] = [
         Self::Normal,
         Self::Multiply,
@@ -40,9 +62,13 @@ impl BlendMode {
         Self::Xor,
     ];
 
-    /// The number that Paint.NET documents and the blending kernels use.
+    /// The number that Paint.NET documents and the blending kernels use. A
+    /// mode that Paint.NET lacks is Normal's.
     pub fn pdn_id(self) -> u8 {
-        self as u8
+        match self {
+            Self::Merge => Self::Normal as u8,
+            mode => mode as u8,
+        }
     }
 
     pub fn from_pdn_id(id: u8) -> Option<Self> {
@@ -66,6 +92,7 @@ impl BlendMode {
             Self::Darken => "Darken",
             Self::Screen => "Screen",
             Self::Xor => "Xor",
+            Self::Merge => "Merge",
         }
     }
 
@@ -85,6 +112,7 @@ impl BlendMode {
             Self::Darken => "blend.darken",
             Self::Screen => "blend.screen",
             Self::Xor => "blend.xor",
+            Self::Merge => "blend.merge",
         }
     }
 }

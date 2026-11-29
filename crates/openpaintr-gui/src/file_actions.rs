@@ -427,8 +427,16 @@ impl App {
         match result {
             Ok(format) => {
                 let keeps_document = format.codec.format().keeps_document();
+                // Saved without a dialog, what Paint.NET will not show is said here.
+                let merges = format
+                    .codec
+                    .losses(&self.tab().editor.document, &format.options)
+                    .contains(&Loss::MergeMode);
                 let kept = self.document_saved(path, format);
                 self.report_save(kept, keeps_document);
+                if merges {
+                    self.report(Ok(()), tr(Loss::MergeMode.message().key));
+                }
                 true
             }
             Err(error) => {

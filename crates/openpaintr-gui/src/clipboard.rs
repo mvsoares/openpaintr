@@ -19,6 +19,8 @@ pub struct Clipboard {
     #[cfg(target_os = "linux")]
     wayland: Option<wayland::Clipboard>,
     local: Option<Image>,
+    /// The state that the layer `local` was cut from in part has after the cut.
+    local_cut: Option<u64>,
     system_exported: bool,
     pub mask: Option<(Selection, Point)>,
 }
@@ -30,6 +32,7 @@ impl Clipboard {
             #[cfg(target_os = "linux")]
             wayland: None,
             local: None,
+            local_cut: None,
             system_exported: false,
             mask: None,
         }
@@ -74,7 +77,26 @@ impl Clipboard {
                 .is_ok()
         });
         self.local = Some(image);
+        self.local_cut = None;
         self.system_exported
+    }
+
+    /// Records that the image just put was cut with partly covered pixels,
+    /// leaving its layer in the state `stamp`.
+    pub fn mark_cut(&mut self, stamp: u64) {
+        self.local_cut = Some(stamp);
+    }
+
+    /// The mark of [`Self::mark_cut`], if `image` is the one cut, still where it
+    /// was: what comes from other programs has other pixels.
+    pub fn cut_of(&self, image: &Image) -> Option<u64> {
+        self.local_cut.filter(|_| {
+            self.local.as_ref().is_some_and(|local| {
+                local.size == image.size
+                    && local.origin == image.origin
+                    && local.pixels == image.pixels
+            })
+        })
     }
 
     pub fn get(&mut self) -> io::Result<Image> {

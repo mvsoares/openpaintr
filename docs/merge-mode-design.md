@@ -1,6 +1,6 @@
 # Cut and paste with soft edges: proposal
 
-Status: **proposal, not approved**. Requested by the project owner on November 29, 2026.
+Status: **being tried on the branch `feature/merge-mode`**. On November 29, 2026 the project owner asked to see the whole proposal, with its automatic cases, in practice, to merge it or discard it afterwards. [What the branch does](#what-the-branch-does) is at the end.
 
 ## Problem
 
@@ -93,3 +93,16 @@ Step 1 shows the effect in practice and can be dropped without changing any file
 | 2 | Automatic use as listed | Yes |
 | 3 | PDN: write Normal, restore with an own item, and warn | Yes |
 | 4 | Order: after step 2 of Color and metadata and the saving item | Yes |
+
+## What the branch does
+
+Changes made after the review of this proposal:
+
+- The PDN storage is part of the first delivery: a Merge layer is written as Normal with an item of the layer. **Paint.NET 5.2 drops items of a layer**, as the [trial](color-metadata-trials.md#small-file) showed, so a file it saves again keeps Normal.
+- The formula is exact for translucent sources too: what Cut leaves and takes adds to the opacity there was, for every opacity and coverage.
+- The automatic cases require the layer cut from to be unchanged since the cut, visible, at 100%, and in Normal for a new layer; nothing visible under the hole or between it and the piece; and a paste committed without being moved. A moved paste shows and commits as before, so the preview changes as it leaves its place.
+- Move Selected Pixels needed no summing: its commit at the starting place already changed nothing, and its preview now shows the same.
+- `BlendMode::ALL` stays the fourteen modes of Paint.NET; the interface lists `CHOICES`.
+
+**Not done:** the offer to merge down when saving (only the warning, also after a direct save); benchmark numbers; a Paint.NET trial; the exhaustive tests of the operation.
+

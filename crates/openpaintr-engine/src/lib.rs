@@ -18,6 +18,7 @@ pub mod paint;
 pub mod render_settings;
 pub mod scripts;
 pub mod selection;
+mod soft_cut;
 pub mod stroke_raster;
 pub mod text_tool;
 pub mod tolerance;
