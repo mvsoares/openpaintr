@@ -6,7 +6,9 @@
 
 use std::{io, ops::Range};
 
-use crate::{Block, BlockFormat, BlockPlace, Metadata, pdn_exif, try_vec_with_capacity};
+use crate::{
+    Block, BlockFormat, BlockPlace, MAX_BLOCKS, Metadata, pdn_exif, try_vec_with_capacity,
+};
 
 const PREFIX: &str = "openpaintr.metadata.";
 const EXIF: &str = "openpaintr.metadata.exif";
@@ -119,6 +121,10 @@ fn pack(blocks: &[Block]) -> Vec<u8> {
 fn unpack(mut packed: &[u8]) -> Option<Vec<Block>> {
     let mut blocks = Vec::new();
     while !packed.is_empty() {
+        // No more than a document may have, so that no more are held.
+        if blocks.len() == MAX_BLOCKS {
+            return None;
+        }
         let (&header, rest) = packed.split_first_chunk::<10>()?;
         let format = match header[0] {
             0 => BlockFormat::Jpeg,

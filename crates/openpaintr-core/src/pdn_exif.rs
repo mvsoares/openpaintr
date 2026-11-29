@@ -5,11 +5,13 @@
 //! Paint.NET drops the items of other programs, so the packets that TIFF files
 //! hold in fields of their own, such as XMP, are stored in those fields too.
 
-use std::io;
+use std::{collections::BTreeSet, io};
 
 use crate::{
     MAX_METADATA_BLOCK,
-    exif::{EXIF_DIRECTORY, Field, GPS_DIRECTORY, INTEROP_DIRECTORY, Tiff, Tree, size_of},
+    exif::{
+        EXIF_DIRECTORY, Field, GPS_DIRECTORY, INTEROP_DIRECTORY, MAX_ENTRIES, Tiff, Tree, size_of,
+    },
     pdn_metadata::{base64, from_base64, items, push},
     try_vec_with_capacity,
 };
@@ -104,12 +106,15 @@ const DIRECTORIES: [u16; 4] = [0, EXIF_DIRECTORY, GPS_DIRECTORY, INTEROP_DIRECTO
 /// there is none, or if they pass the limit on a block.
 pub(crate) fn block(stored: &[u8]) -> Vec<u8> {
     let mut fields: [Vec<Field>; 4] = Default::default();
+    let mut tags = BTreeSet::new();
     let mut bytes = 0usize;
     for item in items(stored) {
         if let Some(Item::Field { directory, field }) = parse(item.name, item.value)
             && let Some(index) = DIRECTORIES.iter().position(|&other| other == directory)
             && !is_packet(directory, field.tag)
-            && !fields[index].iter().any(|other| other.tag == field.tag)
+            && fields[index].len() < MAX_ENTRIES
+            // The pointers to other directories take entries too.
+            && tags.insert((directory, field.tag))
         {
             // The value, and the entry that holds or points to it.
             bytes = bytes.saturating_add(field.value.len() + 13);
@@ -254,9 +259,9 @@ pub(crate) fn set_packet(all: &mut Vec<u8>, tag: (u16, u16), value: &[u8]) -> io
 /// `exif` would not receive it.
 pub(crate) fn holds_more(stored: &[u8], exif: &[u8]) -> bool {
     let tree = read(exif).unwrap_or_default();
-    let mut known = Vec::new();
+    let mut known = BTreeSet::new();
     walk(&tree, 0, &mut |directory, field| {
-        known.push((directory, field.tag));
+        known.insert((directory, field.tag));
     });
     items(stored).any(|item| match parse(item.name, item.value) {
         Some(Item::Field { directory, field }) => {

@@ -331,3 +331,26 @@ fn a_packet_inside_an_exif_block_is_not_stored_twice() -> io::Result<()> {
     assert_eq!(tree(&read.metadata().exif), expected());
     Ok(())
 }
+
+#[test]
+fn fields_beyond_a_directory_stay_and_are_reported() -> io::Result<()> {
+    // One more than a directory of an EXIF block is read with, and many
+    // repeating a tag.
+    let held: Vec<(String, String)> = (0..4097u32)
+        .map(|index| (index, 1000 + index))
+        .chain((4097..60_000).map(|index| (index, 1000)))
+        .map(|(index, tag)| {
+            (
+                format!("$exif.tag{index}[0]"),
+                format!(r#"<exif id="{tag}" len="1" type="1" value="AQ==" />"#),
+            )
+        })
+        .collect();
+    let held: Vec<_> = held.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let source = file(&held);
+    let document = Document::read_pdn(&source[..])?;
+    assert_eq!(tree(&document.metadata().exif).fields.len(), 4096);
+    assert!(document.has_unread_pdn_items());
+    assert_eq!(document_items(&write(&document)?), document_items(&source));
+    Ok(())
+}

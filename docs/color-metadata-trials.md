@@ -87,5 +87,12 @@ So what a file holds only in items of OpenPaintR's does not survive Paint.NET: X
 
 ### Packets as EXIF items
 
-**Pending.** `paintnet-packets-small.pdn` and `paintnet-packets-large.pdn`, in the folder the project owner shares with Paint.NET, were saved by OpenPaintR from made-up JPEG files with EXIF, XMP, and IPTC inside Photoshop resources: small ones, and one with about 50 KB of EXIF, 40 KB of XMP, and data after the picture. Each is to be saved from Paint.NET 5.2 as PDN and as JPEG.
+`paintnet-packets-small.pdn` and `paintnet-packets-large.pdn` were saved by OpenPaintR from made-up JPEG files with EXIF, XMP, and IPTC inside Photoshop resources: small ones, and one with about 50 KB of EXIF, 40 KB of XMP, and data after the picture. The project owner changed each in **Paint.NET 5.2** (version 5.200.9810.35277) and saved it as PDN and as JPEG on November 29, 2026, with no errors.
 
+| Subject | Result |
+| --- | --- |
+| PDN saved by Paint.NET | The EXIF items, XMP (340 and 40,240 bytes), and Photoshop resources are **kept** with the same type and value; OpenPaintR's own items are dropped |
+| That PDN converted by OpenPaintR | XMP arrives in JPEG, PNG, and TIFF; Photoshop resources and their IPTC arrive in JPEG, and TIFF holds them in their tag. PNG, which has no place for them, reports the loss |
+| JPEG saved by Paint.NET | EXIF fields, XMP, and Photoshop resources are written **inside the EXIF block**, as fields, not as segments of their own. In the large file the XMP and the 20,008-byte comment are **missing**, probably for the size limit of the block; which field makes way was not tried |
+
+The last row is what Paint.NET writes, outside OpenPaintR. OpenPaintR keeps the fields of such a JPEG as EXIF, and does not read the XMP among them as XMP.

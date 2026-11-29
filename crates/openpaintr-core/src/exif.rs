@@ -9,7 +9,7 @@ pub const INTEROP_DIRECTORY: u16 = 40965;
 const SHORT: u16 = 3;
 pub const LONG: u16 = 4;
 /// The most entries read from one directory.
-const MAX_ENTRIES: usize = 4096;
+pub(crate) const MAX_ENTRIES: usize = 4096;
 
 /// The bytes that one value of each field type takes; zero for unknown types.
 pub fn size_of(kind: u16) -> usize {
