@@ -13,9 +13,10 @@ Each rule has a number for reviews to cite, and says what checks it:
 | Crate | Contents | May use from the workspace |
 | --- | --- | --- |
 | `openpaintr-core` | Documents, pixels, blending, the PDN and PNG codecs, limits, and diagnostics | Nothing |
-| `openpaintr-engine` | The editor and its history, selections, rasterizers, tool sessions, geometry, and files | `core` |
-| `openpaintr-cli` | The command line | `core`, `engine` |
-| `openpaintr-gui` | The editor window, tools' interaction, shortcuts, translations, clipboard, dialogs, and settings | `core`, `engine` |
+| `openpaintr-codecs` | Every file format behind one codec interface and registry ([design note](codec-design.md)) | `core` |
+| `openpaintr-engine` | The editor and its history, selections, rasterizers, tool sessions, geometry, and files | `core`, `codecs` |
+| `openpaintr-cli` | The command line | `core`, `codecs`, `engine` |
+| `openpaintr-gui` | The editor window, tools' interaction, shortcuts, translations, clipboard, dialogs, and settings | `core`, `codecs`, `engine` |
 | `openpaintr` | The program, which starts the interface or the command line | `cli`, `core`, `gui` |
 
 ## Rules
@@ -25,8 +26,8 @@ Each rule has a number for reviews to cite, and says what checks it:
 | # | Rule | Checked by |
 | --- | --- | --- |
 | A1 | Dependencies between crates follow the table above. A new crate gets a row there and a rule in the test. | Test |
-| A2 | The core, engine, and command line reach no windowing, widget, rendering, or desktop crate, even indirectly. The engine uses `emath` and `epaint` for math and text layout only. | Test |
-| A3 | The core, engine, command line, and program have closed lists of external dependencies. Adding one needs the project owner's approval and an entry in the test. | Test |
+| A2 | The core, codecs, engine, and command line reach no windowing, widget, rendering, or desktop crate, even indirectly. The engine uses `emath` and `epaint` for math and text layout only. | Test |
+| A3 | The core, codecs, engine, command line, and program have closed lists of external dependencies. Adding one needs the project owner's approval and an entry in the test. | Test |
 | A4 | Dependencies pass the license, advisory, and source checks of [`deny.toml`](../deny.toml). | CI (`cargo deny`) |
 | A5 | `unsafe` code is forbidden. The one exception is in the interface's Wayland clipboard, with its reason and safety comment. | Compiler, Test |
 
@@ -59,8 +60,9 @@ Each rule has a number for reviews to cite, and says what checks it:
 | D2 | The core and engine report errors as `Diagnostic` and name things with keys (`label_key`). Their English text matches the English catalog. | Test, Review |
 | D3 | The command line's usage, help, and messages stay in English. | Review |
 | D4 | Content from files is untrusted: apply the size limits before allocating, and read with a limit. | Test (whole-file reads), Review |
-| D5 | Files appear complete or not at all, through `openpaintr_engine::files` or the interface's `storage`. The command line never overwrites. | Test |
+| D5 | Files appear complete or not at all, through `openpaintr_engine::files` or the interface's `storage`. The command line never overwrites. Codecs read and write streams, never files. | Test |
 | D6 | Saved settings keep the user's customizations when their format changes. | Review |
+| D7 | A file format is a codec in `openpaintr-codecs`, registered in its registry. No other crate chooses code by format name. | Review |
 
 ### Command line
 
@@ -82,7 +84,7 @@ Each rule has a number for reviews to cite, and says what checks it:
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace
-cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-core
+cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-codecs -p openpaintr-core
 ```
 
 Always pass `--workspace`: at the root, Cargo otherwise checks only the program's crate. The benchmark is `cargo test --release --locked -p openpaintr-gui perf_baseline -- --ignored --nocapture`; keep its filter, because other ignored tests rewrite versioned fixtures.
@@ -106,6 +108,15 @@ Paths start at `crates/`.
 1. A function in the engine (or core) from a document to a result.
 2. The menu action calls it and installs the result as one history entry; register its command and translation keys.
 3. Offer it on the command line where it makes sense without a window.
+
+### A new file format
+
+1. A module in `openpaintr-codecs/src/` implementing `Codec`, with its `Format` and options, and one line in `Registry::builtin`.
+2. Translation keys for its name and options in every catalog in `translations/`.
+3. Tests of round trips, limits, malformed input, cancellation, and reference files from the program that defines the format.
+4. A new dependency, if any, approved and added to the architecture test and license policy.
+
+Nothing changes in the interface or command line.
 
 ### A new command
 

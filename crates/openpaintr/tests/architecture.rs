@@ -41,8 +41,14 @@ const RULES: &[Rule] = &[
         headless: true,
     },
     Rule {
-        name: "openpaintr-engine",
+        name: "openpaintr-codecs",
         internal: &["openpaintr-core"],
+        external: Some(&[]),
+        headless: true,
+    },
+    Rule {
+        name: "openpaintr-engine",
+        internal: &["openpaintr-codecs", "openpaintr-core"],
         external: Some(&[
             "ab_glyph",
             "arabic_reshaper",
@@ -57,13 +63,13 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "openpaintr-cli",
-        internal: &["openpaintr-core", "openpaintr-engine"],
+        internal: &["openpaintr-codecs", "openpaintr-core", "openpaintr-engine"],
         external: Some(&["clap", "serde", "serde_json"]),
         headless: true,
     },
     Rule {
         name: "openpaintr-gui",
-        internal: &["openpaintr-core", "openpaintr-engine"],
+        internal: &["openpaintr-codecs", "openpaintr-core", "openpaintr-engine"],
         external: None,
         headless: false,
     },

@@ -63,7 +63,7 @@ jobs:
         run: cargo test --locked --workspace
 
       - name: Test the CLI-only build
-        run: cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-core
+        run: cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-codecs -p openpaintr-core
 
   # Runs only when the workflow is started by hand. Timings are recorded, never
   # compared, and this job is not part of `CI passed`. It fails only if the

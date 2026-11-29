@@ -8,6 +8,7 @@ use std::{
 use gfx::blendmode::{BM_OPAC_SHIFT, bm_row_inplace};
 
 mod diagnostic;
+mod job;
 mod layer;
 mod limits;
 mod parallel;
@@ -17,6 +18,7 @@ mod png_io;
 
 use diagnostic::msg;
 pub use diagnostic::{Diagnostic, Message};
+pub use job::{CancelToken, ReadLimits};
 pub use layer::{BlendMode, LayerMeta, LayerProps};
 pub(crate) use limits::check_layer_pixel_limit;
 pub use limits::{MAX_IMAGE_SIDE, MAX_PIXELS, check_image_dimensions, image_too_large};

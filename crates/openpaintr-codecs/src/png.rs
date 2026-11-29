@@ -1,0 +1,162 @@
+//! PNG images, through the core's reader and writer.
+
+use std::io::{self, Write};
+
+use openpaintr_core::{Document, PngCompression, PngDepth};
+
+use crate::{
+    Alpha, Capabilities, Choice, Codec, Decoded, Format, Job, Loss, MetadataKinds, OptionKind,
+    OptionSpec, Options, Probe, Source, invalid_option, losses_of,
+};
+
+const FORMAT: Format = Format {
+    id: "openpaintr.png",
+    name_key: "png-image",
+    name: "PNG image",
+    extensions: &["png"],
+    media_type: "image/png",
+    capabilities: Capabilities {
+        read: true,
+        write: true,
+        layers: false,
+        blend_modes: false,
+        alpha: Alpha::Full,
+        // Animated PNG is refused.
+        animation: false,
+        lossy: false,
+        // The resolution is read, and not yet written.
+        metadata: MetadataKinds {
+            resolution: false,
+            color_profile: false,
+            exif: false,
+            xmp: false,
+        },
+        max_side: None,
+    },
+};
+
+const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+const DEPTHS: [(&str, PngDepth); 3] = [
+    ("rgba32", PngDepth::Rgba32),
+    ("rgb24-white", PngDepth::Rgb24White),
+    ("rgb24-black", PngDepth::Rgb24Black),
+];
+
+const COMPRESSIONS: [(&str, PngCompression); 4] = [
+    ("none", PngCompression::None),
+    ("fast", PngCompression::Fast),
+    ("balanced", PngCompression::Balanced),
+    ("high", PngCompression::High),
+];
+
+const OPTIONS: &[OptionSpec] = &[
+    OptionSpec {
+        key: "depth",
+        label_key: "color-depth",
+        kind: OptionKind::Choice {
+            choices: &[
+                Choice {
+                    value: DEPTHS[0].0,
+                    label_key: "png-rgba32",
+                },
+                Choice {
+                    value: DEPTHS[1].0,
+                    label_key: "png-rgb-white",
+                },
+                Choice {
+                    value: DEPTHS[2].0,
+                    label_key: "png-rgb-black",
+                },
+            ],
+            default: "rgba32",
+        },
+    },
+    OptionSpec {
+        key: "compression",
+        label_key: "png-compression",
+        kind: OptionKind::Choice {
+            choices: &[
+                Choice {
+                    value: COMPRESSIONS[0].0,
+                    label_key: "compression-none",
+                },
+                Choice {
+                    value: COMPRESSIONS[1].0,
+                    label_key: "compression-fast",
+                },
+                Choice {
+                    value: COMPRESSIONS[2].0,
+                    label_key: "compression-balanced",
+                },
+                Choice {
+                    value: COMPRESSIONS[3].0,
+                    label_key: "compression-high",
+                },
+            ],
+            default: "balanced",
+        },
+    },
+];
+
+/// What the value chosen for `key` stands for.
+fn chosen<T: Copy>(options: &Options, key: &str, values: &[(&str, T)]) -> io::Result<T> {
+    let choice = options.choice(key)?;
+    values
+        .iter()
+        .find(|(name, _)| *name == choice)
+        .map(|&(_, value)| value)
+        .ok_or_else(invalid_option)
+}
+
+pub struct PngCodec;
+
+impl Codec for PngCodec {
+    fn format(&self) -> &Format {
+        &FORMAT
+    }
+
+    fn probe(&self, head: &[u8]) -> Probe {
+        if head.starts_with(SIGNATURE) {
+            Probe::Certain
+        } else {
+            Probe::No
+        }
+    }
+
+    fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
+        let document = Document::read_png_within(input, &job.limits, job.cancel)?;
+        Ok(Decoded {
+            document,
+            losses: Vec::new(),
+        })
+    }
+
+    fn options(&self) -> &[OptionSpec] {
+        OPTIONS
+    }
+
+    fn encode(
+        &self,
+        document: &Document,
+        options: &Options,
+        output: &mut dyn Write,
+        job: &Job,
+    ) -> io::Result<()> {
+        document.write_png_cancellable(
+            output,
+            chosen(options, "depth", &DEPTHS)?,
+            chosen(options, "compression", &COMPRESSIONS)?,
+            job.cancel,
+            job.progress,
+        )
+    }
+
+    fn losses(&self, document: &Document, options: &Options) -> Vec<Loss> {
+        let mut losses = losses_of(&FORMAT, document);
+        if chosen(options, "depth", &DEPTHS).is_ok_and(|depth| depth.background().is_some()) {
+            losses.push(Loss::TransparencyRemoved);
+        }
+        losses
+    }
+}

@@ -5,8 +5,8 @@ use img_core::{ERR_LIMIT, ERR_NOMEM, ERR_UNSUPPORTED, ImgDec, Surface};
 use img_pdn::{DocRef, LayerRef};
 
 use crate::{
-    BlendMode, Document, Layer, LayerData, MAX_PIXELS, Pixel, check_layer_pixel_limit,
-    diagnostic::msg, try_vec_with_capacity,
+    BlendMode, CancelToken, Document, Layer, LayerData, MAX_PIXELS, Pixel, ReadLimits,
+    check_layer_pixel_limit, diagnostic::msg, try_vec_with_capacity,
 };
 
 // Satisfy JFLib's platform linker without using its application entry point.
@@ -64,20 +64,26 @@ impl Default for PdnMetadata {
 
 impl Document {
     pub fn read_pdn(input: impl Read) -> io::Result<Self> {
-        let mut bytes = Vec::new();
-        input.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_FILE_BYTES {
-            return Err(crate::Diagnostic::io(
-                io::ErrorKind::InvalidData,
-                msg::PDN_FILE_SIZE,
-            ));
-        }
+        Self::read_pdn_within(input, &ReadLimits::default(), &CancelToken::new())
+    }
+
+    /// [`Self::read_pdn`] under stricter limits, stopping when cancelled.
+    pub fn read_pdn_within(
+        input: impl Read,
+        limits: &ReadLimits,
+        cancel: &CancelToken,
+    ) -> io::Result<Self> {
+        cancel.check()?;
+        let bytes = limits.read(input, MAX_FILE_BYTES, msg::PDN_FILE_SIZE)?;
+        cancel.check()?;
+        let pixels = limits.max_pixels.clamp(1, MAX_PIXELS);
         let options = ImgDec {
-            maxpx: MAX_PIXELS,
+            maxpx: pixels,
             maxmem: MAX_PIXELS * 4,
+            cancel: Some(cancel.flag()),
             ..ImgDec::default()
         };
-        let source = img_pdn::decode(&bytes, Some(&options)).map_err(|code| {
+        let decoded = img_pdn::decode(&bytes, Some(&options)).map_err(|code| {
             let (kind, message) = match code {
                 ERR_UNSUPPORTED => (io::ErrorKind::Unsupported, msg::PDN_VARIANT),
                 ERR_LIMIT => (io::ErrorKind::InvalidData, msg::PDN_DECODE_LIMIT),
@@ -85,8 +91,11 @@ impl Document {
                 _ => (io::ErrorKind::InvalidData, msg::PDN_INVALID),
             };
             crate::Diagnostic::io(kind, message)
-        })?;
+        });
+        cancel.check()?;
+        let source = decoded?;
         drop(bytes);
+        limits.check_image(source.w, source.h, source.layers.len())?;
 
         let mut document = Self {
             width: source.w,
@@ -156,7 +165,19 @@ impl Document {
         self.write_pdn_with_effort(output, 1)
     }
 
-    pub fn write_pdn_with_effort(&self, mut output: impl Write, effort: u32) -> io::Result<()> {
+    pub fn write_pdn_with_effort(&self, output: impl Write, effort: u32) -> io::Result<()> {
+        self.write_pdn_cancellable(output, effort, &CancelToken::new())
+    }
+
+    /// [`Self::write_pdn_with_effort`], stopping when cancelled. Nothing is
+    /// written to `output` then.
+    pub fn write_pdn_cancellable(
+        &self,
+        mut output: impl Write,
+        effort: u32,
+        cancel: &CancelToken,
+    ) -> io::Result<()> {
+        cancel.check()?;
         check_layer_pixel_limit(
             self.width,
             self.height,
@@ -213,9 +234,10 @@ impl Document {
         };
         let options = img_core::ImgOpt {
             effort: effort.clamp(1, 9),
+            cancel: Some(cancel.flag()),
             ..Default::default()
         };
-        let bytes =
+        let encoded =
             img_pdn::encode_ex(&source, Some(&options), img_pdn::PDNE_BLENDOP).map_err(|code| {
                 match code {
                     ERR_NOMEM => {
@@ -223,7 +245,9 @@ impl Document {
                     }
                     _ => crate::Diagnostic::io(io::ErrorKind::InvalidInput, msg::PDN_ENCODE),
                 }
-            })?;
+            });
+        cancel.check()?;
+        let bytes = encoded?;
         if bytes.len() as u64 > MAX_FILE_BYTES {
             return Err(crate::Diagnostic::io(
                 io::ErrorKind::InvalidInput,

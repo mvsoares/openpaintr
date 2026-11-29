@@ -16,12 +16,12 @@
 
 Every change, including new roadmap items and tools, follows [docs/architecture.md](docs/architecture.md). Read it before designing or writing code. In short:
 
-- **Crates:** `openpaintr-core` ← `openpaintr-engine` ← `openpaintr-cli` and `openpaintr-gui` ← `openpaintr`. The core, engine, and command line never reach egui, eframe, winit, rfd, or any other windowing or widget crate.
+- **Crates:** `openpaintr-core` ← `openpaintr-codecs` ← `openpaintr-engine` ← `openpaintr-cli` and `openpaintr-gui` ← `openpaintr`. The core, codecs, engine, and command line never reach egui, eframe, winit, rfd, or any other windowing or widget crate.
 - **One implementation:** document operations live in the core or the engine. The interface and the command line call them and never copy an algorithm.
 - **Tools:** each has a `ToolController`, keeps its options in `ToolSettings`, previews only what changed, and records one history entry per action with its memory accounted for.
 - **Text, errors, and files:** the core and engine report diagnostics and translation keys; files from outside are size-limited; writes are atomic; `unsafe` code is forbidden.
 - **Risky and performance changes:** commit golden tests of the current behavior first, and record benchmark numbers before and after.
-- **Verification:** `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`, `cargo test --locked --workspace`, and `cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-core` all pass.
+- **Verification:** `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`, `cargo test --locked --workspace`, and `cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-codecs -p openpaintr-core` all pass.
 - **Roadmap items:** when proposing or planning an item, state which crates it touches and which architecture rules apply, as part of its acceptance criteria. Before requesting sign-off, review the change with the [reviewer agent](.claude/agents/plan-reviewer.md) or against the same checklist, and report any rule it does not meet.
 - **Exceptions:** never weaken [the architecture test](crates/openpaintr/tests/architecture.rs), a golden test, or a rule to make a change pass. Ask the project owner first; once approved, the document and the test change together with the code.
 

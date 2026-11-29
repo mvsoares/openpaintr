@@ -1,0 +1,87 @@
+//! Paint.NET documents, through the core's reader and writer.
+
+use std::io::{self, Write};
+
+use openpaintr_core::Document;
+
+use crate::{
+    Alpha, Capabilities, Codec, Decoded, Format, Job, MetadataKinds, OptionKind, OptionSpec,
+    Options, Probe, Source, invalid_option,
+};
+
+const FORMAT: Format = Format {
+    id: "openpaintr.pdn",
+    name_key: "pdn-document",
+    name: "Paint.NET document",
+    extensions: &["pdn"],
+    // Paint.NET registers no media type.
+    media_type: "application/x-paintnet",
+    capabilities: Capabilities {
+        read: true,
+        write: true,
+        layers: true,
+        blend_modes: true,
+        alpha: Alpha::Full,
+        animation: false,
+        lossy: false,
+        metadata: MetadataKinds {
+            resolution: true,
+            color_profile: true,
+            exif: false,
+            xmp: false,
+        },
+        max_side: None,
+    },
+};
+
+const SIGNATURE: &[u8] = b"PDN3";
+
+const OPTIONS: &[OptionSpec] = &[OptionSpec {
+    key: "compression",
+    label_key: "compression-level",
+    kind: OptionKind::Integer {
+        min: 1,
+        max: 9,
+        default: 1,
+    },
+}];
+
+pub struct PdnCodec;
+
+impl Codec for PdnCodec {
+    fn format(&self) -> &Format {
+        &FORMAT
+    }
+
+    fn probe(&self, head: &[u8]) -> Probe {
+        if head.starts_with(SIGNATURE) {
+            Probe::Certain
+        } else {
+            Probe::No
+        }
+    }
+
+    fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
+        let document = Document::read_pdn_within(input, &job.limits, job.cancel)?;
+        Ok(Decoded {
+            document,
+            losses: Vec::new(),
+        })
+    }
+
+    fn options(&self) -> &[OptionSpec] {
+        OPTIONS
+    }
+
+    fn encode(
+        &self,
+        document: &Document,
+        options: &Options,
+        output: &mut dyn Write,
+        job: &Job,
+    ) -> io::Result<()> {
+        let effort =
+            u32::try_from(options.integer("compression")?).map_err(|_| invalid_option())?;
+        document.write_pdn_cancellable(output, effort, job.cancel)
+    }
+}

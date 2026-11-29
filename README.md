@@ -84,6 +84,7 @@ The code is a Cargo workspace. Each crate depends only on those listed before it
 | Crate | Contents |
 | --- | --- |
 | `crates/openpaintr-core` | Documents, pixels, blending, the PDN and PNG codecs, limits, and diagnostics |
+| `crates/openpaintr-codecs` | Every file format behind one codec interface and registry |
 | `crates/openpaintr-engine` | The editor and its history, selections, rasterizers, and tool sessions |
 | `crates/openpaintr-cli` | The command line, on the engine |
 | `crates/openpaintr-gui` | The editor window, shortcuts, translations, clipboard, and dialogs |

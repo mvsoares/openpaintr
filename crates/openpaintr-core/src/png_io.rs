@@ -3,8 +3,8 @@ use std::io::{self, BufRead, Seek, Write};
 use png::{BitDepth, ColorType, Compression, Decoder, Encoder, Limits, Transformations, Unit};
 
 use crate::{
-    Document, Pixel, check_image_dimensions, diagnostic::msg, pdn_io::PdnMetadata, try_vec_filled,
-    try_vec_with_capacity,
+    CancelToken, Document, Pixel, ReadLimits, check_image_dimensions, diagnostic::msg,
+    pdn_io::PdnMetadata, try_vec_filled, try_vec_with_capacity,
 };
 
 /// Memory the decoder may use for its own buffers and ancillary chunks.
@@ -84,6 +84,16 @@ pub struct DecodedPng {
 }
 
 pub fn decode_png_rgba(input: impl BufRead + Seek) -> io::Result<DecodedPng> {
+    decode_png_within(input, &ReadLimits::default(), &CancelToken::new())
+}
+
+fn decode_png_within(
+    mut input: impl BufRead + Seek,
+    limits: &ReadLimits,
+    cancel: &CancelToken,
+) -> io::Result<DecodedPng> {
+    cancel.check()?;
+    limits.check_length(&mut input)?;
     let mut decoder = Decoder::new_with_limits(
         input,
         Limits {
@@ -94,6 +104,7 @@ pub fn decode_png_rgba(input: impl BufRead + Seek) -> io::Result<DecodedPng> {
     let mut reader = decoder.read_info()?;
     // The header alone decides how much is allocated below.
     check_image_dimensions(reader.info().width, reader.info().height, 1)?;
+    limits.check_image(reader.info().width, reader.info().height, 1)?;
     if reader.info().animation_control.is_some() {
         return Err(crate::Diagnostic::io(
             io::ErrorKind::Unsupported,
@@ -107,6 +118,7 @@ pub fn decode_png_rgba(input: impl BufRead + Seek) -> io::Result<DecodedPng> {
     let mut bytes = try_vec_filled(size, 0u8)?;
     let frame = reader.next_frame(&mut bytes)?;
     reader.finish()?;
+    cancel.check()?;
 
     let pixel_count = usize::try_from(u64::from(frame.width) * u64::from(frame.height))
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
@@ -147,7 +159,16 @@ pub fn decode_png_rgba(input: impl BufRead + Seek) -> io::Result<DecodedPng> {
 
 impl Document {
     pub fn read_png(input: impl BufRead + Seek) -> io::Result<Self> {
-        let decoded = decode_png_rgba(input)?;
+        Self::read_png_within(input, &ReadLimits::default(), &CancelToken::new())
+    }
+
+    /// [`Self::read_png`] under stricter limits, stopping when cancelled.
+    pub fn read_png_within(
+        input: impl BufRead + Seek,
+        limits: &ReadLimits,
+        cancel: &CancelToken,
+    ) -> io::Result<Self> {
+        let decoded = decode_png_within(input, limits, cancel)?;
         let mut document = Self::from_layer_pixels(decoded.width, decoded.height, decoded.pixels)?;
         if let Some((dpi_x, dpi_y)) = decoded.dpi {
             document.pdn_metadata = PdnMetadata::with_dpi(dpi_x, dpi_y);
@@ -165,6 +186,20 @@ impl Document {
         depth: PngDepth,
         compression: PngCompression,
     ) -> io::Result<()> {
+        self.write_png_cancellable(output, depth, compression, &CancelToken::new(), &|_| {})
+    }
+
+    /// [`Self::write_png_with_options`], stopping when cancelled, which leaves
+    /// `output` incomplete. `progress` receives the fraction of rows written.
+    pub fn write_png_cancellable(
+        &self,
+        output: impl Write,
+        depth: PngDepth,
+        compression: PngCompression,
+        cancel: &CancelToken,
+        progress: &dyn Fn(f32),
+    ) -> io::Result<()> {
+        cancel.check()?;
         let pixels = self.composite()?;
         let mut encoder = Encoder::new(output, self.width, self.height);
         let color_type = match depth {
@@ -179,7 +214,9 @@ impl Document {
         let stride = self.width as usize * if depth == PngDepth::Rgba32 { 4 } else { 3 };
         let mut row = try_vec_with_capacity(stride)?;
         let bg = depth.background();
-        for pixels in pixels.chunks_exact(self.width as usize) {
+        for (index, pixels) in pixels.chunks_exact(self.width as usize).enumerate() {
+            cancel.check()?;
+            progress((index + 1) as f32 / self.height as f32);
             if bg.is_none() {
                 stream.write_all(bytemuck::cast_slice(pixels))?;
                 continue;

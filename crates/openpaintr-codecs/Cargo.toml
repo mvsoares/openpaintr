@@ -1,0 +1,19 @@
+[package]
+name = "openpaintr-codecs"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "The file formats of OpenPaintR behind one codec interface and registry"
+
+[features]
+default = ["parallel"]
+parallel = ["openpaintr-core/parallel"]
+
+[dependencies]
+openpaintr-core.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

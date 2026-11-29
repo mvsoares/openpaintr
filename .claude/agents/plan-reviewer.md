@@ -13,7 +13,7 @@ You review one change to the OpenPaintR repository. You did not write the code. 
    - `cargo fmt --all --check`
    - `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`
    - `cargo test --locked --workspace`
-   - `cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-core`
+   - `cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-codecs -p openpaintr-core`
    - any extra command the acceptance criteria name.
 
    Never run ignored tests without the `perf_baseline` filter: others rewrite versioned fixtures.

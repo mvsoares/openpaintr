@@ -2109,6 +2109,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "openpaintr-codecs"
+version = "0.1.0"
+dependencies = [
+ "openpaintr-core",
+ "serde_json",
+]
+
+[[package]]
 name = "openpaintr-core"
 version = "0.1.0"
 dependencies = [

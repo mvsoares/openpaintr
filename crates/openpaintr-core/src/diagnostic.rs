@@ -27,7 +27,9 @@ macro_rules! messages {
 pub(crate) mod msg {
     messages! {
         ANIMATED_PNG = "error.animated-png" => "Animated PNG is not supported yet.";
+        CANCELLED = "error.cancelled" => "The operation was cancelled.";
         EMPTY_CANVAS = "error.empty-canvas" => "The canvas is empty.";
+        FILE_TOO_LARGE = "error.file-too-large" => "The file is too large.";
         IMAGE_TOO_LARGE = "error.image-too-large" => "The image exceeds the size limit.";
         INCOMPATIBLE_LAYER_DATA = "error.incompatible-layer-data" => "Incompatible layer data.";
         INVALID_COMPOSITE_REGION = "error.invalid-composite-region" => "Invalid compositing region.";

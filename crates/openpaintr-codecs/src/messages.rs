@@ -1,0 +1,44 @@
+//! The errors of the codec layer, which the interface translates by key.
+
+use std::io;
+
+use openpaintr_core::{Diagnostic, Message};
+
+pub(crate) const UNSUPPORTED_FORMAT: Message = Message {
+    key: "error.unsupported-format",
+    text: "Unsupported file format.",
+};
+pub(crate) const INVALID_OPTION: Message = Message {
+    key: "error.invalid-option",
+    text: "Invalid save option.",
+};
+
+/// No codec reads or writes the file.
+pub fn unsupported_format() -> io::Error {
+    Diagnostic::io(io::ErrorKind::Unsupported, UNSUPPORTED_FORMAT)
+}
+
+/// An option that the format does not have, or a value it does not accept.
+pub fn invalid_option() -> io::Error {
+    Diagnostic::io(io::ErrorKind::InvalidInput, INVALID_OPTION)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fallback_messages_match_the_english_catalog() {
+        let catalog: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(include_str!("../../../translations/en-us.json"))
+                .expect("valid catalog");
+        for message in [UNSUPPORTED_FORMAT, INVALID_OPTION] {
+            assert_eq!(
+                catalog.get(message.key).map(String::as_str),
+                Some(message.text),
+                "{}",
+                message.key
+            );
+        }
+    }
+}

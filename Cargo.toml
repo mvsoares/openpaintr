@@ -11,6 +11,7 @@ edition = "2024"
 [workspace.dependencies]
 openpaintr-core = { path = "crates/openpaintr-core", default-features = false }
 openpaintr-gui = { path = "crates/openpaintr-gui", default-features = false }
+openpaintr-codecs = { path = "crates/openpaintr-codecs", default-features = false }
 openpaintr-cli = { path = "crates/openpaintr-cli", default-features = false }
 openpaintr-engine = { path = "crates/openpaintr-engine", default-features = false }
 emath = { version = "0.33.3", default-features = false }
