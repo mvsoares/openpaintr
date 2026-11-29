@@ -159,6 +159,7 @@
   "error.invalid-png-size": "dimensões de PNG inválidas",
   "error.last-layer": "o documento deve manter ao menos uma camada",
   "error.layer-missing": "camada inexistente",
+  "error.metadata-too-large": "Os metadados do arquivo excedem o limite de tamanho.",
   "error.no-layer-below": "não há camada abaixo para mesclar",
   "error.not-a-regular-file": "O caminho não é um arquivo comum.",
   "error.pdn-decode-limit": "limite de decodificação excedido",

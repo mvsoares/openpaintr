@@ -159,6 +159,7 @@
   "error.invalid-png-size": "Dimensioni PNG non valide.",
   "error.last-layer": "Il documento deve contenere almeno un strato.",
   "error.layer-missing": "Livello non trovato.",
+  "error.metadata-too-large": "I metadati del file superano il limite di dimensione.",
   "error.no-layer-below": "Non c’è un livello sottostante con cui unire.",
   "error.not-a-regular-file": "Il percorso non è un file normale.",
   "error.pdn-decode-limit": "Superato il limite di decodifica PDN.",

@@ -1,66 +1,21 @@
-use std::io::{self, Read, Write};
+use std::{
+    io::{self, Read, Write},
+    sync::Arc,
+};
 
 use gfx::FMT_ARGB;
 use img_core::{ERR_LIMIT, ERR_NOMEM, ERR_UNSUPPORTED, ImgDec, Surface};
 use img_pdn::{DocRef, LayerRef};
 
 use crate::{
-    BlendMode, CancelToken, Document, Layer, LayerData, MAX_PIXELS, Pixel, ReadLimits,
-    check_layer_pixel_limit, diagnostic::msg, try_vec_with_capacity,
+    BlendMode, CancelToken, Document, Layer, LayerData, MAX_PIXELS, Metadata, Pixel, ReadLimits,
+    Resolution, ResolutionUnit, check_layer_pixel_limit, diagnostic::msg, try_vec_with_capacity,
 };
 
 // Satisfy JFLib's platform linker without using its application entry point.
 rt::test_main!();
 
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
-
-#[derive(Clone)]
-pub(super) struct PdnMetadata {
-    unit: u32,
-    dpux: f64,
-    dpuy: f64,
-    nvc: Vec<u8>,
-    icc: Vec<u8>,
-}
-
-impl PdnMetadata {
-    pub(super) fn with_dpi(dpi_x: f64, dpi_y: f64) -> Self {
-        Self {
-            dpux: dpi_x,
-            dpuy: dpi_y,
-            ..Self::default()
-        }
-    }
-
-    pub(super) fn dpi(&self) -> (f64, f64) {
-        let factor = match self.unit {
-            img_pdn::PDU_CM => 2.54,
-            img_pdn::PDU_INCH => 1.0,
-            _ => return (96.0, 96.0),
-        };
-        let resolution = |value: f64| {
-            let value = value * factor;
-            if value.is_finite() && value > 0.0 {
-                value
-            } else {
-                96.0
-            }
-        };
-        (resolution(self.dpux), resolution(self.dpuy))
-    }
-}
-
-impl Default for PdnMetadata {
-    fn default() -> Self {
-        Self {
-            unit: img_pdn::PDU_INCH,
-            dpux: 96.0,
-            dpuy: 96.0,
-            nvc: Vec::new(),
-            icc: Vec::new(),
-        }
-    }
-}
 
 impl Document {
     pub fn read_pdn(input: impl Read) -> io::Result<Self> {
@@ -101,13 +56,17 @@ impl Document {
             width: source.w,
             height: source.h,
             layers: Vec::new(),
-            pdn_metadata: PdnMetadata {
-                unit: source.unit,
-                dpux: source.dpux,
-                dpuy: source.dpuy,
-                nvc: source.nvc,
-                icc: source.meta.map_or_else(Vec::new, |metadata| metadata.icc),
-            },
+            // As the file has them: its own size is limited.
+            metadata: Arc::new(Metadata {
+                resolution: Resolution {
+                    unit: ResolutionUnit::from_exif(source.unit),
+                    x: source.dpux,
+                    y: source.dpuy,
+                },
+                color_profile: source.meta.map_or_else(Vec::new, |metadata| metadata.icc),
+                ..Metadata::default()
+            }),
+            pdn_items: Arc::new(source.nvc),
         };
         if document.width == 0 || document.height == 0 || source.layers.is_empty() {
             return Err(crate::Diagnostic::io(
@@ -208,15 +167,15 @@ impl Document {
                 ..Surface::default()
             });
         }
-        let metadata = &self.pdn_metadata;
+        let metadata = &self.metadata;
         let source = DocRef {
             w: self.width,
             h: self.height,
-            unit: metadata.unit,
-            dpux: metadata.dpux,
-            dpuy: metadata.dpuy,
-            nvc: &metadata.nvc,
-            icc: &metadata.icc,
+            unit: metadata.resolution.unit.exif(),
+            dpux: metadata.resolution.x,
+            dpuy: metadata.resolution.y,
+            nvc: &self.pdn_items,
+            icc: &metadata.color_profile,
             layers: self
                 .layers
                 .iter()

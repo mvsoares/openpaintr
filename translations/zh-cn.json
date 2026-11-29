@@ -159,6 +159,7 @@
   "error.invalid-png-size": "无效的 PNG 尺寸.",
   "error.last-layer": "文件必须至少包含一个层.",
   "error.layer-missing": "未找到图层。",
+  "error.metadata-too-large": "文件的元数据超出大小限制。",
   "error.no-layer-below": "没有可合并的下方图层。",
   "error.not-a-regular-file": "该路径不是常规文件。",
   "error.pdn-decode-limit": "超出 PDN 解码限制。",

@@ -159,6 +159,7 @@
   "error.invalid-png-size": "Ungültige PNG-Abmessungen.",
   "error.last-layer": "Das Dokument muss mindestens eine Ebene enthalten.",
   "error.layer-missing": "Ebene nicht gefunden.",
+  "error.metadata-too-large": "Die Metadaten der Datei überschreiten die Größenbeschränkung.",
   "error.no-layer-below": "Es gibt keine darunterliegende Ebene zum Vereinen.",
   "error.not-a-regular-file": "Der Pfad ist keine reguläre Datei.",
   "error.pdn-decode-limit": "Das PDN-Dekodierlimit wurde überschritten.",

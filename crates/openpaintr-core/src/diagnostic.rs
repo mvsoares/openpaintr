@@ -39,6 +39,7 @@ pub(crate) mod msg {
         INVALID_PNG_SIZE = "error.invalid-png-size" => "Invalid PNG dimensions.";
         LAST_LAYER = "error.last-layer" => "The document must have at least one layer.";
         LAYER_MISSING = "error.layer-missing" => "Layer not found.";
+        METADATA_TOO_LARGE = "error.metadata-too-large" => "The file's metadata exceeds the size limit.";
         NO_LAYER_BELOW = "error.no-layer-below" => "There is no layer below to merge with.";
         PDN_DECODE_LIMIT = "error.pdn-decode-limit" => "PDN decoding limit exceeded.";
         PDN_EMPTY = "error.pdn-empty" => "The PDN contains no image or layers.";

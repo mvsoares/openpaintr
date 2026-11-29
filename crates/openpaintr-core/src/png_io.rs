@@ -5,8 +5,8 @@ use img_core::{ImgOpt, quantize};
 use png::{BitDepth, ColorType, Compression, Decoder, Encoder, Limits, Transformations, Unit};
 
 use crate::{
-    CancelToken, Document, Pixel, ReadLimits, check_image_dimensions, diagnostic::msg,
-    pdn_io::PdnMetadata, try_vec_filled, try_vec_with_capacity,
+    CancelToken, Document, Pixel, ReadLimits, Resolution, check_image_dimensions, diagnostic::msg,
+    try_vec_filled, try_vec_with_capacity,
 };
 
 /// Memory the decoder may use for its own buffers and ancillary chunks.
@@ -174,7 +174,7 @@ impl Document {
         let decoded = decode_png_within(input, limits, cancel)?;
         let mut document = Self::from_layer_pixels(decoded.width, decoded.height, decoded.pixels)?;
         if let Some((dpi_x, dpi_y)) = decoded.dpi {
-            document.pdn_metadata = PdnMetadata::with_dpi(dpi_x, dpi_y);
+            document.set_resolution(Resolution::per_inch(dpi_x, dpi_y));
         }
         Ok((document, decoded.animated))
     }

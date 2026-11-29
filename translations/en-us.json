@@ -159,6 +159,7 @@
   "error.invalid-png-size": "Invalid PNG dimensions.",
   "error.last-layer": "The document must have at least one layer.",
   "error.layer-missing": "Layer not found.",
+  "error.metadata-too-large": "The file's metadata exceeds the size limit.",
   "error.no-layer-below": "There is no layer below to merge with.",
   "error.not-a-regular-file": "The path is not a regular file.",
   "error.pdn-decode-limit": "PDN decoding limit exceeded.",

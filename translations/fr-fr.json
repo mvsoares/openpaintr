@@ -159,6 +159,7 @@
   "error.invalid-png-size": "Dimensions PNG non valides.",
   "error.last-layer": "Le document doit contenir au moins un calque.",
   "error.layer-missing": "Calque introuvable.",
+  "error.metadata-too-large": "Les métadonnées du fichier dépassent la limite de taille.",
   "error.no-layer-below": "Aucun calque inférieur à fusionner.",
   "error.not-a-regular-file": "Le chemin n’est pas un fichier ordinaire.",
   "error.pdn-decode-limit": "Limite de décodage PDN dépassée.",

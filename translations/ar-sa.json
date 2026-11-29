@@ -159,6 +159,7 @@
   "error.invalid-png-size": "أبعاد PNG غير صالحة.",
   "error.last-layer": "يجب أن يكون الوثيقة تحتوي على طبقة واحدة على الأقل",
   "error.layer-missing": "الطبقة غير موجودة.",
+  "error.metadata-too-large": "تتجاوز البيانات الوصفية للملف حد الحجم.",
   "error.no-layer-below": "لا توجد طبقة أسفل هذه للدمج معها.",
   "error.not-a-regular-file": "المسار ليس ملفًا عاديًا.",
   "error.pdn-decode-limit": "تم تجاوز حد فك ترميز PDN.",

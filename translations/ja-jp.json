@@ -159,6 +159,7 @@
   "error.invalid-png-size": "無効な PNG サイズ.",
   "error.last-layer": "文書には少なくとも1層が含まれる必要があります.",
   "error.layer-missing": "レイヤーが見つかりません。",
+  "error.metadata-too-large": "ファイルのメタデータがサイズの上限を超えています。",
   "error.no-layer-below": "結合できる下のレイヤーがありません。",
   "error.not-a-regular-file": "このパスは通常のファイルではありません。",
   "error.pdn-decode-limit": "PDN のデコード上限を超えました。",

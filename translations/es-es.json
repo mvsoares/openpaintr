@@ -159,6 +159,7 @@
   "error.invalid-png-size": "Dimensiones PNG no válidas.",
   "error.last-layer": "El documento debe contener al menos una capa.",
   "error.layer-missing": "No se encontró la capa.",
+  "error.metadata-too-large": "Los metadatos del archivo superan el límite de tamaño.",
   "error.no-layer-below": "No hay una capa inferior con la que combinar.",
   "error.not-a-regular-file": "La ruta no es un archivo normal.",
   "error.pdn-decode-limit": "Se superó el límite de decodificación de PDN.",

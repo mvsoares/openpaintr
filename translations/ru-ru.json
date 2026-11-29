@@ -159,6 +159,7 @@
   "error.invalid-png-size": "Недействительные PNG-размеры.",
   "error.last-layer": "Документ должен содержать не менее одного слоя.",
   "error.layer-missing": "Слой не найден.",
+  "error.metadata-too-large": "Метаданные файла превышают ограничение по размеру.",
   "error.no-layer-below": "Нет нижнего слоя для объединения.",
   "error.not-a-regular-file": "Путь не является обычным файлом.",
   "error.pdn-decode-limit": "Превышен предел декодирования PDN.",

@@ -2,7 +2,10 @@
 
 use std::{
     io::{self, Write},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use gfx::blendmode::{BM_OPAC_SHIFT, bm_row_inplace};
@@ -11,6 +14,7 @@ mod diagnostic;
 mod job;
 mod layer;
 mod limits;
+mod metadata;
 mod parallel;
 mod pdn_io;
 mod pixels;
@@ -22,6 +26,10 @@ pub use job::{CancelToken, MAX_FILE_BYTES, ReadLimits};
 pub use layer::{BlendMode, LayerMeta, LayerProps};
 pub(crate) use limits::check_layer_pixel_limit;
 pub use limits::{MAX_IMAGE_SIDE, MAX_PIXELS, check_image_dimensions, image_too_large};
+pub use metadata::{
+    MAX_METADATA_BLOCK, MAX_METADATA_BYTES, MAX_TEXT_ENTRIES, Metadata, Resolution, ResolutionUnit,
+    TextEntry,
+};
 pub use parallel::{for_each_row, for_each_row_with};
 pub use pixels::Pixels;
 pub use png_io::{DecodedPng, PngCompression, PngDepth, decode_png_rgba};
@@ -241,7 +249,10 @@ pub struct Document {
     width: u32,
     height: u32,
     layers: Vec<Layer>,
-    pdn_metadata: pdn_io::PdnMetadata,
+    /// Shared by copies of the document.
+    metadata: Arc<Metadata>,
+    /// The other items of a PDN file, as they were read.
+    pdn_items: Arc<Vec<u8>>,
 }
 
 impl Document {
@@ -251,7 +262,8 @@ impl Document {
             width,
             height,
             layers: Vec::new(),
-            pdn_metadata: Default::default(),
+            metadata: Default::default(),
+            pdn_items: Default::default(),
         };
         document.add_layer("Background")?;
         Ok(document)
@@ -267,7 +279,7 @@ impl Document {
     ) -> io::Result<Self> {
         let mut document = Self::from_layer_pixels(width, height, pixels)?;
         if let Some((x, y)) = dpi {
-            document.pdn_metadata = pdn_io::PdnMetadata::with_dpi(x, y);
+            document.set_resolution(Resolution::per_inch(x, y));
         }
         Ok(document)
     }
@@ -287,7 +299,8 @@ impl Document {
             width,
             height,
             layers: vec![Layer::new(LayerData::new("Background".into(), pixels))],
-            pdn_metadata: Default::default(),
+            metadata: Default::default(),
+            pdn_items: Default::default(),
         })
     }
 
@@ -303,7 +316,8 @@ impl Document {
             width: self.width,
             height: self.height,
             layers,
-            pdn_metadata: self.pdn_metadata.clone(),
+            metadata: self.metadata.clone(),
+            pdn_items: self.pdn_items.clone(),
         })
     }
 
@@ -346,7 +360,22 @@ impl Document {
     }
 
     pub fn resolution_dpi(&self) -> (f64, f64) {
-        self.pdn_metadata.dpi()
+        self.metadata.resolution.dpi()
+    }
+
+    pub fn metadata(&self) -> &Metadata {
+        &self.metadata
+    }
+
+    /// Replaces the metadata, if it is within the limits.
+    pub fn set_metadata(&mut self, metadata: Metadata) -> io::Result<()> {
+        metadata.check()?;
+        self.metadata = Arc::new(metadata);
+        Ok(())
+    }
+
+    fn set_resolution(&mut self, resolution: Resolution) {
+        Arc::make_mut(&mut self.metadata).resolution = resolution;
     }
 
     pub fn layer_pixels(&self, layer: usize) -> Option<&[Pixel]> {
@@ -439,7 +468,8 @@ impl Document {
             width,
             height,
             layers: Vec::new(),
-            pdn_metadata: self.pdn_metadata.clone(),
+            metadata: self.metadata.clone(),
+            pdn_items: self.pdn_items.clone(),
         };
         let mut blank: Option<Pixels> = None;
         for layer in &self.layers {
@@ -472,7 +502,8 @@ impl Document {
             width: self.width,
             height: self.height,
             layers: Vec::new(),
-            pdn_metadata: self.pdn_metadata.clone(),
+            metadata: self.metadata.clone(),
+            pdn_items: self.pdn_items.clone(),
         };
         document.layers.push(Layer::new(LayerData::new(
             "Merged image".to_owned(),
@@ -489,7 +520,8 @@ impl Document {
             width: self.width,
             height: self.height,
             layers: vec![Layer::new(data)],
-            pdn_metadata: self.pdn_metadata.clone(),
+            metadata: self.metadata.clone(),
+            pdn_items: self.pdn_items.clone(),
         })
     }
 
