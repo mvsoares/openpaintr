@@ -85,6 +85,8 @@ pub struct DecodedPng {
     pub dpi: Option<(f64, f64)>,
     /// Whether the file is an animation, of which these are the first image.
     pub animated: bool,
+    /// The ICC profile, empty if the file has none that can be read.
+    pub color_profile: Vec<u8>,
 }
 
 pub fn decode_png_rgba(input: impl BufRead + Seek) -> io::Result<DecodedPng> {
@@ -149,7 +151,13 @@ fn decode_png_within(
                 f64::from(density.yppu) * 0.0254,
             )
         });
+    let color_profile = reader
+        .info()
+        .icc_profile
+        .as_deref()
+        .map_or_else(Vec::new, <[u8]>::to_vec);
     Ok(DecodedPng {
+        color_profile,
         animated,
         width: frame.width,
         height: frame.height,
@@ -175,6 +183,9 @@ impl Document {
         let mut document = Self::from_layer_pixels(decoded.width, decoded.height, decoded.pixels)?;
         if let Some((dpi_x, dpi_y)) = decoded.dpi {
             document.set_resolution(Resolution::per_inch(dpi_x, dpi_y));
+        }
+        if !decoded.color_profile.is_empty() {
+            document.set_color_profile(decoded.color_profile);
         }
         Ok((document, decoded.animated))
     }

@@ -27,8 +27,8 @@ pub use layer::{BlendMode, LayerMeta, LayerProps};
 pub(crate) use limits::check_layer_pixel_limit;
 pub use limits::{MAX_IMAGE_SIDE, MAX_PIXELS, check_image_dimensions, image_too_large};
 pub use metadata::{
-    MAX_METADATA_BLOCK, MAX_METADATA_BYTES, MAX_TEXT_ENTRIES, Metadata, Resolution, ResolutionUnit,
-    TextEntry,
+    Block, BlockFormat, BlockPlace, MAX_BLOCKS, MAX_METADATA_BLOCK, MAX_METADATA_BYTES, Metadata,
+    Resolution, ResolutionUnit,
 };
 pub use parallel::{for_each_row, for_each_row_with};
 pub use pixels::Pixels;
@@ -253,6 +253,9 @@ pub struct Document {
     metadata: Arc<Metadata>,
     /// The other items of a PDN file, as they were read.
     pdn_items: Arc<Vec<u8>>,
+    /// The stamp of the only layer while it holds the picture of the file read,
+    /// which previews and some blocks in the metadata describe.
+    source_picture: Option<u64>,
 }
 
 impl Document {
@@ -264,6 +267,7 @@ impl Document {
             layers: Vec::new(),
             metadata: Default::default(),
             pdn_items: Default::default(),
+            source_picture: None,
         };
         document.add_layer("Background")?;
         Ok(document)
@@ -301,6 +305,7 @@ impl Document {
             layers: vec![Layer::new(LayerData::new("Background".into(), pixels))],
             metadata: Default::default(),
             pdn_items: Default::default(),
+            source_picture: None,
         })
     }
 
@@ -312,13 +317,18 @@ impl Document {
             .iter()
             .map(|layer| Layer::new(layer.data.clone()))
             .collect();
-        Ok(Self {
+        let mut copy = Self {
             width: self.width,
             height: self.height,
             layers,
             metadata: self.metadata.clone(),
             pdn_items: self.pdn_items.clone(),
-        })
+            source_picture: None,
+        };
+        if self.has_source_picture() {
+            copy.mark_source_picture();
+        }
+        Ok(copy)
     }
 
     /// Copies a layer's pixels if they are shared, without changing them, so
@@ -372,6 +382,26 @@ impl Document {
         metadata.check()?;
         self.metadata = Arc::new(metadata);
         Ok(())
+    }
+
+    /// Records that the document shows the picture of the file it was read
+    /// from, which only a document of one layer can.
+    pub fn mark_source_picture(&mut self) {
+        self.source_picture = match self.layers.as_slice() {
+            [layer] => Some(layer.revision),
+            _ => None,
+        };
+    }
+
+    /// Whether the picture is still the one of the file read: nothing of the
+    /// only layer has changed since [`Self::mark_source_picture`]. Undoing a
+    /// change does not bring this back.
+    pub fn has_source_picture(&self) -> bool {
+        matches!(self.layers.as_slice(), [layer] if self.source_picture == Some(layer.revision))
+    }
+
+    fn set_color_profile(&mut self, profile: Vec<u8>) {
+        Arc::make_mut(&mut self.metadata).color_profile = profile;
     }
 
     fn set_resolution(&mut self, resolution: Resolution) {
@@ -470,6 +500,7 @@ impl Document {
             layers: Vec::new(),
             metadata: self.metadata.clone(),
             pdn_items: self.pdn_items.clone(),
+            source_picture: None,
         };
         let mut blank: Option<Pixels> = None;
         for layer in &self.layers {
@@ -504,6 +535,7 @@ impl Document {
             layers: Vec::new(),
             metadata: self.metadata.clone(),
             pdn_items: self.pdn_items.clone(),
+            source_picture: None,
         };
         document.layers.push(Layer::new(LayerData::new(
             "Merged image".to_owned(),
@@ -522,6 +554,7 @@ impl Document {
             layers: vec![Layer::new(data)],
             metadata: self.metadata.clone(),
             pdn_items: self.pdn_items.clone(),
+            source_picture: None,
         })
     }
 

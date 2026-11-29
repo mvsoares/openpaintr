@@ -7,12 +7,12 @@ use std::io;
 use crate::{Diagnostic, diagnostic::msg};
 
 /// The most bytes of one block: the profile, the EXIF block, the XMP packet, or
-/// one text entry.
+/// any other.
 pub const MAX_METADATA_BLOCK: usize = 32 * 1024 * 1024;
 /// The most bytes of all the metadata of a document.
 pub const MAX_METADATA_BYTES: usize = 64 * 1024 * 1024;
-/// The most text entries of a document.
-pub const MAX_TEXT_ENTRIES: usize = 4096;
+/// The most blocks of a document, besides those with fields of their own.
+pub const MAX_BLOCKS: usize = 4096;
 
 /// The resolution given to documents whose file states none.
 const DEFAULT_DPI: f64 = 96.0;
@@ -88,11 +88,33 @@ impl Default for Resolution {
     }
 }
 
-/// A keyword and its text, as PNG files hold them.
+/// The format that a [`Block`] belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockFormat {
+    Jpeg,
+    Png,
+}
+
+/// Where a block stands in its file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockPlace {
+    /// Before the picture's data.
+    Before,
+    /// Between the picture's data and the end of the image.
+    After,
+    /// Past the end of the image.
+    Trailer,
+}
+
+/// Information that only files of its format hold, kept as it was read.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TextEntry {
-    pub keyword: String,
-    pub text: String,
+pub struct Block {
+    pub format: BlockFormat,
+    /// The marker of a JPEG segment, or the four letters of a PNG chunk. Zero
+    /// for data past the end.
+    pub kind: u32,
+    pub place: BlockPlace,
+    pub data: Vec<u8>,
 }
 
 /// The metadata of a document. Empty blocks are absent ones.
@@ -105,7 +127,11 @@ pub struct Metadata {
     pub exif: Vec<u8>,
     /// An XMP packet.
     pub xmp: Vec<u8>,
-    pub text: Vec<TextEntry>,
+    /// IPTC records, outside Photoshop resources.
+    pub iptc: Vec<u8>,
+    /// Photoshop image resources, which can hold IPTC records too.
+    pub photoshop: Vec<u8>,
+    pub blocks: Vec<Block>,
 }
 
 impl Metadata {
@@ -115,18 +141,20 @@ impl Metadata {
     }
 
     fn blocks(&self) -> impl Iterator<Item = usize> {
-        [&self.color_profile, &self.exif, &self.xmp]
-            .map(Vec::len)
-            .into_iter()
-            .chain(
-                self.text
-                    .iter()
-                    .map(|entry| entry.keyword.len().saturating_add(entry.text.len())),
-            )
+        [
+            &self.color_profile,
+            &self.exif,
+            &self.xmp,
+            &self.iptc,
+            &self.photoshop,
+        ]
+        .map(Vec::len)
+        .into_iter()
+        .chain(self.blocks.iter().map(|block| block.data.len()))
     }
 
     pub(crate) fn check(&self) -> io::Result<()> {
-        if self.text.len() > MAX_TEXT_ENTRIES
+        if self.blocks.len() > MAX_BLOCKS
             || self.blocks().any(|bytes| bytes > MAX_METADATA_BLOCK)
             || self.bytes() > MAX_METADATA_BYTES
         {

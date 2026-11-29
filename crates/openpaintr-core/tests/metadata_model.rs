@@ -4,9 +4,18 @@
 use std::{io, ptr};
 
 use openpaintr_core::{
-    Document, MAX_METADATA_BLOCK, MAX_METADATA_BYTES, MAX_TEXT_ENTRIES, Metadata, Pixel,
-    Resolution, ResolutionUnit, TextEntry,
+    Block, BlockFormat, BlockPlace, Document, MAX_BLOCKS, MAX_METADATA_BLOCK, MAX_METADATA_BYTES,
+    Metadata, Pixel, Resolution, ResolutionUnit,
 };
+
+fn block(bytes: usize) -> Block {
+    Block {
+        format: BlockFormat::Jpeg,
+        kind: 0xfe,
+        place: BlockPlace::Before,
+        data: vec![6; bytes],
+    }
+}
 
 fn sample() -> Metadata {
     Metadata {
@@ -18,10 +27,9 @@ fn sample() -> Metadata {
         color_profile: vec![1; 600],
         exif: vec![2; 300],
         xmp: vec![3; 200],
-        text: vec![TextEntry {
-            keyword: "Author".into(),
-            text: "someone".into(),
-        }],
+        iptc: vec![4; 7],
+        photoshop: vec![5; 6],
+        blocks: vec![block(13)],
     }
 }
 
@@ -30,7 +38,7 @@ fn copies_and_geometry_changes_share_the_metadata() -> io::Result<()> {
     let mut document = Document::new(4, 3)?;
     assert_eq!(*document.metadata(), Metadata::default());
     document.set_metadata(sample())?;
-    assert_eq!(document.metadata().bytes(), 600 + 300 + 200 + 13);
+    assert_eq!(document.metadata().bytes(), 600 + 300 + 200 + 7 + 6 + 13);
     assert_eq!(document.resolution_dpi(), (118.0 * 2.54, 59.0 * 2.54));
 
     let layer = document.clone_layer_data(0)?;
@@ -49,10 +57,6 @@ fn copies_and_geometry_changes_share_the_metadata() -> io::Result<()> {
 fn oversized_metadata_is_refused_and_changes_nothing() -> io::Result<()> {
     let mut document = Document::new(1, 1)?;
     document.set_metadata(sample())?;
-    let entry = TextEntry {
-        keyword: "k".into(),
-        text: String::new(),
-    };
     let third = vec![0; MAX_METADATA_BYTES / 3 + 1];
     for metadata in [
         Metadata {
@@ -66,7 +70,7 @@ fn oversized_metadata_is_refused_and_changes_nothing() -> io::Result<()> {
             ..Metadata::default()
         },
         Metadata {
-            text: vec![entry; MAX_TEXT_ENTRIES + 1],
+            blocks: vec![block(0); MAX_BLOCKS + 1],
             ..Metadata::default()
         },
     ] {
@@ -78,5 +82,27 @@ fn oversized_metadata_is_refused_and_changes_nothing() -> io::Result<()> {
         );
         assert_eq!(*document.metadata(), sample());
     }
+    Ok(())
+}
+
+#[test]
+fn the_picture_of_a_file_is_known_until_it_changes() -> io::Result<()> {
+    let mut document = Document::new(2, 2)?;
+    assert!(!document.has_source_picture());
+    document.mark_source_picture();
+    assert!(document.has_source_picture());
+    assert!(document.snapshot()?.has_source_picture());
+    assert!(!document.flattened()?.has_source_picture());
+    // Making the pixels writable changes nothing.
+    document.make_layer_writable(0)?;
+    assert!(document.has_source_picture());
+
+    let mut painted = document.snapshot()?;
+    painted.set_pixel(0, 0, 0, Pixel([1, 2, 3, 255]))?;
+    assert!(!painted.has_source_picture());
+    document.add_layer("Over")?;
+    assert!(!document.has_source_picture());
+    document.remove_layer(1)?;
+    assert!(document.has_source_picture());
     Ok(())
 }

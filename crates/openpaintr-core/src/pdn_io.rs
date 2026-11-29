@@ -67,6 +67,7 @@ impl Document {
                 ..Metadata::default()
             }),
             pdn_items: Arc::new(source.nvc),
+            source_picture: None,
         };
         if document.width == 0 || document.height == 0 || source.layers.is_empty() {
             return Err(crate::Diagnostic::io(
