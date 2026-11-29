@@ -1,0 +1,252 @@
+//! How a PDN file holds the metadata it has no place of its own for: items under
+//! names of this program's, whose values are text. The resolution and the color
+//! profile are stored as PDN files do.
+
+use std::{io, ops::Range};
+
+use crate::{Block, BlockFormat, BlockPlace, Metadata, try_vec_with_capacity};
+
+const PREFIX: &str = "openpaintr.metadata.";
+const EXIF: &str = "openpaintr.metadata.exif";
+const XMP: &str = "openpaintr.metadata.xmp";
+const IPTC: &str = "openpaintr.metadata.iptc";
+const PHOTOSHOP: &str = "openpaintr.metadata.photoshop";
+const BLOCKS: &str = "openpaintr.metadata.blocks";
+/// Present while the picture is the one the metadata came with.
+const PICTURE: &str = "openpaintr.metadata.picture";
+const SOURCE: &[u8] = b"source";
+/// The names of the EXIF fields that Paint.NET stores.
+const PAINT_NET_EXIF: &[u8] = b"$exif.tag";
+/// Fields of the resolution, the color profile and space, and the program that
+/// wrote the file, which are read or stated anew.
+const READ_OTHERWISE: [&[u8]; 6] = [
+    b"id=\"40961\"",
+    b"id=\"282\"",
+    b"id=\"283\"",
+    b"id=\"296\"",
+    b"id=\"305\"",
+    b"id=\"34675\"",
+];
+
+const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    let mut text = try_vec_with_capacity(bytes.len().div_ceil(3) * 4)?;
+    for chunk in bytes.chunks(3) {
+        let mut group = [0; 3];
+        group[..chunk.len()].copy_from_slice(chunk);
+        let bits = u32::from_be_bytes([0, group[0], group[1], group[2]]);
+        for index in 0..4 {
+            text.push(if index <= chunk.len() {
+                DIGITS[(bits >> (18 - 6 * index) & 63) as usize]
+            } else {
+                b'='
+            });
+        }
+    }
+    Ok(text)
+}
+
+fn from_base64(text: &[u8]) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(4) {
+        return None;
+    }
+    let padding = text.iter().rev().take_while(|&&byte| byte == b'=').count();
+    if padding > 2 {
+        return None;
+    }
+    let mut bytes = try_vec_with_capacity(text.len() / 4 * 3).ok()?;
+    let mut bits = 0u32;
+    let mut count = 0;
+    for &byte in &text[..text.len() - padding] {
+        let digit = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = bits << 6 | u32::from(digit);
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            bytes.push((bits >> count) as u8);
+        }
+    }
+    Some(bytes)
+}
+
+/// One item: the place of the whole of it, its name, and its value.
+struct Item<'a> {
+    whole: Range<usize>,
+    name: &'a [u8],
+    value: &'a [u8],
+}
+
+/// The items of the PDN library's form, up to the first that is cut short.
+fn items(bytes: &[u8]) -> impl Iterator<Item = Item<'_>> {
+    let text = |at: usize| -> Option<(&[u8], usize)> {
+        let length = u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize;
+        let end = at.checked_add(4)?.checked_add(length)?;
+        Some((bytes.get(at + 4..end)?, end))
+    };
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let (name, middle) = text(at)?;
+        let (value, end) = text(middle)?;
+        let whole = at..end;
+        at = end;
+        Some(Item { whole, name, value })
+    })
+}
+
+fn push(items: &mut Vec<u8>, name: &str, value: &[u8]) {
+    for text in [name.as_bytes(), value] {
+        items.extend_from_slice(&(text.len() as u32).to_le_bytes());
+        items.extend_from_slice(text);
+    }
+}
+
+fn pack(blocks: &[Block]) -> Vec<u8> {
+    let mut packed = Vec::new();
+    for block in blocks {
+        packed.push(match block.format {
+            BlockFormat::Jpeg => 0,
+            BlockFormat::Png => 1,
+        });
+        packed.push(match block.place {
+            BlockPlace::Before => 0,
+            BlockPlace::After => 1,
+            BlockPlace::Trailer => 2,
+        });
+        packed.extend_from_slice(&block.kind.to_le_bytes());
+        packed.extend_from_slice(&(block.data.len() as u32).to_le_bytes());
+        packed.extend_from_slice(&block.data);
+    }
+    packed
+}
+
+fn unpack(mut packed: &[u8]) -> Option<Vec<Block>> {
+    let mut blocks = Vec::new();
+    while !packed.is_empty() {
+        let (&header, rest) = packed.split_first_chunk::<10>()?;
+        let format = match header[0] {
+            0 => BlockFormat::Jpeg,
+            1 => BlockFormat::Png,
+            _ => return None,
+        };
+        let place = match header[1] {
+            0 => BlockPlace::Before,
+            1 => BlockPlace::After,
+            2 => BlockPlace::Trailer,
+            _ => return None,
+        };
+        let number = |at: usize| u32::from_le_bytes([0, 1, 2, 3].map(|i| header[at + i]));
+        let data = rest.get(..number(6) as usize)?;
+        blocks.push(Block {
+            format,
+            kind: number(2),
+            place,
+            data: data.to_vec(),
+        });
+        packed = &rest[data.len()..];
+    }
+    Some(blocks)
+}
+
+/// Moves this program's items from `stored` into `metadata`, if they are whole
+/// and within the limits; otherwise they stay where they are. The second value
+/// tells whether the picture is the one the metadata came with.
+pub(crate) fn take(stored: Vec<u8>, metadata: Metadata) -> (Vec<u8>, Metadata, bool) {
+    let mut found = metadata.clone();
+    let mut others = Vec::new();
+    let mut source = false;
+    let mut end = 0;
+    for item in items(&stored) {
+        end = item.whole.end;
+        let decoded = || from_base64(item.value);
+        let read = match std::str::from_utf8(item.name) {
+            Ok(EXIF) => decoded().map(|value| found.exif = value),
+            Ok(XMP) => decoded().map(|value| found.xmp = value),
+            Ok(IPTC) => decoded().map(|value| found.iptc = value),
+            Ok(PHOTOSHOP) => decoded().map(|value| found.photoshop = value),
+            Ok(BLOCKS) => decoded()
+                .and_then(|value| unpack(&value))
+                .map(|blocks| found.blocks = blocks),
+            Ok(PICTURE) if item.value == SOURCE => {
+                source = true;
+                Some(())
+            }
+            _ => None,
+        };
+        if read.is_none() {
+            others.extend_from_slice(&stored[item.whole]);
+        }
+    }
+    others.extend_from_slice(&stored[end..]);
+    if found == metadata && !source || found.check().is_err() {
+        return (stored, metadata, false);
+    }
+    (others, found, source)
+}
+
+/// `stored` with the items that hold what `metadata` has.
+pub(crate) fn with(
+    stored: &[u8],
+    metadata: &Metadata,
+    source_picture: bool,
+) -> io::Result<Vec<u8>> {
+    let mut all = stored.to_vec();
+    let blocks = pack(&metadata.blocks);
+    let mut any = false;
+    for (name, value) in [
+        (EXIF, &metadata.exif),
+        (XMP, &metadata.xmp),
+        (IPTC, &metadata.iptc),
+        (PHOTOSHOP, &metadata.photoshop),
+        (BLOCKS, &blocks),
+    ] {
+        // An item of the same name that could not be read stays instead.
+        let taken = items(stored).any(|item| item.name == name.as_bytes());
+        if !value.is_empty() && !taken {
+            push(&mut all, name, &base64(value)?);
+            any = true;
+        }
+    }
+    if any && source_picture {
+        push(&mut all, PICTURE, SOURCE);
+    }
+    Ok(all)
+}
+
+/// Whether the items hold information that other formats would not receive: EXIF
+/// fields stored by Paint.NET, or items of this program's that were not read.
+pub(crate) fn holds_unread(stored: &[u8]) -> bool {
+    items(stored).any(|item| {
+        item.name.starts_with(PREFIX.as_bytes())
+            || item.name.starts_with(PAINT_NET_EXIF)
+                && !READ_OTHERWISE
+                    .iter()
+                    .any(|id| item.value.windows(id.len()).any(|window| window == *id))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_reads_what_it_writes() -> io::Result<()> {
+        assert_eq!(base64(b"Man is")?, b"TWFuIGlz");
+        assert_eq!(base64(b"Ma")?, b"TWE=");
+        for length in 0..40u8 {
+            let bytes: Vec<u8> = (0..length).map(|value| value.wrapping_mul(37)).collect();
+            assert_eq!(from_base64(&base64(&bytes)?), Some(bytes));
+        }
+        for text in [&b"abc"[..], b"ab=c", b"a===", b"ab\ncd"] {
+            assert_eq!(from_base64(text), None);
+        }
+        Ok(())
+    }
+}

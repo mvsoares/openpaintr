@@ -138,7 +138,8 @@ pub fn losses_of(format: &Format, document: &Document) -> Vec<Loss> {
             Loss::ColorProfile,
         ),
         (
-            loses_metadata(capabilities.metadata, metadata),
+            loses_metadata(capabilities.metadata, metadata)
+                || capabilities.metadata.blocks != Blocks::All && document.has_unread_pdn_items(),
             Loss::Metadata,
         ),
     ]

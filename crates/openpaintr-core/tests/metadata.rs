@@ -87,6 +87,9 @@ fn a_saved_pdn_file_keeps_its_metadata() -> io::Result<()> {
     assert_eq!(before.4, profile);
 
     let document = Document::read_pdn(&source[..])?;
+    // The color space follows the profile; the other items are none of the
+    // formats'.
+    assert!(!document.has_unread_pdn_items());
     assert_eq!(document.resolution_dpi(), (118.11 * 2.54, 59.055 * 2.54));
     for document in [&document, &document.flattened()?] {
         let mut saved = Vec::new();

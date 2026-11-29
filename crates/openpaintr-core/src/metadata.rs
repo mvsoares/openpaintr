@@ -153,6 +153,32 @@ impl Metadata {
         .chain(self.blocks.iter().map(|block| block.data.len()))
     }
 
+    /// The description the color profile gives of itself.
+    pub fn profile_name(&self) -> Option<String> {
+        let mut text = [0; 256];
+        // The library ends the text with a zero byte, and may report more.
+        img_core::icc_xform::icc_describe(&self.color_profile, &mut text);
+        let length = text
+            .iter()
+            .position(|&byte| byte == 0)
+            .unwrap_or(text.len());
+        (length > 0).then(|| String::from_utf8_lossy(&text[..length]).into_owned())
+    }
+
+    /// The kinds of information held, besides resolution and color profile.
+    pub fn kinds(&self) -> Vec<&'static str> {
+        [
+            ("EXIF", !self.exif.is_empty()),
+            ("XMP", !self.xmp.is_empty()),
+            ("IPTC", !self.iptc.is_empty()),
+            ("Photoshop resources", !self.photoshop.is_empty()),
+            ("other blocks", !self.blocks.is_empty()),
+        ]
+        .into_iter()
+        .filter_map(|(name, held)| held.then_some(name))
+        .collect()
+    }
+
     pub(crate) fn check(&self) -> io::Result<()> {
         if self.blocks.len() > MAX_BLOCKS
             || self.blocks().any(|bytes| bytes > MAX_METADATA_BLOCK)

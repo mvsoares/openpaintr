@@ -106,3 +106,45 @@ fn the_picture_of_a_file_is_known_until_it_changes() -> io::Result<()> {
     assert!(document.has_source_picture());
     Ok(())
 }
+
+#[test]
+fn pdn_files_keep_all_of_the_metadata() -> io::Result<()> {
+    let mut document = Document::new(3, 2)?;
+    let mut metadata = sample();
+    // Larger than the pictures that follow phone photographs.
+    metadata.blocks.push(Block {
+        format: BlockFormat::Png,
+        kind: u32::from_be_bytes(*b"prVt"),
+        place: BlockPlace::After,
+        data: (0..3_000_000u32).map(|value| value as u8).collect(),
+    });
+    metadata.blocks.push(Block {
+        place: BlockPlace::Trailer,
+        ..block(0)
+    });
+    document.set_metadata(metadata.clone())?;
+    for source in [true, false] {
+        if source {
+            document.mark_source_picture();
+        } else {
+            document.set_pixel(0, 0, 0, Pixel([1, 2, 3, 255]))?;
+        }
+        let mut file = Vec::new();
+        document.write_pdn(&mut file)?;
+        let read = Document::read_pdn(&file[..])?;
+        assert_eq!(*read.metadata(), metadata);
+        assert_eq!(read.has_source_picture(), source);
+        assert!(!read.has_unread_pdn_items());
+        // Saved again, nothing is added twice: after the first time, which
+        // orders the items as read, files stay the same.
+        let mut again = Vec::new();
+        read.write_pdn(&mut again)?;
+        assert_eq!(again.len(), file.len());
+        let read = Document::read_pdn(&again[..])?;
+        assert_eq!(*read.metadata(), metadata);
+        let mut third = Vec::new();
+        read.write_pdn(&mut third)?;
+        assert_eq!(third, again);
+    }
+    Ok(())
+}

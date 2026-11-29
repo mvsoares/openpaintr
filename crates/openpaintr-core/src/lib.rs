@@ -17,6 +17,7 @@ mod limits;
 mod metadata;
 mod parallel;
 mod pdn_io;
+mod pdn_metadata;
 mod pixels;
 mod png_io;
 
@@ -398,6 +399,12 @@ impl Document {
     /// change does not bring this back.
     pub fn has_source_picture(&self) -> bool {
         matches!(self.layers.as_slice(), [layer] if self.source_picture == Some(layer.revision))
+    }
+
+    /// Whether a PDN file's items hold information that is not in
+    /// [`Self::metadata`], which only PDN files keep.
+    pub fn has_unread_pdn_items(&self) -> bool {
+        pdn_metadata::holds_unread(&self.pdn_items)
     }
 
     fn set_color_profile(&mut self, profile: Vec<u8>) {

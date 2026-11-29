@@ -9,7 +9,8 @@ use img_pdn::{DocRef, LayerRef};
 
 use crate::{
     BlendMode, CancelToken, Document, Layer, LayerData, MAX_PIXELS, Metadata, Pixel, ReadLimits,
-    Resolution, ResolutionUnit, check_layer_pixel_limit, diagnostic::msg, try_vec_with_capacity,
+    Resolution, ResolutionUnit, check_layer_pixel_limit, diagnostic::msg, pdn_metadata,
+    try_vec_with_capacity,
 };
 
 // Satisfy JFLib's platform linker without using its application entry point.
@@ -52,21 +53,23 @@ impl Document {
         drop(bytes);
         limits.check_image(source.w, source.h, source.layers.len())?;
 
+        // As the file has them: its own size is limited.
+        let found = Metadata {
+            resolution: Resolution {
+                unit: ResolutionUnit::from_exif(source.unit),
+                x: source.dpux,
+                y: source.dpuy,
+            },
+            color_profile: source.meta.map_or_else(Vec::new, |metadata| metadata.icc),
+            ..Metadata::default()
+        };
+        let (items, metadata, source_picture) = pdn_metadata::take(source.nvc, found);
         let mut document = Self {
             width: source.w,
             height: source.h,
             layers: Vec::new(),
-            // As the file has them: its own size is limited.
-            metadata: Arc::new(Metadata {
-                resolution: Resolution {
-                    unit: ResolutionUnit::from_exif(source.unit),
-                    x: source.dpux,
-                    y: source.dpuy,
-                },
-                color_profile: source.meta.map_or_else(Vec::new, |metadata| metadata.icc),
-                ..Metadata::default()
-            }),
-            pdn_items: Arc::new(source.nvc),
+            metadata: Arc::new(metadata),
+            pdn_items: Arc::new(items),
             source_picture: None,
         };
         if document.width == 0 || document.height == 0 || source.layers.is_empty() {
@@ -117,6 +120,9 @@ impl Document {
                 pdn_background: layer.isbg,
                 pdn_metadata: layer.meta,
             }));
+        }
+        if source_picture {
+            document.mark_source_picture();
         }
         Ok(document)
     }
@@ -169,13 +175,14 @@ impl Document {
             });
         }
         let metadata = &self.metadata;
+        let items = pdn_metadata::with(&self.pdn_items, metadata, self.has_source_picture())?;
         let source = DocRef {
             w: self.width,
             h: self.height,
             unit: metadata.resolution.unit.exif(),
             dpux: metadata.resolution.x,
             dpuy: metadata.resolution.y,
-            nvc: &self.pdn_items,
+            nvc: &items,
             icc: &metadata.color_profile,
             layers: self
                 .layers
