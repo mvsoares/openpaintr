@@ -1,6 +1,6 @@
 # Color and metadata: proposal
 
-Status: **proposed, awaiting the project owner's approval.** No product code has changed.
+Status: **proposed, awaiting the project owner's approval**; question 2 is decided. No product code has changed.
 
 The roadmap's [Color and metadata](roadmap.md#phase-4--color-formats-desktop-integration-and-performance) item asks for a **Color Profile** command with assignment and conversion for sRGB, Adobe RGB, Display P3, ProPhoto RGB, and imported ICC profiles; preservation of profiles, print resolution, and metadata where formats support them; PNG text, EXIF orientation, and CICP; and an evaluation of HDR import.
 
@@ -59,7 +59,7 @@ The core gets metadata of its own, independent of any format: resolution, color 
 
 ### Formats and losses
 
-Codecs read and write what the table above allows. A PNG gains chunks only for what the document has, so files of plain documents stay byte for byte as today. Saving EXIF resets its orientation to normal. Two new losses, **color profile** and **metadata**, are listed in the save dialog, and count in the rule that keeps a document marked as unsaved.
+Codecs read and write what the table above allows. Metadata is kept, with an option to leave it out. When the document holds a location (EXIF GPS data), the save dialog of **Save As** and **Export** also shows **Include location**, checked by default, so that the user knows it travels with the file; **Save** repeats the choice made, and the command line takes it as an option. Leaving the location out removes only the GPS data, which needs EXIF editing of our own, still to be tested. A PNG gains chunks only for what the document has, so files of plain documents stay byte for byte as today. Saving EXIF resets its orientation to normal. Two new losses, **color profile** and **metadata**, are listed in the save dialog, and count in the rule that keeps a document marked as unsaved.
 
 ### Command line
 
@@ -94,7 +94,7 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 
 ## Risks
 
-- **Privacy:** EXIF often holds the place and time a photograph was taken. Keeping metadata means an exported copy carries it too.
+- **Privacy:** EXIF often holds the place and time a photograph was taken. Keeping metadata means saved and exported files carry them too; the **Include location** choice makes the place visible, and the time and device remain unless all metadata is left out.
 - **Stale previews:** an EXIF thumbnail describes the picture before editing.
 - **CMYK photographs** are converted to RGB by the library without their profile, so their colors are approximate.
 - Color management costs time on every redraw of a wide-gamut document.
@@ -104,7 +104,7 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 | # | Question | Recommendation |
 | --- | --- | --- |
 | 1 | Convert the view to sRGB for documents with another profile? | Yes; without it, assigning or keeping a profile shows wrong colors |
-| 2 | Keep EXIF, XMP, and text in saved and exported files? | Keep them, with an option in the save dialog, **on** by default, to leave them out; and **location data removed on Export** unless chosen |
+| 2 | Keep EXIF, XMP, and text in saved and exported files? | **Decided:** keep them, with an option to leave them out, and **Include location**, checked by default and shown when there is a location, in **Save As** and **Export** |
 | 3 | Remove the EXIF thumbnail when saving? | Yes |
 | 4 | Convert pasted and imported layers to the document's profile without asking? | Yes, with a message saying so |
 | 5 | HDR: only the warning and a written evaluation in this item? | Yes |
