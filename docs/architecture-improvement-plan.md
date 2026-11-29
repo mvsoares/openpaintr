@@ -541,4 +541,4 @@ This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend")
 - [ ] 6.3 Asynchronous I/O
 - [ ] 6.4 `wgpu` renderer with `glow` fallback
 - [ ] 6.5 Plugin host hardening checklist
-- [ ] 6.6 File format registry
+- [x] 6.6 File format registry
