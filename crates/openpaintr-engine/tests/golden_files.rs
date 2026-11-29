@@ -97,6 +97,50 @@ fn every_save_option_writes_the_same_bytes() -> io::Result<()> {
     Ok(())
 }
 
+/// Pins what each format writes for documents with no color profile or other
+/// metadata, which the color and metadata item must leave byte for byte alike.
+#[test]
+fn documents_without_metadata_write_the_same_bytes() -> io::Result<()> {
+    let plain = sample()?;
+    let pixels = plain.composite()?;
+    let (width, height) = plain.dimensions();
+    let printed = Document::from_pixels(width, height, pixels, Some((300.0, 150.0)))?;
+    let registry = Registry::builtin();
+    let mut results = String::new();
+    for codec in registry.writable() {
+        let id = codec.format().id;
+        for (name, document) in [("plain", &plain), ("printed", &printed)] {
+            let bytes = built_in(id).encode(document)?;
+            results.push_str(&format!(
+                "{id} {name} {} {:016x}\n",
+                bytes.len(),
+                hash(&bytes)
+            ));
+        }
+    }
+    check(&results, PLAIN);
+    Ok(())
+}
+
+/// "plain" is the layered sample at 96 dpi; "printed" its composite at 300 by
+/// 150 dpi, which PNG, TGA, and GIF do not write.
+const PLAIN: &str = "\
+openpaintr.pdn plain 9105 b8a18fdd6eeae62d
+openpaintr.pdn printed 6856 eacbf242175f27d3
+openpaintr.png plain 728 239ce5ba8320b697
+openpaintr.png printed 728 239ce5ba8320b697
+openpaintr.jpeg plain 592 2c5c8cebcdeadf8b
+openpaintr.jpeg printed 592 cc118a3f8f4a519c
+openpaintr.bmp plain 3526 887538b34b9eb25c
+openpaintr.bmp printed 3526 f1e8f091f595b4ee
+openpaintr.tga plain 3966 67ce582a0afa09a9
+openpaintr.tga printed 3966 67ce582a0afa09a9
+openpaintr.tiff plain 1358 605df65bf7824624
+openpaintr.tiff printed 1358 bddbabdf9d60e9f5
+openpaintr.gif plain 1526 d8a86887b302c72b
+openpaintr.gif printed 1526 d8a86887b302c72b
+";
+
 /// What reading `path` gives: whether it is a document, its size and layers, or
 /// the error.
 fn describe(path: &Path) -> String {
