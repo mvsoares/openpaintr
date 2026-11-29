@@ -600,7 +600,12 @@ impl Document {
         if !is_valid_layer_name(&name) {
             return Err(invalid_input(msg::INVALID_LAYER_NAME));
         }
+        // A name changes nothing of the picture.
+        let source = self.has_source_picture();
         self.layer_mut(layer)?.name = name;
+        if source {
+            self.mark_source_picture();
+        }
         Ok(())
     }
 

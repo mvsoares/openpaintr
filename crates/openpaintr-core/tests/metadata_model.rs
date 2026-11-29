@@ -93,7 +93,8 @@ fn the_picture_of_a_file_is_known_until_it_changes() -> io::Result<()> {
     assert!(document.has_source_picture());
     assert!(document.snapshot()?.has_source_picture());
     assert!(!document.flattened()?.has_source_picture());
-    // Making the pixels writable changes nothing.
+    // Naming the layer, or making its pixels writable, changes nothing.
+    document.set_layer_name(0, "Photo")?;
     document.make_layer_writable(0)?;
     assert!(document.has_source_picture());
 

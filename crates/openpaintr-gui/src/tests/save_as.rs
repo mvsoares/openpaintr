@@ -237,3 +237,45 @@ fn export_writes_a_copy_and_changes_nothing_else() -> io::Result<()> {
     assert_eq!(message(&driver), tr("file-exported"));
     Ok(())
 }
+
+#[test]
+fn a_photograph_keeps_its_metadata_through_opening_and_saving() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("photo.jpg");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/images/metadata/full.jpg"),
+        &path,
+    )?;
+    let mut driver = TestDriver::new(Document::new(4, 4)?);
+    driver.step();
+    driver.app.open_path(&driver.ctx, path.clone());
+    // Opening changes nothing that previews in the metadata show.
+    assert!(driver.app.tab().editor.document.has_source_picture());
+    let opened = driver.app.tab().editor.document.metadata().clone();
+    paint(&mut driver, (2, 2));
+
+    assert!(
+        !driver.app.save_project(&driver.ctx, false),
+        "options first"
+    );
+    let mut dialog = driver.app.save_dialog.take().expect("options");
+    dialog.overwrite_confirmed = true;
+    assert!(driver.app.confirm_save(dialog));
+    assert!(!unsaved(&driver));
+    let found = openpaintr_engine::files::read_document(&Registry::builtin(), &path)?;
+    let saved = found.document.metadata();
+    assert_eq!(saved.color_profile, opened.color_profile);
+    assert_eq!(saved.photoshop, opened.photoshop);
+    assert_eq!(saved.blocks.len(), opened.blocks.len());
+    assert_eq!(saved.exif.len(), opened.exif.len());
+
+    // As a document, it keeps all of it too.
+    let project = directory.path().join("photo.pdn");
+    assert!(save_as(&mut driver, &project, "openpaintr.pdn"));
+    let kept = openpaintr_engine::files::read_document(&Registry::builtin(), &project)?;
+    assert_eq!(
+        kept.document.metadata(),
+        driver.app.tab().editor.document.metadata()
+    );
+    Ok(())
+}
