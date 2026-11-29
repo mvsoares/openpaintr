@@ -1,6 +1,6 @@
 # Common formats: proposal
 
-Status: **proposed, awaiting the project owner's approval.** No product code has changed.
+Status: **approved by the project owner**, with the recommended answers to the four questions below and one addition: an **About** menu item opening a **Credits** window, which describes what OpenPaintR uses, lists the licenses involved, and links to them in the web browser (part of step 1, with the license entries).
 
 The roadmap's [Common formats](roadmap.md#phase-4--color-formats-desktop-integration-and-performance) item adds JPEG, BMP, GIF, TGA, and TIFF, completes the PNG options, and defines how animations are handled. Each format becomes a codec in the [format registry](codec-design.md).
 
@@ -80,7 +80,7 @@ Shared changes:
 
 | Step | Content |
 | --- | --- |
-| 1 | Reference files and expected pixels, the damaged-file test, losses on opening, and the license entries |
+| 1 | Reference files and expected pixels, the damaged-file test, losses on opening, the license entries, and the About item with its Credits window |
 | 2 | JPEG, and the clipboard through the registry |
 | 3 | BMP and TGA |
 | 4 | TIFF |
@@ -103,9 +103,9 @@ Each step is offered for testing on its own.
 - In `openpaintr-codecs`: `jflib-gfx`, `jflib-img-core`, `jflib-img-jpeg`, `jflib-img-bmp`, `jflib-img-gif`, `jflib-img-tga`, and `jflib-img-tiff`, all at exactly 0.2.1.
 - In `deny.toml`, exceptions only for these two crates: `IJG` for `jflib-img-jpeg` and `libtiff` for `jflib-img-tiff`. Both are permissive licenses that require their notices to accompany distributions; the IJG license also requires stating that the software is based in part on the work of the Independent JPEG Group. A third-party notices file would hold them.
 
-## Decisions requested
+## Decisions
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 | --- | --- | --- |
 | 1 | JFLib or `image`? | JFLib, pinned, with the safeguards above |
 | 2 | Allow the `IJG` and `libtiff` licenses for those two crates, with a notices file? | Yes, if the answer to 1 is JFLib |
