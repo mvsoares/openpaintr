@@ -1,8 +1,12 @@
 # Color and metadata: proposal
 
-Status: **proposed, awaiting the project owner's approval**; question 2 is decided. No product code has changed.
+Status: **proposed, awaiting the project owner's approval**; questions 2 and 3 are decided. No product code has changed.
 
 The roadmap's [Color and metadata](roadmap.md#phase-4--color-formats-desktop-integration-and-performance) item asks for a **Color Profile** command with assignment and conversion for sRGB, Adobe RGB, Display P3, ProPhoto RGB, and imported ICC profiles; preservation of profiles, print resolution, and metadata where formats support them; PNG text, EXIF orientation, and CICP; and an evaluation of HDR import.
+
+## Principle
+
+Decided by the project owner: **no information in a file is removed.** What OpenPaintR reads, it writes back. Where a field would become false, it is corrected rather than dropped, and where a format cannot hold something, the program says so and the document stays unsaved.
 
 ## Today
 
@@ -59,11 +63,32 @@ The core gets metadata of its own, independent of any format: resolution, color 
 
 ### Formats and losses
 
-Codecs read and write what the table above allows. Metadata is kept, with an option to leave it out. When the document holds a location (EXIF GPS data), the save dialog of **Save As** and **Export** also shows **Include location**, checked by default, so that the user knows it travels with the file; **Save** repeats the choice made, and the command line takes it as an option. Leaving the location out removes only the GPS data, which needs EXIF editing of our own, still to be tested. A PNG gains chunks only for what the document has, so files of plain documents stay byte for byte as today. Saving EXIF resets its orientation to normal. Two new losses, **color profile** and **metadata**, are listed in the save dialog, and count in the rule that keeps a document marked as unsaved.
+Preservation covers every block of a file, not only those the library exposes:
+
+| Format | Blocks to carry over |
+| --- | --- |
+| JPEG | EXIF, XMP and extended XMP, ICC, IPTC, comments, and other application segments |
+| PNG | iCCP, cICP, eXIf, every text chunk, physical size, time, and unknown ancillary chunks that remain valid after editing pixels |
+| TIFF | EXIF, XMP, ICC, IPTC, and private tags that describe the file rather than the pixel layout |
+| PDN | As today; where it can hold the other blocks so that Paint.NET 5.2 keeps them is to be investigated |
+
+The library gives only the profile, resolution, EXIF, XMP, and orientation, and writes no EXIF to TIFF, so OpenPaintR reads and writes the other blocks itself. This is the largest part of the item, and none of it has been tried.
+
+**Corrections.** These fields describe the pixels and are updated:
+
+- the orientation becomes normal, since the pixels are turned when opening;
+- dimensions, resolution, and color space follow the document;
+- the **EXIF thumbnail** is replaced by one of the current picture, in place where it fits, without moving other data, which may hold offsets of the camera maker. A thumbnail is not added where there was none. One that cannot be rewritten safely is kept, and the program says that it is out of date. The same applies to previews inside XMP or the maker's data.
+
+**Between formats,** each block goes to the corresponding place of the destination. What the destination cannot hold is listed in the save dialog as lost, and counts in the rule that keeps a document marked as unsaved; the file read keeps its information. BMP, TGA, and GIF hold little or none of it.
+
+A document of one layer keeps the metadata of its file. Importing or pasting a layer does not bring that file's metadata into the document.
+
+There is **no option to leave metadata out**, including the location a photograph was taken.
 
 ### Command line
 
-`info` shows the profile and which metadata the file has. New commands `assign-profile` and `convert-profile` take a built-in name or a file, and `convert` keeps the metadata that the output allows.
+`info` shows the profile and which metadata the file has. New commands `assign-profile` and `convert-profile` take a built-in name or a file, and `convert` keeps the metadata, warning of what the output cannot hold.
 
 ### HDR and CICP
 
@@ -73,8 +98,8 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 
 | Step | Content | What you test |
 | --- | --- | --- |
-| 1 | Golden tests, and the metadata model in the core, with no change of behavior | Nothing changes |
-| 2 | Profiles, resolution, EXIF, XMP, and text read and written by each format, with the losses | Round trips of your photographs |
+| 1 | Golden tests, the metadata model in the core with no change of behavior, and trials of the block reading and writing, the thumbnail, and PDN | Nothing changes; a report of what can be preserved |
+| 2 | Every block of the table read and written by each format, the corrections, and the losses | Round trips of your photographs |
 | 3 | Color-managed view, **Color Profile** command, and command line | Appearance of wide-gamut images; assign and convert |
 | 4 | Conversion on paste and import, CICP, and the HDR evaluation | Pasting between documents of different spaces |
 
@@ -83,7 +108,9 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 **Acceptance criteria**
 
 - Conversions among the built-in and test profiles differ from LittleCMS by at most two levels.
-- Each format keeps what the table says, read back by another implementation, and reports what it drops.
+- Opening and saving a file in its own format keeps every block of the table: another implementation reads the same values back, and blocks without corrections are unchanged byte for byte.
+- A replaced thumbnail shows the saved picture, and the data around it is unchanged.
+- A block that the destination cannot hold is reported before saving, never dropped silently.
 - Files of documents without profile or metadata are byte for byte as before.
 - Assign and convert undo and redo exactly, with their memory accounted for.
 - Damaged and oversized profiles and metadata are refused or ignored with a warning, never a crash.
@@ -94,8 +121,9 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 
 ## Risks
 
-- **Privacy:** EXIF often holds the place and time a photograph was taken. Keeping metadata means saved and exported files carry them too; the **Include location** choice makes the place visible, and the time and device remain unless all metadata is left out.
-- **Stale previews:** an EXIF thumbnail describes the picture before editing.
+- **Privacy:** files keep the place, time, and device of a photograph, and whoever receives them can read these. The program offers no way to remove them.
+- **Effort:** preserving unknown blocks needs readers and writers of our own for three formats, with their damaged-file tests. Some maker data may depend on its position in the file and break when the file is rewritten; the first step reports what cannot be guaranteed.
+- **Stale previews** that cannot be rewritten safely show the picture before editing, including what was cropped or covered.
 - **CMYK photographs** are converted to RGB by the library without their profile, so their colors are approximate.
 - Color management costs time on every redraw of a wide-gamut document.
 
@@ -104,8 +132,8 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 | # | Question | Recommendation |
 | --- | --- | --- |
 | 1 | Convert the view to sRGB for documents with another profile? | Yes; without it, assigning or keeping a profile shows wrong colors |
-| 2 | Keep EXIF, XMP, and text in saved and exported files? | **Decided:** keep them, with an option to leave them out, and **Include location**, checked by default and shown when there is a location, in **Save As** and **Export** |
-| 3 | Remove the EXIF thumbnail when saving? | Yes |
+| 2 | Keep EXIF, XMP, and text in saved and exported files? | **Decided:** keep everything, with no option to leave it out |
+| 3 | Remove the EXIF thumbnail when saving? | **Decided:** no; replace it with one of the current picture |
 | 4 | Convert pasted and imported layers to the document's profile without asking? | Yes, with a message saying so |
 | 5 | HDR: only the warning and a written evaluation in this item? | Yes |
 | 6 | Order of the four steps? | As listed |
