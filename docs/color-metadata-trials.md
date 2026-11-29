@@ -10,7 +10,7 @@ Report of step 1 of the [approved design](color-metadata-design.md). Status: **a
 
 ## Trials
 
-A script outside the repository took files with metadata, saved them with the current release (which dropped every added block), put the blocks into the result, and read it with Pillow. All 21 checks passed. The files were **made for the trial**: no photograph from a real camera or phone was tried, and no program other than Pillow read the results.
+A script outside the repository took files with metadata, saved them with the current release (which dropped every added block), put the blocks into the result, and read it with Pillow. All 21 checks passed. The files of this table were **made for the trial**; photographs are below. No program other than Pillow read the results.
 
 | Subject | Result |
 | --- | --- |
@@ -22,6 +22,20 @@ A script outside the repository took files with metadata, saved them with the cu
 | TIFF: descriptions, XMP, IPTC, profile, private tags | Written in a new directory appended to the file; the pixels are unchanged |
 | TIFF: Exif and GPS directories | Moved into the file and read back |
 | PDN | Paint.NET stores EXIF fields as items grouped by directory: a fixture saved by Paint.NET 5.2 holds one of the Exif directory. OpenPaintR keeps all items through a save |
+
+### Phone photographs
+
+Four JPEG photographs supplied by the project owner, from a phone, were saved with the current release, and the blocks were put back. They stay on the owner's computer and are not committed.
+
+| Subject | Result |
+| --- | --- |
+| Today | Every EXIF value is lost, and the Display P3 profile of the one photograph that has it |
+| EXIF, including location and maker notes | All 48 to 65 values of each photograph read back equal, except the corrected orientation and dimensions |
+| Thumbnails, in three photographs | Replaced where they were, matching the saved picture; no byte outside the corrected fields changed. Two had to be turned, having been stored sideways like the picture |
+| One photograph with **seven further pictures**: an HDR gain map, depth, and five masks, about 600 KB | All kept and read back identical after recomputing their positions |
+| XMP, profile, and other application segments | Byte for byte |
+
+The further pictures show the picture as taken. None of the photographs that has them is stored sideways; for one that is, they would be expected to need the same turn as the picture, which has not been tried.
 
 ## What cannot be kept as it is
 
@@ -36,7 +50,7 @@ A script outside the repository took files with metadata, saved them with the cu
 
 ## Not yet tried
 
-- Photographs from real cameras and phones. A few of yours would make step 2 much safer; they stay on your computer and are not committed.
+- Photographs from other cameras and phones, and further pictures in a photograph stored sideways.
 - Extended XMP, thumbnails in TIFF, and the blocks of further TIFF pages.
 - Whether Paint.NET 5.2 keeps the items OpenPaintR would add.
 
