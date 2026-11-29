@@ -1,6 +1,6 @@
 # Color and metadata: what can be preserved
 
-Report of step 1 of the [approved design](color-metadata-design.md). Status: **step 1 signed off by the project owner**, who approved the six recommendations below. The [Paint.NET 5.2 trials](#paintnet-52-trial) are **partly done**: Paint.NET keeps EXIF items and drops OpenPaintR's own; the profile, resolution, and layer items are **pending**.
+Report of step 1 of the [approved design](color-metadata-design.md). Status: **step 1 signed off by the project owner**, who approved the six recommendations below. The [Paint.NET 5.2 trials](#paintnet-52-trial) are **done**: Paint.NET keeps EXIF items, the profile, and the resolution, and drops OpenPaintR's own items.
 
 ## What step 1 changed
 
@@ -52,15 +52,25 @@ The further pictures show the picture as taken. None of the photographs that has
 
 - Photographs from other cameras and phones, and further pictures in a photograph stored sideways.
 - Extended XMP, thumbnails in TIFF, and the blocks of further TIFF pages.
-- Whether Paint.NET 5.2 keeps the profile, the resolution, items of a layer, and EXIF items holding XMP, IPTC, or private tags.
+- Whether Paint.NET 5.2 keeps an EXIF item holding Photoshop resources.
 
 ## Paint.NET 5.2 trial
 
 `target/m/color-trials/metadata-trial.pdn` holds a Display P3 profile, 300 dpi, EXIF fields of three directories, XMP, IPTC, a private tag, and an item of OpenPaintR's own for the document and for the layer. Open it in Paint.NET 5.2, change something, save it under another name, and return that file: `python3 -I target/m/color-trials/readpdn.py <file>` lists what remained.
 
-### Result of the small file: pending
+### Small file
 
-A file returned on November 29, 2026 was first recorded here as a pass. **That was wrong:** it was not saved by Paint.NET 5.2. It names version 5.112.9563.32325, which the library OpenPaintR uses writes, and its thumbnail lacks the chunks Paint.NET adds; files saved by Paint.NET 5.2 name 5.200. Its permissions also match a save by OpenPaintR. The trial of this file has still to be made.
+The project owner changed it in **Paint.NET 5.2** (version 5.200.9810.35277) and saved it as `metadata-trial-net.pdn` on November 29, 2026.
+
+| Subject | Result |
+| --- | --- |
+| 15 EXIF items of the IFD0, Exif, and GPS directories, among them XMP (tag 700), IPTC (33723), a maker note, a private tag, and the profile | All kept, with the same type and value; Paint.NET added the program's name |
+| 300 dpi and the Display P3 profile | Kept, as `openpaintr info` reports them |
+| OpenPaintR's own item of the document and of the layer | **Both dropped** |
+| Pixels | 470 of 3072 differ, from the change made |
+| Converted by OpenPaintR to JPEG | EXIF fields, profile, and resolution arrive; the XMP of tag 700 does not arrive **as XMP** |
+
+An earlier returned file, `metadata-trial-output.pdn`, was first recorded as a pass. **That was wrong:** it was not saved by Paint.NET 5.2. It names version 5.112.9563.32325, which the library OpenPaintR uses writes, and its thumbnail lacks the chunks Paint.NET adds.
 
 ### Large items
 
