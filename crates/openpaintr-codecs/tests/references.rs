@@ -11,8 +11,9 @@ use std::{
 use openpaintr_codecs::{CancelToken, Job, Registry};
 
 /// How far a channel may be from the expected value, for lossy formats.
-fn tolerance(_name: &str) -> u8 {
-    0
+fn tolerance(name: &str) -> u8 {
+    // Decoders of JPEG may round differently.
+    if name.ends_with(".jpg") { 2 } else { 0 }
 }
 
 /// Formats whose references are elsewhere: PDN files from Paint.NET are checked

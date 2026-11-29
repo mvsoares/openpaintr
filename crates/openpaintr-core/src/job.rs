@@ -7,6 +7,9 @@ use std::{
 
 use crate::{Diagnostic, diagnostic::msg};
 
+/// Largest image file read whole into memory.
+pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
 /// A request to stop work in progress, which another thread may set.
 #[derive(Debug, Default)]
 pub struct CancelToken(AtomicU32);
@@ -34,7 +37,7 @@ impl CancelToken {
     }
 
     /// The flag that codecs of JFLib poll.
-    pub(crate) fn flag(&self) -> &AtomicU32 {
+    pub fn flag(&self) -> &AtomicU32 {
         &self.0
     }
 }
@@ -63,7 +66,7 @@ impl Default for ReadLimits {
 
 impl ReadLimits {
     /// Checks an image about to be decoded.
-    pub(crate) fn check_image(&self, width: u32, height: u32, layers: usize) -> io::Result<()> {
+    pub fn check_image(&self, width: u32, height: u32, layers: usize) -> io::Result<()> {
         let pixels = u64::from(width) * u64::from(height);
         let total = pixels.saturating_mul(layers as u64);
         if width > self.max_side || height > self.max_side || total > self.max_pixels {
@@ -90,6 +93,11 @@ impl ReadLimits {
             return Err(Diagnostic::io(io::ErrorKind::InvalidData, too_large));
         }
         Ok(bytes)
+    }
+
+    /// Reads a whole file, of at most [`MAX_FILE_BYTES`] or these limits'.
+    pub fn read_file(&self, input: impl io::Read) -> io::Result<Vec<u8>> {
+        self.read(input, MAX_FILE_BYTES, msg::FILE_TOO_LARGE)
     }
 
     /// Checks the length of a seekable input, and leaves it where it was.

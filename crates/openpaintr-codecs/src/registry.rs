@@ -5,7 +5,9 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Codec, Decoded, Job, PdnCodec, PngCodec, Probe, Source, unsupported_format};
+use crate::{
+    Codec, Decoded, Job, JpegCodec, PdnCodec, PngCodec, Probe, Source, unsupported_format,
+};
 
 /// Bytes that codecs see to recognize a file.
 const HEAD: u64 = 64;
@@ -25,7 +27,7 @@ impl Registry {
     /// The formats that come with the program.
     pub fn builtin() -> Self {
         Self {
-            codecs: vec![Arc::new(PdnCodec), Arc::new(PngCodec)],
+            codecs: vec![Arc::new(PdnCodec), Arc::new(PngCodec), Arc::new(JpegCodec)],
         }
     }
 

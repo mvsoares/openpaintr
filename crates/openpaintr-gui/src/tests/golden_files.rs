@@ -265,7 +265,7 @@ save false: tabs=1 name=\"saved.pdn\" project=Some(\"no/such/directory.pdn\") un
 ";
 
 const CHOICES: &str = "\
-filters [(\"Supported files\", [\"pdn\", \"png\"]), (\"PNG image\", [\"png\"]), (\"Paint.NET document\", [\"pdn\"])]\n\
+filters [(\"Supported files\", [\"pdn\", \"png\", \"jpg\", \"jpeg\", \"jpe\", \"jfif\"]), (\"JPEG image\", [\"jpg\", \"jpeg\", \"jpe\", \"jfif\"]), (\"PNG image\", [\"png\"]), (\"Paint.NET document\", [\"pdn\"])]\n\
 new as png: Some((\"new.png\", false))\n\
 old as png: Some((\"old.png\", true))\n\
 old.png as png: Some((\"old.png\", false))\n\

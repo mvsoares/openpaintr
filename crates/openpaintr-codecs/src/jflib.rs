@@ -1,0 +1,239 @@
+//! What the codecs built on JFLib share: reading under limits, turning its
+//! surfaces into documents, and writing composites.
+
+use std::io::{self, Write};
+
+use gfx::{FMT_ARGB, FMT_XRGB, Surface};
+use img_core::{
+    ERR_CANCEL, ERR_LIMIT, ERR_NOMEM, ERR_UNSUPPORTED, IMF_ANIMATED, IMF_FLOAT, IMF_ORIENT_APPLIED,
+    IMGD_PROBE, IMGD_STRAIGHT, IMR_INCH, ImgDec, ImgMeta, ImgOpt,
+};
+use openpaintr_core::{Document, MAX_PIXELS, Pixel, check_image_dimensions, try_vec_with_capacity};
+
+use crate::messages::{invalid_image, unsupported_variant};
+use crate::{Decoded, Job, Loss, Source, invalid_option};
+
+/// A reader of JFLib: the file, the surface to fill, options, and what it found.
+pub(crate) type Decoder = fn(&[u8], &mut Surface, &ImgDec, &mut ImgMeta) -> i32;
+/// A writer of JFLib.
+pub(crate) type Encoder = fn(&Surface, &ImgOpt, &mut Vec<u8>) -> i32;
+
+/// The resolution of a document that was given none.
+const DEFAULT_DPI: f64 = 96.0;
+
+fn failure(code: i32, job: &Job) -> io::Error {
+    // A cancelled codec reports one of several codes.
+    if let Err(error) = job.cancel.check() {
+        return error;
+    }
+    match code {
+        ERR_LIMIT => openpaintr_core::image_too_large(),
+        ERR_NOMEM => io::Error::from(io::ErrorKind::OutOfMemory),
+        ERR_UNSUPPORTED => unsupported_variant(),
+        ERR_CANCEL => io::Error::from(io::ErrorKind::Interrupted),
+        _ => invalid_image(),
+    }
+}
+
+/// Reads a file as a document of one layer, with its orientation applied.
+/// `several` is the loss reported when the file holds more than one image.
+pub(crate) fn decode(
+    input: &mut dyn Source,
+    job: &Job,
+    decoder: Decoder,
+    several: Loss,
+) -> io::Result<Decoded> {
+    job.cancel.check()?;
+    let bytes = job.limits.read_file(input)?;
+    let options = |flags| ImgDec {
+        flags: IMGD_STRAIGHT | flags,
+        maxpx: job.limits.max_pixels.clamp(1, MAX_PIXELS),
+        maxmem: MAX_PIXELS * 8,
+        cancel: Some(job.cancel.flag()),
+        ..ImgDec::default()
+    };
+    // The header alone first, so that nothing is allocated for a refused size.
+    let (mut surface, mut header) = (Surface::default(), ImgMeta::default());
+    let code = decoder(&bytes, &mut surface, &options(IMGD_PROBE), &mut header);
+    if code != 0 {
+        return Err(failure(code, job));
+    }
+    check_image_dimensions(header.w, header.h, 1)?;
+    job.limits.check_image(header.w, header.h, 1)?;
+    if header.flags & IMF_FLOAT != 0 {
+        return Err(unsupported_variant());
+    }
+
+    let (mut surface, mut meta) = (Surface::default(), ImgMeta::default());
+    let code = decoder(&bytes, &mut surface, &options(0), &mut meta);
+    if code != 0 {
+        return Err(failure(code, job));
+    }
+    job.cancel.check()?;
+    let width = u32::try_from(surface.w).map_err(|_| invalid_image())?;
+    let height = u32::try_from(surface.h).map_err(|_| invalid_image())?;
+    check_image_dimensions(width, height, 1)?;
+    job.limits.check_image(width, height, 1)?;
+    if surface.fmt != FMT_ARGB && surface.fmt != FMT_XRGB {
+        return Err(unsupported_variant());
+    }
+    let row = width as usize * 4;
+    let stride = usize::try_from(surface.stride).unwrap_or_default();
+    if stride < row || surface.px.len() / stride < height as usize {
+        return Err(invalid_image());
+    }
+    let mut pixels = try_vec_with_capacity(width as usize * height as usize)?;
+    let opaque = surface.fmt == FMT_XRGB;
+    for line in surface.px.chunks_exact(stride).take(height as usize) {
+        for &bgra in line[..row].as_chunks::<4>().0 {
+            let mut pixel = Pixel::from_bgra(bgra);
+            if opaque {
+                pixel.0[3] = 255;
+            }
+            pixels.push(pixel);
+        }
+    }
+    drop(surface);
+
+    let mut size = (width, height);
+    let dots = |value: u32| (value > 0).then(|| f64::from(value) / 65536.0);
+    let mut resolution = dots(meta.dpix).zip(dots(meta.dpiy));
+    if meta.flags & IMF_ORIENT_APPLIED == 0 && (2..=8).contains(&meta.orient) {
+        pixels = oriented(&pixels, size, meta.orient)?;
+        if meta.orient >= 5 {
+            size = (height, width);
+            resolution = resolution.map(|(x, y)| (y, x));
+        }
+    }
+    let mut losses = Vec::new();
+    if meta.flags & IMF_ANIMATED != 0 || meta.frames > 1 {
+        losses.push(several);
+    }
+    if meta.bits > 8 {
+        losses.push(Loss::Depth);
+    }
+    Ok(Decoded {
+        document: Document::from_pixels(size.0, size.1, pixels, resolution)?,
+        losses,
+    })
+}
+
+/// The pixels turned as the EXIF orientation `orientation`, from 2 to 8, asks.
+fn oriented(
+    pixels: &[Pixel],
+    (width, height): (u32, u32),
+    orientation: u8,
+) -> io::Result<Vec<Pixel>> {
+    let (w, h) = (width as usize, height as usize);
+    let (turned_w, turned_h) = if orientation >= 5 { (h, w) } else { (w, h) };
+    let mut turned = try_vec_with_capacity(pixels.len())?;
+    for y in 0..turned_h {
+        for x in 0..turned_w {
+            let (from_x, from_y) = match orientation {
+                2 => (w - 1 - x, y),
+                3 => (w - 1 - x, h - 1 - y),
+                4 => (x, h - 1 - y),
+                5 => (y, x),
+                6 => (y, h - 1 - x),
+                7 => (w - 1 - y, h - 1 - x),
+                8 => (w - 1 - y, x),
+                _ => (x, y),
+            };
+            turned.push(pixels[from_y * w + from_x]);
+        }
+    }
+    Ok(turned)
+}
+
+/// The composite of `document` as a surface, over `background` if the file
+/// keeps no transparency.
+pub(crate) fn composite(document: &Document, background: Option<[u8; 3]>) -> io::Result<Surface> {
+    let (width, height) = document.dimensions();
+    let pixels = document.composite()?;
+    let backdrop = background.map(|[red, green, blue]| Pixel([red, green, blue, 255]));
+    let mut bytes = try_vec_with_capacity(pixels.len() * 4)?;
+    for mut pixel in pixels {
+        if let Some(backdrop) = backdrop
+            && pixel.0[3] < 255
+        {
+            pixel = pixel.over(backdrop, 255);
+        }
+        bytes.extend_from_slice(&pixel.to_bgra());
+    }
+    let side = |value: u32| i32::try_from(value).map_err(|_| invalid_option());
+    Ok(Surface {
+        px: bytes,
+        w: side(width)?,
+        h: side(height)?,
+        stride: side(width * 4)?,
+        fmt: FMT_ARGB,
+        ..Surface::default()
+    })
+}
+
+/// Writes the composite of `document` with `encoder` and `options`, over
+/// `background` if given, with the document's resolution.
+pub(crate) fn encode(
+    document: &Document,
+    background: Option<[u8; 3]>,
+    options: ImgOpt,
+    encoder: Encoder,
+    output: &mut dyn Write,
+    job: &Job,
+) -> io::Result<()> {
+    job.cancel.check()?;
+    let surface = composite(document, background)?;
+    let (x, y) = document.resolution_dpi();
+    let fixed = |dpi: f64| {
+        let dpi = if dpi.is_finite() && dpi > 0.0 {
+            dpi
+        } else {
+            DEFAULT_DPI
+        };
+        (dpi * 65536.0).round().min(f64::from(u32::MAX)) as u32
+    };
+    let meta = ImgMeta {
+        dpix: fixed(x),
+        dpiy: fixed(y),
+        resunit: IMR_INCH,
+        ..ImgMeta::default()
+    };
+    let options = ImgOpt {
+        meta: Some(&meta),
+        cancel: Some(job.cancel.flag()),
+        ..options
+    };
+    let mut bytes = Vec::new();
+    let code = encoder(&surface, &options, &mut bytes);
+    if code != 0 {
+        return Err(failure(code, job));
+    }
+    job.cancel.check()?;
+    output.write_all(&bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orientations_turn_and_mirror_as_exif_says() -> io::Result<()> {
+        // 0 1 2
+        // 3 4 5
+        let pixels: Vec<_> = (0..6).map(|value| Pixel([value, 0, 0, 255])).collect();
+        let turned = |orientation| -> io::Result<Vec<u8>> {
+            Ok(oriented(&pixels, (3, 2), orientation)?
+                .iter()
+                .map(|pixel| pixel.0[0])
+                .collect())
+        };
+        assert_eq!(turned(2)?, [2, 1, 0, 5, 4, 3]);
+        assert_eq!(turned(3)?, [5, 4, 3, 2, 1, 0]);
+        assert_eq!(turned(4)?, [3, 4, 5, 0, 1, 2]);
+        assert_eq!(turned(5)?, [0, 3, 1, 4, 2, 5]);
+        assert_eq!(turned(6)?, [3, 0, 4, 1, 5, 2]);
+        assert_eq!(turned(7)?, [5, 2, 4, 1, 3, 0]);
+        assert_eq!(turned(8)?, [2, 5, 1, 4, 0, 3]);
+        Ok(())
+    }
+}

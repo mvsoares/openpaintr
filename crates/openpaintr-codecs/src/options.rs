@@ -137,6 +137,14 @@ impl Options {
         }
     }
 
+    /// The color set for `key`.
+    pub fn color(&self, key: &str) -> io::Result<[u8; 3]> {
+        match self.get(key) {
+            Some(Value::Color(color)) => Ok(*color),
+            _ => Err(invalid_option()),
+        }
+    }
+
     /// The choice set for `key`.
     pub fn choice(&self, key: &str) -> io::Result<&'static str> {
         match self.get(key) {

@@ -8,6 +8,8 @@
 
 mod codec;
 mod format;
+mod jflib;
+mod jpeg;
 mod loss;
 mod messages;
 mod options;
@@ -17,6 +19,7 @@ mod registry;
 
 pub use codec::{Codec, Decoded, Job, Probe, Source};
 pub use format::{Alpha, Capabilities, Format, MetadataKinds};
+pub use jpeg::JpegCodec;
 pub use loss::{Loss, losses_of};
 pub use messages::{invalid_option, unsupported_format};
 pub use openpaintr_core::{CancelToken, ReadLimits};
@@ -24,3 +27,16 @@ pub use options::{Choice, OptionKind, OptionSpec, Options, Value};
 pub use pdn::PdnCodec;
 pub use png::PngCodec;
 pub use registry::Registry;
+
+/// Shows over the option `background` what a save without transparency would.
+fn flatten_preview(options: &Options, pixels: &mut [openpaintr_core::Pixel]) {
+    let Ok([red, green, blue]) = options.color("background") else {
+        return;
+    };
+    let background = openpaintr_core::Pixel([red, green, blue, 255]);
+    for pixel in pixels {
+        if pixel.0[3] < 255 {
+            *pixel = pixel.over(background, 255);
+        }
+    }
+}

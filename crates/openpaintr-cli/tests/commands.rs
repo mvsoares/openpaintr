@@ -335,7 +335,7 @@ fn wrong_arguments_fail_before_writing() -> io::Result<()> {
     }
     for arguments in [
         &[&"convert" as &dyn AsRef<std::ffi::OsStr>, &input][..],
-        &[&"convert", &input, &scratch.path("out.jpg")],
+        &[&"convert", &input, &scratch.path("out.xyz")],
         &[&"resize", &"--width", &"100000", &input, &output],
     ] {
         invoke(arguments).expect_err("rejected");

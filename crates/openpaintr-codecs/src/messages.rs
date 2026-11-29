@@ -13,6 +13,25 @@ pub(crate) const INVALID_OPTION: Message = Message {
     text: "Invalid save option.",
 };
 
+pub(crate) const INVALID_IMAGE: Message = Message {
+    key: "error.invalid-image",
+    text: "The image file is invalid or incomplete.",
+};
+pub(crate) const UNSUPPORTED_VARIANT: Message = Message {
+    key: "error.unsupported-variant",
+    text: "This variant of the format is not supported.",
+};
+
+/// The file is not what its format says it should be.
+pub(crate) fn invalid_image() -> io::Error {
+    Diagnostic::io(io::ErrorKind::InvalidData, INVALID_IMAGE)
+}
+
+/// The file is valid, and of a kind that is not read.
+pub(crate) fn unsupported_variant() -> io::Error {
+    Diagnostic::io(io::ErrorKind::Unsupported, UNSUPPORTED_VARIANT)
+}
+
 /// No codec reads or writes the file.
 pub fn unsupported_format() -> io::Error {
     Diagnostic::io(io::ErrorKind::Unsupported, UNSUPPORTED_FORMAT)
@@ -33,9 +52,14 @@ mod tests {
             serde_json::from_str(include_str!("../../../translations/en-us.json"))
                 .expect("valid catalog");
         let losses = crate::Loss::ALL.map(crate::Loss::message);
-        for message in [UNSUPPORTED_FORMAT, INVALID_OPTION]
-            .into_iter()
-            .chain(losses)
+        for message in [
+            UNSUPPORTED_FORMAT,
+            INVALID_OPTION,
+            INVALID_IMAGE,
+            UNSUPPORTED_VARIANT,
+        ]
+        .into_iter()
+        .chain(losses)
         {
             assert_eq!(
                 catalog.get(message.key).map(String::as_str),

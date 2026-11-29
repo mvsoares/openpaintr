@@ -205,7 +205,7 @@ fn failures_report_errors_and_never_overwrite() {
         &["pdn", "kept.png", "out.png"],
         &["demo", "no/such/directory.pam"],
         &["info", "broken"],
-        &["flip", "--direction", "vertical", "kept.png", "out.jpg"],
+        &["flip", "--direction", "vertical", "kept.png", "out.xyz"],
         &["convert", "kept.png"],
     ] {
         results.push_str(&format!(
@@ -247,7 +247,7 @@ pdn broken out.png: 1||error: broken: The PDN file is invalid, incomplete, or in
 pdn kept.png out.png: 1||error: kept.png: The PDN file is invalid, incomplete, or incompatible.\n\
 demo no/such/directory.pam: 1||error: no/such/directory.pam: No such file or directory (os error 2)\n\
 info broken: 1||error: broken: Unsupported file format.\n\
-flip --direction vertical kept.png out.jpg: 1||error: out.jpg: the file name must end in .png or .pdn\n\
+flip --direction vertical kept.png out.xyz: 1||error: out.xyz: the file name has no extension of a format that is written; see `openpaintr formats`\n\
 convert kept.png: 1||error: expected <INPUT> <OUTPUT>, or --out-dir <DIR> with the inputs\n\
 ";
 
@@ -274,4 +274,8 @@ Paint.NET document (.pdn): read, write\n  \
 PNG image (.png): read, write\n  \
 --option depth=rgba32|rgb24-white|rgb24-black [default: rgba32]\n  \
 --option compression=none|fast|balanced|high [default: balanced]\n\
+JPEG image (.jpg, .jpeg, .jpe, .jfif): read, write\n  \
+--option quality=<1 to 100> [default: 90]\n  \
+--option chroma=420|444 [default: 420]\n  \
+--option background=#rrggbb [default: #ffffff]\n\
 ";

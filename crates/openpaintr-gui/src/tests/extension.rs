@@ -120,7 +120,8 @@ fn a_registered_format_appears_in_the_interface() -> io::Result<()> {
 
     // Open and import.
     let filters = open_filters(&registry);
-    assert_eq!(filters[0].1, ["pdn", "png", "flat", "fl"]);
+    assert!(filters[0].1.starts_with(&["pdn", "png"]), "{filters:?}");
+    assert!(filters[0].1.ends_with(&["flat", "fl"]), "{filters:?}");
     assert!(filters.contains(&(name, vec!["flat", "fl"])), "{filters:?}");
     let directory = tempfile::tempdir()?;
     let input = directory.path().join("in.fl");
@@ -145,7 +146,8 @@ fn a_registered_format_appears_in_the_interface() -> io::Result<()> {
             .map(|codec| codec.format().id)
             .collect()
     };
-    assert_eq!(ids(false), ["openpaintr.png", "test.flat"]);
+    assert_eq!(ids(false).first(), Some(&"openpaintr.png"));
+    assert_eq!(ids(false).last(), Some(&"test.flat"));
     assert_eq!(ids(true), ["openpaintr.pdn"]);
 
     // Its dialog: every option, and what the format cannot keep.

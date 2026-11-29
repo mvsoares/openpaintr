@@ -18,7 +18,7 @@ mod png_io;
 
 use diagnostic::msg;
 pub use diagnostic::{Diagnostic, Message};
-pub use job::{CancelToken, ReadLimits};
+pub use job::{CancelToken, MAX_FILE_BYTES, ReadLimits};
 pub use layer::{BlendMode, LayerMeta, LayerProps};
 pub(crate) use limits::check_layer_pixel_limit;
 pub use limits::{MAX_IMAGE_SIDE, MAX_PIXELS, check_image_dimensions, image_too_large};
@@ -254,6 +254,21 @@ impl Document {
             pdn_metadata: Default::default(),
         };
         document.add_layer("Background")?;
+        Ok(document)
+    }
+
+    /// A single-layer document of `width` x `height` pixels, row by row, with
+    /// `dpi` as its resolution if the file gave one.
+    pub fn from_pixels(
+        width: u32,
+        height: u32,
+        pixels: Vec<Pixel>,
+        dpi: Option<(f64, f64)>,
+    ) -> io::Result<Self> {
+        let mut document = Self::from_layer_pixels(width, height, pixels)?;
+        if let Some((x, y)) = dpi {
+            document.pdn_metadata = pdn_io::PdnMetadata::with_dpi(x, y);
+        }
         Ok(document)
     }
 

@@ -67,12 +67,10 @@ pub fn run_with(registry: &Registry, args: impl IntoIterator<Item = OsString>) -
 
 /// The commands, offering the formats of `registry`.
 fn command(registry: &Registry) -> clap::Command {
-    // The built-in order, last first, as the help has always listed them.
-    let mut formats: Vec<_> = registry
+    let formats: Vec<_> = registry
         .writable()
         .filter_map(|codec| codec.format().extensions.first().copied())
         .collect();
-    formats.reverse();
     Cli::command().mut_subcommands(|subcommand| {
         if subcommand
             .get_arguments()
@@ -270,15 +268,10 @@ fn format_of(registry: &Registry, path: &Path) -> io::Result<SaveFormat> {
         })
         .and_then(|codec| registry.shared(codec.format().id));
     named.map(SaveFormat::of).ok_or_else(|| {
-        let mut endings: Vec<_> = registry
-            .writable()
-            .flat_map(|codec| codec.format().extensions)
-            .map(|extension| format!(".{extension}"))
-            .collect();
-        endings.reverse();
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("the file name must end in {}", endings.join(" or ")),
+            "the file name has no extension of a format that is written; \
+             see `openpaintr formats`",
         )
     })
 }

@@ -272,6 +272,6 @@ impl App {
 
     pub(super) fn export(&mut self, ctx: &egui::Context) {
         self.flush_edits();
-        self.prompt_save_options(ctx, tr("export-png"), false, "use-png");
+        self.prompt_save_options(ctx, tr("export-image"), false, "use-png");
     }
 }

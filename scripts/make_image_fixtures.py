@@ -1,7 +1,7 @@
 """Writes the reference images of the codec tests with Pillow, an implementation
 independent of OpenPaintR's codecs, with the pixels that each should open as.
 
-    python3 -I scripts/make_image_fixtures.py
+    python3 -I scripts/make_image_fixtures.py [format ...]
 
 Each image NAME comes with NAME.rgba: the width and height as two little-endian
 32-bit integers, then the pixels as RGBA bytes, row by row. Run it again only to
@@ -9,6 +9,7 @@ add images: another version of Pillow may write the files differently.
 """
 
 import struct
+import sys
 from pathlib import Path
 
 from PIL import Image
@@ -58,6 +59,27 @@ def png():
     save("png", "gray16.png", deep, expected=high.convert("RGBA"))
 
 
+def jpeg():
+    rgb = source().convert("RGB")
+    save("jpg", "rgb.jpg", rgb, quality=92)
+    save("jpg", "subsampled.jpg", rgb, quality=75, subsampling=2)
+    save("jpg", "progressive.jpg", rgb, quality=85, progressive=True)
+    save("jpg", "gray.jpg", rgb.convert("L"), quality=92)
+    save("jpg", "cmyk.jpg", rgb.convert("CMYK"), quality=92)
+    # A photograph stored on its side: it opens upright.
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    plain = ROOT / "jpg" / "rgb.jpg"
+    with Image.open(plain) as written:
+        upright = written.convert("RGBA").transpose(Image.Transpose.ROTATE_270)
+    save("jpg", "sideways.jpg", rgb, expected=upright, quality=92, exif=exif.tobytes())
+
+
+FORMATS = {"png": png, "jpg": jpeg}
+
+
 if __name__ == "__main__":
-    png()
+    # The formats named, or all of them.
+    for name in sys.argv[1:] or FORMATS:
+        FORMATS[name]()
     print(sum(1 for path in ROOT.rglob("*") if path.suffix != ".rgba" and path.is_file()), "images")

@@ -125,7 +125,7 @@ actions! {
     Open: "file.open", "open", ["Ctrl+O"], ["Ctrl+O"];
     Save: "file.save", "save", ["Ctrl+S"], ["Ctrl+S"];
     SaveAs: "file.save_as", "save-as", ["Ctrl+Shift+S"], ["Ctrl+Shift+S"];
-    Export: "file.export_png", "export-png", [], [];
+    Export: "file.export_png", "export-image", [], [];
     Close: "file.close", "close-document", ["Ctrl+W", "Ctrl+F4"], ["Ctrl+W"];
     CloseAll: "file.close_all", "close-all", ["Ctrl+Shift+W"], ["Ctrl+Alt+W"];
     Exit: "file.exit", "exit", ["Ctrl+Q"], ["Ctrl+Q"];

@@ -1381,8 +1381,6 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
- "zune-core",
- "zune-jpeg",
 ]
 
 [[package]]
@@ -1431,6 +1429,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e1784c976d1c389410ba7539817c7f85dce95d1d0e8628b4663ea7fb4cbc607"
 dependencies = [
  "jflib-gfx",
+ "jflib-modrt",
+ "jflib-rt",
+ "jflib-simd",
+]
+
+[[package]]
+name = "jflib-img-jpeg"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a31acfdaebc83642bfb2523735e192ed8159cb5e44258b7819f679149c3135e6"
+dependencies = [
+ "jflib-gfx",
+ "jflib-img-core",
  "jflib-modrt",
  "jflib-rt",
  "jflib-simd",
@@ -2113,6 +2124,9 @@ dependencies = [
 name = "openpaintr-codecs"
 version = "0.1.0"
 dependencies = [
+ "jflib-gfx",
+ "jflib-img-core",
+ "jflib-img-jpeg",
  "openpaintr-core",
  "serde_json",
 ]
@@ -2155,7 +2169,6 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "eframe",
- "image",
  "openpaintr-codecs",
  "openpaintr-core",
  "openpaintr-engine",

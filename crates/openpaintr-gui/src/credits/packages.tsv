@@ -112,6 +112,7 @@ jflib-compress	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
 jflib-crypto	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
 jflib-gfx	0.2.1	(MIT OR Apache-2.0) AND MIT	https://github.com/JFLibrary/JFLib
 jflib-img-core	0.2.1	(MIT OR Apache-2.0) AND (MIT OR Unlicense) AND Zlib AND MIT	https://github.com/JFLibrary/JFLib
+jflib-img-jpeg	0.2.1	(MIT OR Apache-2.0) AND IJG AND BSD-3-Clause AND Zlib AND (MIT OR Unlicense)	https://github.com/JFLibrary/JFLib
 jflib-img-pdn	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
 jflib-img-png	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
 jflib-plat	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib

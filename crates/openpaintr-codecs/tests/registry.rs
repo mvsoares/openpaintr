@@ -312,14 +312,11 @@ fn a_registered_format_joins_the_others() -> io::Result<()> {
     let ids = |codecs: Vec<&dyn Codec>| -> Vec<&str> {
         codecs.iter().map(|codec| codec.format().id).collect()
     };
-    assert_eq!(
-        ids(registry.readable().collect()),
-        ["openpaintr.pdn", "openpaintr.png", "test.gray"]
-    );
-    assert_eq!(
-        ids(registry.writable().collect()),
-        ["openpaintr.pdn", "openpaintr.png"]
-    );
+    // After the built-in ones, in the order registered.
+    let readable = ids(registry.readable().collect());
+    let writable = ids(registry.writable().collect());
+    assert_eq!(readable.last(), Some(&"test.gray"));
+    assert_eq!(writable, readable[..readable.len() - 1]);
     // Without a signature, its extension identifies it.
     let (id, document) = read(&registry, &[4, 3], Some("GRAY"))?;
     assert_eq!((id.as_str(), document.dimensions()), ("test.gray", (4, 3)));

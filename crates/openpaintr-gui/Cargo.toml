@@ -24,7 +24,6 @@ png.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-client.workspace = true
-image.workspace = true
 url.workspace = true
 
 [dev-dependencies]
