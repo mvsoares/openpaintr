@@ -9,7 +9,10 @@ use openpaintr_core::{
 
 use crate::Loss;
 
-use super::exif::{Tiff, Tree};
+use super::{
+    Budget,
+    exif::{Tiff, Tree},
+};
 
 const SOI: [u8; 2] = [0xff, 0xd8];
 const EOI: u8 = 0xd9;
@@ -196,24 +199,65 @@ pub(crate) fn read(bytes: &[u8], losses: &mut Vec<Loss>) -> Metadata {
     let end = end_of_image(bytes, layout.scan);
     let trailer = end.map_or(&[][..], |end| &bytes[end..]);
     let mut left_out = layout.more;
+    let mut budget = Budget::new();
+    let (code, profile) = img_core::icc::icc_jpeg_collect(bytes);
+    if code == 1 {
+        // A profile of gray or CMYK pixels says nothing about the colors of the
+        // opened image.
+        if layout.frame.and_then(|frame| frame.get(5)) != Some(&3) {
+            losses.push(Loss::ProfileDiscarded);
+        } else if budget.take(profile.len()) {
+            metadata.color_profile = profile;
+        } else {
+            losses.push(Loss::ProfileDiscarded);
+        }
+    } else if code != 0 {
+        losses.push(Loss::ProfileDiscarded);
+    }
+    // The blocks with fields of their own come first, and then the data past
+    // the end, so that others do not take their room.
+    let mut field = |prefix: &[u8], value: &mut Vec<u8>| {
+        let (_, payload) = *layout
+            .segments
+            .iter()
+            .find(|(marker, payload)| *marker == APP1 && payload.starts_with(prefix))?;
+        if budget.take(payload.len() - prefix.len()) {
+            *value = payload[prefix.len()..].to_vec();
+        } else {
+            left_out = true;
+        }
+        Some(payload.as_ptr())
+    };
+    let fields = [
+        field(EXIF, &mut metadata.exif),
+        field(XMP, &mut metadata.xmp),
+    ];
+    let keeps_trailer = !trailer.is_empty() && budget.take(trailer.len());
+    left_out |= !trailer.is_empty() && !keeps_trailer;
+    // Resources cut short would mislead, so they are kept whole or not at all.
+    let mut resources_fit = true;
     for &(marker, payload) in &layout.segments {
         // These describe how the old file was encoded.
         if marker == APP0 && (payload.starts_with(b"JFIF\0") || payload.starts_with(b"JFXX\0"))
             || marker == APP14 && payload.starts_with(ADOBE)
             || marker == APP2 && payload.starts_with(ICC)
+            || fields.contains(&Some(payload.as_ptr()))
         {
             continue;
         }
-        if marker == APP1 && metadata.exif.is_empty() && payload.starts_with(EXIF) {
-            metadata.exif = payload[EXIF.len()..].to_vec();
-        } else if marker == APP1 && metadata.xmp.is_empty() && payload.starts_with(XMP) {
-            metadata.xmp = payload[XMP.len()..].to_vec();
-        } else if marker == APP13 && payload.starts_with(PHOTOSHOP) {
-            metadata
-                .photoshop
-                .extend_from_slice(&payload[PHOTOSHOP.len()..]);
+        if marker == APP13 && payload.starts_with(PHOTOSHOP) {
+            let part = &payload[PHOTOSHOP.len()..];
+            let length = metadata.photoshop.len() + part.len();
+            if resources_fit && length <= MAX_METADATA_BLOCK && budget.take(part.len()) {
+                metadata.photoshop.extend_from_slice(part);
+            } else if resources_fit {
+                resources_fit = false;
+                left_out = true;
+                budget.give_back(metadata.photoshop.len());
+                metadata.photoshop = Vec::new();
+            }
         } else {
-            if metadata.blocks.len() == MAX_BLOCKS {
+            if metadata.blocks.len() == MAX_BLOCKS || !budget.take(payload.len()) {
                 left_out = true;
                 continue;
             }
@@ -240,38 +284,21 @@ pub(crate) fn read(bytes: &[u8], losses: &mut Vec<Loss>) -> Metadata {
             });
         }
     }
-    if !trailer.is_empty() {
+    if keeps_trailer {
         // It takes the place of the last block if there are as many as can be.
         if metadata.blocks.len() == MAX_BLOCKS {
             metadata.blocks.pop();
             left_out = true;
         }
-        if trailer.len() <= MAX_METADATA_BLOCK {
-            metadata.blocks.push(Block {
-                format: BlockFormat::Jpeg,
-                kind: 0,
-                place: BlockPlace::Trailer,
-                data: trailer.to_vec(),
-            });
-        } else {
-            left_out = true;
-        }
+        metadata.blocks.push(Block {
+            format: BlockFormat::Jpeg,
+            kind: 0,
+            place: BlockPlace::Trailer,
+            data: trailer.to_vec(),
+        });
     }
     if left_out && !losses.contains(&Loss::MetadataDiscarded) {
         losses.push(Loss::MetadataDiscarded);
-    }
-
-    let (code, profile) = img_core::icc::icc_jpeg_collect(bytes);
-    if code == 1 {
-        // A profile of gray or CMYK pixels says nothing about the colors of the
-        // opened image.
-        if layout.frame.and_then(|frame| frame.get(5)) == Some(&3) {
-            metadata.color_profile = profile;
-        } else {
-            losses.push(Loss::ProfileDiscarded);
-        }
-    } else if code != 0 {
-        losses.push(Loss::ProfileDiscarded);
     }
     metadata
 }

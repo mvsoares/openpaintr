@@ -5,7 +5,7 @@ use std::io::{self, Cursor};
 
 use openpaintr_codecs::{CancelToken, Codec, Decoded, Job, Loss, Options, Registry};
 use openpaintr_core::{
-    Document, MAX_BLOCKS, Metadata, Pixel,
+    Document, MAX_BLOCKS, MAX_METADATA_BLOCK, MAX_METADATA_BYTES, Metadata, Pixel,
     exif::{EXIF_DIRECTORY, Field, Tiff, Tree},
 };
 
@@ -245,4 +245,52 @@ fn maker_data_of_a_rebuilt_block_is_warned_about() -> io::Result<()> {
         assert!(!losses(id, &camera).contains(&Loss::MakerNote), "{id}");
     }
     Ok(())
+}
+
+#[test]
+fn what_fits_is_kept_when_a_file_passes_the_limits() -> io::Result<()> {
+    let exif = Tree {
+        fields: vec![field(315, 2, b"Name\0")],
+        children: Vec::new(),
+    }
+    .to_block();
+    let after = |prefix: &[u8], data: &[u8]| [prefix, data].concat();
+
+    // Photoshop resources of more than one block may hold.
+    let mut segments = vec![(0xe1, after(b"Exif\0\0", &exif))];
+    let part = after(b"Photoshop 3.0\0", &vec![0; 65_000]);
+    segments.extend(vec![(0xed, part); MAX_METADATA_BLOCK / 65_000 + 1]);
+    let found = read(JPEG, &jpeg(&segments)?)?;
+    assert!(found.losses.contains(&Loss::MetadataDiscarded));
+    assert_eq!(found.document.metadata().exif, exif);
+    assert!(found.document.metadata().photoshop.is_empty());
+
+    // Chunks that pass the limit on a document's metadata together.
+    let plain = write(PNG, &Document::new(2, 2)?)?;
+    let size = MAX_METADATA_BYTES / 2 - 1000;
+    let mut png = plain[..33].to_vec();
+    for kind in [b"prVa", b"prVb", b"prVc"] {
+        png.extend_from_slice(&(size as u32).to_be_bytes());
+        png.extend_from_slice(kind);
+        png.resize(png.len() + size + 4, 0);
+    }
+    png.extend_from_slice(&(exif.len() as u32).to_be_bytes());
+    png.extend_from_slice(b"eXIf");
+    png.extend_from_slice(&exif);
+    // The reader checks this one's checksum.
+    png.extend_from_slice(&crc(b"eXIf", &exif).to_be_bytes());
+    png.extend_from_slice(&plain[33..]);
+    let found = read(PNG, &png)?;
+    assert!(found.losses.contains(&Loss::MetadataDiscarded));
+    assert_eq!(found.document.metadata().exif, exif);
+    assert_eq!(found.document.metadata().blocks.len(), 2);
+    Ok(())
+}
+
+fn crc(kind: &[u8], data: &[u8]) -> u32 {
+    !kind.iter().chain(data).fold(!0u32, |crc, &byte| {
+        (0..8).fold(crc ^ u32::from(byte), |crc, _| {
+            (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg())
+        })
+    })
 }

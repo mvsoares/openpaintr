@@ -157,5 +157,6 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 - **Data after the end of a PNG** is kept and written back after the end, like that of a JPEG, with the same warning once the picture changes.
 - **Packets inside an EXIF block**, where Paint.NET puts XMP in the JPEG files it writes, go to their TIFF tags. One whose tag the document fills otherwise, or a color profile there, is reported as lost.
 - **Maker data** is warned about when saving to JPEG, PNG, or TIFF any block that was built anew, from a TIFF file or from Paint.NET's items.
-- **Limits** apply while reading: at most 4096 blocks of a file are gathered, the rest being reported, and each kind of EXIF sub-directory is followed once in each directory.
+- **Limits** apply while reading: what fits is kept and the rest reported, at most 4096 blocks of a file are gathered, Photoshop resources are kept whole or not at all, and each kind of EXIF sub-directory is followed once in each directory.
+- A packet found only inside an EXIF block is also saved in PDN as Paint.NET's own item.
 

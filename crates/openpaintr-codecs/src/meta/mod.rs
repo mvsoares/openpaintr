@@ -6,7 +6,9 @@ use std::io;
 
 use gfx::{FMT_ARGB, Surface};
 use img_core::ImgOpt;
-use openpaintr_core::{Document, Metadata, Pixel, try_vec_with_capacity};
+use openpaintr_core::{
+    Document, MAX_METADATA_BLOCK, MAX_METADATA_BYTES, Metadata, Pixel, try_vec_with_capacity,
+};
 
 use crate::Loss;
 
@@ -14,6 +16,30 @@ pub(crate) mod exif;
 pub(crate) mod jpeg;
 pub(crate) mod png;
 pub(crate) mod tiff;
+
+/// What is left of the limit on a document's metadata while a file is read, so
+/// that what fits is kept and no more is copied.
+pub(crate) struct Budget(usize);
+
+impl Budget {
+    pub fn new() -> Self {
+        Self(MAX_METADATA_BYTES)
+    }
+
+    /// Whether a block of `length` bytes fits, which then is counted.
+    pub fn take(&mut self, length: usize) -> bool {
+        let fits = length <= MAX_METADATA_BLOCK && length <= self.0;
+        if fits {
+            self.0 -= length;
+        }
+        fits
+    }
+
+    /// Counts no longer a block that was left out after all.
+    pub fn give_back(&mut self, length: usize) {
+        self.0 += length;
+    }
+}
 
 /// Gives `document` the metadata read from its file, which it shows the picture
 /// of. What passes the limits is left out, from the data past the end of the

@@ -228,6 +228,18 @@ pub(crate) fn packet(stored: &[u8], tag: (u16, u16)) -> Vec<u8> {
         .unwrap_or_default()
 }
 
+/// The packet that the field `tag` of the picture's directory holds inside the
+/// block `exif`; empty if there is none.
+pub(crate) fn embedded(exif: &[u8], tag: (u16, u16)) -> &[u8] {
+    let find = || {
+        let tiff = Tiff::new(exif)?;
+        let (entries, _) = tiff.directory(tiff.first()?)?;
+        let entry = entries.iter().find(|entry| entry.tag == tag.0)?;
+        Some(tiff.value(entry))
+    };
+    find().unwrap_or_default()
+}
+
 /// Makes the field `tag` of `all` hold `value`, if it does not already. An empty
 /// value changes nothing.
 pub(crate) fn set_packet(all: &mut Vec<u8>, tag: (u16, u16), value: &[u8]) -> io::Result<()> {

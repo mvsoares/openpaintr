@@ -7,7 +7,10 @@ use openpaintr_core::{Document, Metadata};
 
 use crate::Loss;
 
-use super::exif::{self, BYTE, Field, Tiff, Tree, UNDEFINED};
+use super::{
+    Budget,
+    exif::{self, BYTE, Field, Tiff, Tree, UNDEFINED},
+};
 
 const XMP: u16 = 700;
 const IPTC: u16 = 33723;
@@ -57,11 +60,30 @@ pub(crate) fn read(bytes: &[u8], losses: &mut Vec<Loss>) -> Metadata {
         entries
             .iter()
             .find(|entry| entry.tag == tag)
-            .map(|entry| tiff.value(entry).to_vec())
+            .map(|entry| tiff.value(entry))
     };
-    metadata.xmp = value(XMP).unwrap_or_default();
-    metadata.iptc = value(IPTC).unwrap_or_default();
-    metadata.photoshop = value(PHOTOSHOP).unwrap_or_default();
+    if entries.iter().any(|entry| entry.tag == SUB_DIRECTORIES) {
+        losses.push(Loss::MetadataDiscarded);
+    }
+    let mut budget = Budget::new();
+    let mut left_out = false;
+    // The EXIF fields come first, so that packets do not take their room.
+    let skip = |tag| describes_encoding(tag) || has_own_field(tag) || tag == SUB_DIRECTORIES;
+    match tiff
+        .first()
+        .and_then(|first| Tree::read(tiff, first, &skip))
+    {
+        Some(tree) if !tree.is_empty() => {
+            let block = tree.to_block();
+            if budget.take(block.len()) {
+                metadata.exif = block;
+            } else {
+                left_out = true;
+            }
+        }
+        Some(_) => {}
+        None => left_out = true,
+    }
     if let Some(profile) = value(ICC) {
         // RGB, palette, or YCbCr; a profile of other pixels says nothing about
         // the colors of the opened image.
@@ -69,23 +91,27 @@ pub(crate) fn read(bytes: &[u8], losses: &mut Vec<Loss>) -> Metadata {
             .iter()
             .find(|entry| entry.tag == PHOTOMETRIC)
             .and_then(|entry| tiff.number(entry));
-        if matches!(color, Some(2 | 3 | 6)) {
-            metadata.color_profile = profile;
+        if matches!(color, Some(2 | 3 | 6)) && budget.take(profile.len()) {
+            metadata.color_profile = profile.to_vec();
         } else {
             losses.push(Loss::ProfileDiscarded);
         }
     }
-    if entries.iter().any(|entry| entry.tag == SUB_DIRECTORIES) {
-        losses.push(Loss::MetadataDiscarded);
+    for (tag, field) in [
+        (XMP, &mut metadata.xmp),
+        (IPTC, &mut metadata.iptc),
+        (PHOTOSHOP, &mut metadata.photoshop),
+    ] {
+        if let Some(found) = value(tag) {
+            if budget.take(found.len()) {
+                *field = found.to_vec();
+            } else {
+                left_out = true;
+            }
+        }
     }
-    let skip = |tag| describes_encoding(tag) || has_own_field(tag) || tag == SUB_DIRECTORIES;
-    match tiff
-        .first()
-        .and_then(|first| Tree::read(tiff, first, &skip))
-    {
-        Some(tree) if !tree.is_empty() => metadata.exif = tree.to_block(),
-        Some(_) => {}
-        None => losses.push(Loss::MetadataDiscarded),
+    if left_out && !losses.contains(&Loss::MetadataDiscarded) {
+        losses.push(Loss::MetadataDiscarded);
     }
     metadata
 }

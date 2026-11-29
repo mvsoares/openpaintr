@@ -354,3 +354,32 @@ fn fields_beyond_a_directory_stay_and_are_reported() -> io::Result<()> {
     assert_eq!(document_items(&write(&document)?), document_items(&source));
     Ok(())
 }
+
+#[test]
+fn a_packet_only_inside_an_exif_block_survives_paint_net() -> io::Result<()> {
+    let mut source = expected();
+    let xmp = packets().xmp;
+    source.fields.push(field(700, 1, xmp.len() as u32, &xmp));
+    let metadata = Metadata {
+        exif: source.to_block(),
+        ..Metadata::default()
+    };
+    let mut document = Document::new(3, 2)?;
+    document.set_metadata(metadata.clone())?;
+    let saved = write(&document)?;
+    assert_eq!(count(&saved, "id=\"700\""), 1);
+    // Read here, the packet stays where it was.
+    let read = Document::read_pdn(&saved[..])?;
+    assert_eq!(*read.metadata(), metadata);
+    assert_eq!(write(&read)?.len(), saved.len());
+    let through = Document::read_pdn(&through_paint_net(&saved)[..])?;
+    assert_eq!(through.metadata().xmp, packets().xmp);
+    Ok(())
+}
+
+#[test]
+fn iptc_records_keep_their_bytes_whatever_their_type() {
+    // A big-endian block whose records are declared as one long number.
+    let block = b"MM\0*\0\0\0\x08\0\x01\x83\xbb\0\x04\0\0\0\x01\x1c\x02\x78\x07\0\0\0\0";
+    assert_eq!(tree(block).fields[0].value, b"\x1c\x02\x78\x07");
+}

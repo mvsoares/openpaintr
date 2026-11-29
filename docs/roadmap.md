@@ -455,6 +455,12 @@ Expose the editing engine to AI agents as a local [Model Context Protocol](https
 
 ## Known bugs
 
+- [ ] **The save dialog works out the losses on every frame.** Found by the review of step 2 of **Color and metadata** on November 29, 2026, from the code; not measured.
+  - *Effect:* with metadata blocks of tens of megabytes, each frame reads the EXIF block several times and may copy such blocks, so the dialog may respond slowly. It does not hang.
+  - *Fix:* keep the losses of the dialog until the document, the format, or an option changes, in the interface (`openpaintr-gui/src/dialogs.rs`).
+
+  **Acceptance criteria** — With a document holding 30 MB of metadata, frame times of the open dialog stay within 15% of those of a document without metadata, with numbers recorded. Changing the format or an option updates the listed losses. *Crates:* `gui`. *Rules:* C5, F2, F3.
+
 - [ ] **Wayland warns of proxies left on a queue when the program closes.** Reported by the project owner on November 29, 2026: `queue … destroyed while proxies still attached`, listing 2 to 12 `wl_data_offer` objects.
   - *Cause:* the interface's Wayland clipboard has its own event queue on the window's connection, and handled its events only when copying or pasting. Each offer received meanwhile stayed alive, one or more for every change of focus or selection.
   - *Fix, awaiting the project owner's tests:* the queue is handled on every frame, and on closing the clipboard takes in what is on its way and releases its devices.

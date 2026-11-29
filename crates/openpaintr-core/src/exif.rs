@@ -7,6 +7,8 @@ pub const EXIF_DIRECTORY: u16 = 34665;
 pub const GPS_DIRECTORY: u16 = 34853;
 pub const INTEROP_DIRECTORY: u16 = 40965;
 const SHORT: u16 = 3;
+/// The tag of the IPTC records.
+const IPTC_RECORDS: u16 = 33723;
 pub const LONG: u16 = 4;
 /// The most entries read from one directory.
 pub(crate) const MAX_ENTRIES: usize = 4096;
@@ -197,7 +199,8 @@ impl Tree {
             }
             *budget = budget.checked_sub(entry.length)?;
             let mut value = tiff.value(&entry).to_vec();
-            if tiff.big_endian {
+            // IPTC records are bytes, whatever type the entry declares.
+            if tiff.big_endian && entry.tag != IPTC_RECORDS {
                 for word in value.chunks_exact_mut(word_of(entry.kind)) {
                     word.reverse();
                 }

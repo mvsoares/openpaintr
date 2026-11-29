@@ -157,19 +157,13 @@ fn unpack(mut packed: &[u8]) -> Option<Vec<Block>> {
 /// with.
 pub(crate) fn take(stored: Vec<u8>, metadata: Metadata) -> (Vec<u8>, Metadata, bool) {
     let (stored, mut metadata, source) = take_own(stored, metadata);
-    // Each on its own, so that one past the limits leaves the others.
-    let mut adopt = |value: Vec<u8>, field: fn(&mut Metadata) -> &mut Vec<u8>| {
-        let mut with_value = metadata.clone();
-        if field(&mut with_value).is_empty() && !value.is_empty() {
-            *field(&mut with_value) = value;
-            if with_value.check().is_ok() {
-                metadata = with_value;
-            }
-        }
-    };
-    adopt(pdn_exif::block(&stored), |m| &mut m.exif);
+    adopt(&mut metadata, pdn_exif::block(&stored), |m| &mut m.exif);
+    // A packet that the EXIF block holds already is stored only for Paint.NET.
     for (tag, field) in PACKETS {
-        adopt(pdn_exif::packet(&stored, tag), field);
+        let packet = pdn_exif::packet(&stored, tag);
+        if packet != pdn_exif::embedded(&metadata.exif, tag) {
+            adopt(&mut metadata, packet, field);
+        }
     }
     (stored, metadata, source)
 }
@@ -181,6 +175,19 @@ const PACKETS: [((u16, u16), Field); 3] = [
     (pdn_exif::IPTC, |m| &mut m.iptc),
     (pdn_exif::PHOTOSHOP, |m| &mut m.photoshop),
 ];
+
+/// Puts `value` into an empty field of `metadata`, if it stays within the
+/// limits: each on its own, so that one past them leaves the others.
+fn adopt(metadata: &mut Metadata, value: Vec<u8>, field: Field) {
+    if value.is_empty() || !field(metadata).is_empty() {
+        return;
+    }
+    let mut with_value = metadata.clone();
+    *field(&mut with_value) = value;
+    if with_value.check().is_ok() {
+        *metadata = with_value;
+    }
+}
 
 fn take_own(stored: Vec<u8>, metadata: Metadata) -> (Vec<u8>, Metadata, bool) {
     let mut found = metadata.clone();
@@ -229,9 +236,19 @@ pub(crate) fn with(
         pdn_exif::add(&mut all, &metadata.exif)?;
         &metadata.exif[..]
     };
-    pdn_exif::set_packet(&mut all, pdn_exif::XMP, &metadata.xmp)?;
-    pdn_exif::set_packet(&mut all, pdn_exif::IPTC, &metadata.iptc)?;
-    pdn_exif::set_packet(&mut all, pdn_exif::PHOTOSHOP, &metadata.photoshop)?;
+    for (tag, value) in [
+        (pdn_exif::XMP, &metadata.xmp),
+        (pdn_exif::IPTC, &metadata.iptc),
+        (pdn_exif::PHOTOSHOP, &metadata.photoshop),
+    ] {
+        // One only inside the EXIF block is stored too, where Paint.NET keeps it.
+        let value = if value.is_empty() {
+            pdn_exif::embedded(&metadata.exif, tag)
+        } else {
+            value
+        };
+        pdn_exif::set_packet(&mut all, tag, value)?;
+    }
     let blocks = pack(&metadata.blocks);
     let mut any = false;
     for (name, value) in [(EXIF, exif), (BLOCKS, &blocks)] {

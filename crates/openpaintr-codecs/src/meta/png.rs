@@ -2,11 +2,11 @@
 
 use std::io;
 
-use openpaintr_core::{
-    Block, BlockFormat, BlockPlace, Document, MAX_BLOCKS, MAX_METADATA_BLOCK, Metadata,
-};
+use openpaintr_core::{Block, BlockFormat, BlockPlace, Document, MAX_BLOCKS, Metadata};
 
 use crate::Loss;
+
+use super::Budget;
 
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// The header of an international text chunk holding XMP, uncompressed.
@@ -89,27 +89,43 @@ pub(crate) fn read(bytes: &[u8], profile: &[u8], losses: &mut Vec<Loss>) -> Meta
         .next()
         .and_then(|header| header.data.get(9))
         .is_some_and(|color| matches!(color, 0 | 4));
+    let mut budget = Budget::new();
     if chunks(bytes).any(|chunk| &chunk.kind == b"iCCP") {
-        if gray || profile.is_empty() {
-            losses.push(Loss::ProfileDiscarded);
-        } else {
+        if !gray && !profile.is_empty() && budget.take(profile.len()) {
             metadata.color_profile = profile.to_vec();
+        } else {
+            losses.push(Loss::ProfileDiscarded);
         }
     }
-    let mut place = BlockPlace::Before;
     let mut left_out = false;
+    // The chunks with fields of their own come first, and then the data past
+    // the end, so that others do not take their room.
+    let mut field = |kind: &[u8; 4], prefix: &[u8], value: &mut Vec<u8>| {
+        let chunk =
+            chunks(bytes).find(|chunk| &chunk.kind == kind && chunk.data.starts_with(prefix))?;
+        if budget.take(chunk.data.len() - prefix.len()) {
+            *value = chunk.data[prefix.len()..].to_vec();
+        } else {
+            left_out = true;
+        }
+        Some(chunk.data.as_ptr())
+    };
+    let fields = [
+        field(b"eXIf", &[], &mut metadata.exif),
+        field(b"iTXt", XMP, &mut metadata.xmp),
+    ];
+    let trailer = trailer(bytes);
+    let keeps_trailer = !trailer.is_empty() && budget.take(trailer.len());
+    left_out |= !trailer.is_empty() && !keeps_trailer;
+    let mut place = BlockPlace::Before;
     for chunk in chunks(bytes) {
         if &chunk.kind == b"IDAT" {
             place = BlockPlace::After;
         }
-        if describes_encoding(&chunk) {
+        if describes_encoding(&chunk) || fields.contains(&Some(chunk.data.as_ptr())) {
             continue;
         }
-        if &chunk.kind == b"eXIf" && metadata.exif.is_empty() {
-            metadata.exif = chunk.data.to_vec();
-        } else if &chunk.kind == b"iTXt" && metadata.xmp.is_empty() && chunk.data.starts_with(XMP) {
-            metadata.xmp = chunk.data[XMP.len()..].to_vec();
-        } else if metadata.blocks.len() < MAX_BLOCKS {
+        if metadata.blocks.len() < MAX_BLOCKS && budget.take(chunk.data.len()) {
             metadata.blocks.push(Block {
                 format: BlockFormat::Png,
                 kind: u32::from_be_bytes(chunk.kind),
@@ -120,23 +136,18 @@ pub(crate) fn read(bytes: &[u8], profile: &[u8], losses: &mut Vec<Loss>) -> Meta
             left_out = true;
         }
     }
-    let trailer = trailer(bytes);
-    if !trailer.is_empty() {
+    if keeps_trailer {
         // It takes the place of the last block if there are as many as can be.
         if metadata.blocks.len() == MAX_BLOCKS {
             metadata.blocks.pop();
             left_out = true;
         }
-        if trailer.len() <= MAX_METADATA_BLOCK {
-            metadata.blocks.push(Block {
-                format: BlockFormat::Png,
-                kind: 0,
-                place: BlockPlace::Trailer,
-                data: trailer.to_vec(),
-            });
-        } else {
-            left_out = true;
-        }
+        metadata.blocks.push(Block {
+            format: BlockFormat::Png,
+            kind: 0,
+            place: BlockPlace::Trailer,
+            data: trailer.to_vec(),
+        });
     }
     if left_out {
         losses.push(Loss::MetadataDiscarded);
