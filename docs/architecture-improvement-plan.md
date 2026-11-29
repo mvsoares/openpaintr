@@ -433,6 +433,7 @@ crates/openpaintr          # thin binary: main() dispatches to the CLI or, with 
 
 ### 6.3 Asynchronous I/O
 
+- **Status.** Deferred by the project owner: today's pauses are short, and item 6.6 left reading and writing cancellable. Resume it before the roadmap's **Additional formats**, whose codecs can be slow, or sooner if large files freeze the window.
 - **Problem.** Opening, saving (PDN files up to 256 MiB), and exporting run inside the egui `update`, so the window freezes.
 - **Change.**
   - A worker thread for decoding, encoding and the atomic write, and export, with progress and cancellation.
