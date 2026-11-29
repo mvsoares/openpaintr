@@ -318,6 +318,9 @@
             "settings.shortcuts": {
               "$ref": "#/$defs/combinações"
             },
+            "help.about": {
+              "$ref": "#/$defs/combinações"
+            },
             "canvas.pan": {
               "$ref": "#/$defs/combinações"
             },

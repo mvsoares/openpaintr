@@ -9,6 +9,7 @@ mod clipboard_actions;
 mod colors;
 mod command_bar;
 mod commands;
+mod credits;
 mod dialogs;
 mod file_actions;
 mod flash;
@@ -231,6 +232,8 @@ struct App {
     active_tab: usize,
     shortcuts: Shortcuts,
     shortcut_dialog: Option<ShortcutDialog>,
+    /// Whether the Credits window is open.
+    credits_open: bool,
     recent: RecentFiles,
     clipboard: clipboard::Clipboard,
     size_dialog: Option<SizeDialog>,
@@ -286,6 +289,7 @@ impl App {
             active_tab: 0,
             shortcuts: Shortcuts::default(),
             shortcut_dialog: None,
+            credits_open: false,
             recent: RecentFiles::default(),
             clipboard: clipboard::Clipboard::new(),
             size_dialog: None,
@@ -530,6 +534,7 @@ impl App {
             || self.save_dialog.is_some()
             || self.layer_dialog.is_some()
             || self.shortcut_dialog.is_some()
+            || self.credits_open
     }
 }
 
@@ -1020,6 +1025,9 @@ impl App {
         self.color_dropdown_popup(ctx, ribbon);
         self.dialogs(ctx);
         self.geometry_dialogs(ctx);
+        if self.credits_open {
+            self.credits_open = credits::show(ctx);
+        }
         if let Some(mut dialog) = self.shortcut_dialog.take()
             && !self.shortcuts.settings(ctx, &mut dialog)
         {

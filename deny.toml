@@ -31,6 +31,16 @@ allow = [
     "Zlib",
 ]
 
+# Permissive licenses accepted for one codec each. Their notices accompany
+# distributions in THIRD-PARTY-NOTICES.md.
+[[licenses.exceptions]]
+crate = "jflib-img-jpeg"
+allow = ["IJG"]
+
+[[licenses.exceptions]]
+crate = "jflib-img-tiff"
+allow = ["libtiff"]
+
 [licenses.private]
 # OpenPaintR itself is not published to a registry and has no license field.
 ignore = true

@@ -228,6 +228,7 @@ impl App {
             SwapColors => self.palette.swap(),
             ResetColors => self.palette.reset(),
             Settings => self.shortcut_dialog = Some(self.shortcuts.dialog()),
+            About => self.credits_open = true,
         }
     }
 

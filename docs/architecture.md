@@ -28,7 +28,7 @@ Each rule has a number for reviews to cite, and says what checks it:
 | A1 | Dependencies between crates follow the table above. A new crate gets a row there and a rule in the test. | Test |
 | A2 | The core, codecs, engine, and command line reach no windowing, widget, rendering, or desktop crate, even indirectly. The engine uses `emath` and `epaint` for math and text layout only. | Test |
 | A3 | The core, codecs, engine, command line, and program have closed lists of external dependencies. Adding one needs the project owner's approval and an entry in the test. | Test |
-| A4 | Dependencies pass the license, advisory, and source checks of [`deny.toml`](../deny.toml). | CI (`cargo deny`) |
+| A4 | Dependencies pass the license, advisory, and source checks of [`deny.toml`](../deny.toml). The Credits list matches them, and notices that a license requires are in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md). | CI (`cargo deny`), Test (list), Review (notices) |
 | A5 | `unsafe` code is forbidden. The one exception is in the interface's Wayland clipboard, with its reason and safety comment. | Compiler, Test |
 
 ### Where code goes

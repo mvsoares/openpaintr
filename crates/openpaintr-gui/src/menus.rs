@@ -216,6 +216,9 @@ impl App {
                         }
                     });
                 });
+                ui.menu_button(tr("help"), |ui| {
+                    self.shortcut_item(ui, Command::About, true);
+                });
                 window_chrome::drag_space(ui, self.fullscreen);
             });
     }

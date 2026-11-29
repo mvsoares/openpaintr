@@ -139,5 +139,6 @@ The `jflib-img-pdn` crate reads and writes layered Paint.NET documents. OpenPain
 
 - [Roadmap and acceptance criteria](docs/roadmap.md)
 - [Technical references and compatibility experiments](docs/references.md)
+- [Third-party notices](THIRD-PARTY-NOTICES.md): the credits and notices that accompany distributions. **Help → About** lists every library and license in the program.
 - [Architecture](docs/architecture.md): the crates, the rules every change follows, and what checks them.
 - [Plugin architecture](docs/plugin-architecture.md) and [extensibility guide](docs/extensibility.md) for the planned cross-platform `.rpdn-plugin` format. The plan requires all effects to use WebAssembly, optional WGSL shaders, and a declarative UI.

@@ -190,6 +190,7 @@ actions! {
     SwapColors: "color.swap", "toggle-colors", ["X"], ["X"];
     ResetColors: "color.reset", "reset-colors", [], ["D"];
     Settings: "settings.shortcuts", "configure-shortcuts", ["Alt+X"], ["Ctrl+Alt+Shift+K"];
+    About: "help.about", "about", [], [];
 }
 
 impl Command {
