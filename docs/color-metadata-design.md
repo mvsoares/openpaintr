@@ -141,11 +141,14 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 ## What differs in step 2
 
 - **Comments and text** stay in their own format: a JPEG comment is not turned into a PNG text entry, nor the reverse. The save dialog counts them as metadata that will not be saved.
-- **PDN** keeps the metadata as items of OpenPaintR's own, so that its files round-trip in OpenPaintR; [Paint.NET 5.2 drops them](color-metadata-trials.md#large-items). After the [Paint.NET 5.2 trial](color-metadata-trials.md#paintnet-52-trial), EXIF also goes both ways between Paint.NET's items and other formats:
-  - the fields of the IFD0, Exif, GPS, and interoperability directories that Paint.NET stores make the document's EXIF block, and a PDN save keeps their items as read, storing nothing twice;
-  - an EXIF block from another format is saved as OpenPaintR's own item, which holds it exactly, and also as Paint.NET's items, without the orientation and dimensions of the source file and without the thumbnail. OpenPaintR reads its own item;
-  - resolution, color profile and space, and the program's name are stated anew, as before;
-  - a field that cannot be read, or that the block lacks, stays in the PDN file and is reported when saving to another format.
+- **PDN** files round-trip all of the metadata in OpenPaintR. [Paint.NET 5.2 keeps its own EXIF items and drops those of other programs](color-metadata-trials.md#paintnet-52-trial), so what can be an EXIF field is stored as one:
+  - the XMP packet, the IPTC records, and the Photoshop resources are stored in the fields TIFF files use for them (700, 33723, and 34377), and read from there. Files saved with the earlier items of OpenPaintR's own are still read;
+  - blocks of JPEG and PNG files, such as further pictures and data after the picture, and the exact EXIF block with its thumbnail are OpenPaintR's own items, which **Paint.NET removes** when it saves. This is accepted: it happens outside OpenPaintR, and no warning is shown;
+  - EXIF goes both ways between Paint.NET's items and other formats:
+    - the fields of the IFD0, Exif, GPS, and interoperability directories that Paint.NET stores make the document's EXIF block, and a PDN save keeps their items as read, storing nothing twice;
+    - an EXIF block from another format is saved as OpenPaintR's own item, which holds it exactly, and also as Paint.NET's items, without the orientation and dimensions of the source file and without the thumbnail. OpenPaintR reads its own item;
+    - resolution, color profile and space, and the program's name are stated anew, as before;
+    - a field that cannot be read, or that the block lacks, stays in the PDN file and is reported when saving to another format.
 - The reading and building of TIFF structures moved from the codecs to the core, which both use.
 - Notices that take nothing away (stale previews, moved maker data) are listed with the losses and do not keep a document unsaved.
 - A picture counts as changed after any edit, even one that is undone.

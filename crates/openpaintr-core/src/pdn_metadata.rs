@@ -1,7 +1,8 @@
 //! How a PDN file holds the metadata it has no place of its own for: items under
 //! names of this program's, whose values are text. The resolution and the color
-//! profile are stored as PDN files do, and so are the EXIF fields
-//! ([`crate::pdn_exif`]).
+//! profile are stored as PDN files do, and so are the EXIF fields, the XMP
+//! packet, the IPTC records, and the Photoshop resources ([`crate::pdn_exif`]),
+//! which earlier versions kept under names of this program's.
 
 use std::{io, ops::Range};
 
@@ -67,7 +68,7 @@ pub(crate) fn from_base64(text: &[u8]) -> Option<Vec<u8>> {
 
 /// One item: the place of the whole of it, its name, and its value.
 pub(crate) struct Item<'a> {
-    whole: Range<usize>,
+    pub whole: Range<usize>,
     pub name: &'a [u8],
     pub value: &'a [u8],
 }
@@ -150,15 +151,30 @@ fn unpack(mut packed: &[u8]) -> Option<Vec<Block>> {
 /// with.
 pub(crate) fn take(stored: Vec<u8>, metadata: Metadata) -> (Vec<u8>, Metadata, bool) {
     let (stored, mut metadata, source) = take_own(stored, metadata);
-    if metadata.exif.is_empty() {
-        let mut with_fields = metadata.clone();
-        with_fields.exif = pdn_exif::block(&stored);
-        if with_fields.check().is_ok() {
-            metadata = with_fields;
+    // Each on its own, so that one past the limits leaves the others.
+    let mut adopt = |value: Vec<u8>, field: fn(&mut Metadata) -> &mut Vec<u8>| {
+        let mut with_value = metadata.clone();
+        if field(&mut with_value).is_empty() && !value.is_empty() {
+            *field(&mut with_value) = value;
+            if with_value.check().is_ok() {
+                metadata = with_value;
+            }
         }
+    };
+    adopt(pdn_exif::block(&stored), |m| &mut m.exif);
+    for (tag, field) in PACKETS {
+        adopt(pdn_exif::packet(&stored, tag), field);
     }
     (stored, metadata, source)
 }
+
+type Field = fn(&mut Metadata) -> &mut Vec<u8>;
+
+const PACKETS: [((u16, u16), Field); 3] = [
+    (pdn_exif::XMP, |m| &mut m.xmp),
+    (pdn_exif::IPTC, |m| &mut m.iptc),
+    (pdn_exif::PHOTOSHOP, |m| &mut m.photoshop),
+];
 
 fn take_own(stored: Vec<u8>, metadata: Metadata) -> (Vec<u8>, Metadata, bool) {
     let mut found = metadata.clone();
@@ -207,15 +223,12 @@ pub(crate) fn with(
         pdn_exif::add(&mut all, &metadata.exif)?;
         &metadata.exif[..]
     };
+    pdn_exif::set_packet(&mut all, pdn_exif::XMP, &metadata.xmp)?;
+    pdn_exif::set_packet(&mut all, pdn_exif::IPTC, &metadata.iptc)?;
+    pdn_exif::set_packet(&mut all, pdn_exif::PHOTOSHOP, &metadata.photoshop)?;
     let blocks = pack(&metadata.blocks);
     let mut any = false;
-    for (name, value) in [
-        (EXIF, exif),
-        (XMP, &metadata.xmp),
-        (IPTC, &metadata.iptc),
-        (PHOTOSHOP, &metadata.photoshop),
-        (BLOCKS, &blocks),
-    ] {
+    for (name, value) in [(EXIF, exif), (BLOCKS, &blocks)] {
         // An item of the same name that could not be read stays instead.
         let taken = items(stored).any(|item| item.name == name.as_bytes());
         if !value.is_empty() && !taken {

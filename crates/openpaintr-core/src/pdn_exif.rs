@@ -1,6 +1,9 @@
 //! The EXIF fields that Paint.NET stores, one in each item of the document:
 //! `$exif.tag7[34665]` names the directory, and its value is
 //! `<exif id="37500" len="3" type="7" value="TWFu" />`, in little-endian order.
+//!
+//! Paint.NET drops the items of other programs, so the packets that TIFF files
+//! hold in fields of their own, such as XMP, are stored in those fields too.
 
 use std::io;
 
@@ -8,6 +11,7 @@ use crate::{
     MAX_METADATA_BLOCK,
     exif::{EXIF_DIRECTORY, Field, GPS_DIRECTORY, INTEROP_DIRECTORY, Tiff, Tree, size_of},
     pdn_metadata::{base64, from_base64, items, push},
+    try_vec_with_capacity,
 };
 
 const PREFIX: &[u8] = b"$exif.tag";
@@ -19,6 +23,17 @@ const LOCATIONS: [u16; 7] = [273, 279, 324, 325, 513, 514, 330];
 /// The orientation and dimensions of the file an EXIF block came with, which the
 /// items of a PDN file do not state: Paint.NET would take them for its picture's.
 const OF_THE_SOURCE: [u16; 5] = [256, 257, 274, 40962, 40963];
+
+/// The fields of the picture's directory that hold the XMP packet, the IPTC
+/// records, and the Photoshop resources, with the type each is written as. They
+/// are metadata of their own, and not part of the EXIF block.
+pub(crate) const XMP: (u16, u16) = (700, 1);
+pub(crate) const IPTC: (u16, u16) = (33723, 7);
+pub(crate) const PHOTOSHOP: (u16, u16) = (34377, 1);
+
+fn is_packet(directory: u16, tag: u16) -> bool {
+    directory == 0 && [XMP.0, IPTC.0, PHOTOSHOP.0].contains(&tag)
+}
 
 /// What an item of the document is, if it is one of Paint.NET's EXIF fields.
 enum Item {
@@ -93,6 +108,7 @@ pub(crate) fn block(stored: &[u8]) -> Vec<u8> {
     for item in items(stored) {
         if let Some(Item::Field { directory, field }) = parse(item.name, item.value)
             && let Some(index) = DIRECTORIES.iter().position(|&other| other == directory)
+            && !is_packet(directory, field.tag)
             && !fields[index].iter().any(|other| other.tag == field.tag)
         {
             // The value, and the entry that holds or points to it.
@@ -126,7 +142,10 @@ pub(crate) fn block(stored: &[u8]) -> Vec<u8> {
 /// The fields of a directory and of the ones below it.
 fn walk<'a>(tree: &'a Tree, directory: u16, each: &mut impl FnMut(u16, &'a Field)) {
     for field in &tree.fields {
-        if !STATED_ANEW.contains(&field.tag) && !LOCATIONS.contains(&field.tag) {
+        if !STATED_ANEW.contains(&field.tag)
+            && !LOCATIONS.contains(&field.tag)
+            && !is_packet(directory, field.tag)
+        {
             each(directory, field);
         }
     }
@@ -140,22 +159,44 @@ fn read(exif: &[u8]) -> Option<Tree> {
     Tree::read(tiff, tiff.first()?, &|_| false)
 }
 
-/// Adds the fields of `exif` to `all` as Paint.NET stores them, unless it holds
-/// such fields already.
-pub(crate) fn add(all: &mut Vec<u8>, exif: &[u8]) -> io::Result<()> {
-    let held =
-        items(all).any(|item| matches!(parse(item.name, item.value), Some(Item::Field { .. })));
-    let Some(tree) = read(exif).filter(|_| !held) else {
-        return Ok(());
-    };
-    // The library numbers the items it adds after the largest number.
-    let first = items(all)
+/// The number for the next item: the library numbers the items it adds after
+/// the largest number.
+fn next_number(stored: &[u8]) -> u32 {
+    items(stored)
         .filter_map(|item| {
             let rest = item.name.strip_prefix(PREFIX)?;
             number(&rest[..rest.iter().position(|byte| !byte.is_ascii_digit())?])
         })
         .max()
-        .map_or(0, |largest| largest.saturating_add(1));
+        .map_or(0, |largest| largest.saturating_add(1))
+}
+
+fn add_field(all: &mut Vec<u8>, index: u32, directory: u16, field: &Field) -> io::Result<()> {
+    let name = format!("$exif.tag{index}[{directory}]");
+    let mut value = format!(
+        "<exif id=\"{}\" len=\"{}\" type=\"{}\" value=\"",
+        field.tag,
+        field.value.len(),
+        field.kind
+    )
+    .into_bytes();
+    value.extend_from_slice(&base64(&field.value)?);
+    value.extend_from_slice(b"\" />");
+    push(all, &name, &value);
+    Ok(())
+}
+
+/// Adds the fields of `exif` to `all` as Paint.NET stores them, unless it holds
+/// such fields already.
+pub(crate) fn add(all: &mut Vec<u8>, exif: &[u8]) -> io::Result<()> {
+    let held = items(all).any(|item| {
+        matches!(parse(item.name, item.value),
+            Some(Item::Field { directory, field }) if !is_packet(directory, field.tag))
+    });
+    let Some(tree) = read(exif).filter(|_| !held) else {
+        return Ok(());
+    };
+    let first = next_number(all);
     let mut fields = Vec::new();
     walk(&tree, 0, &mut |directory, field| {
         if !OF_THE_SOURCE.contains(&field.tag) {
@@ -163,19 +204,50 @@ pub(crate) fn add(all: &mut Vec<u8>, exif: &[u8]) -> io::Result<()> {
         }
     });
     for (index, (directory, field)) in (first..).zip(fields) {
-        let name = format!("$exif.tag{index}[{directory}]");
-        let mut value = format!(
-            "<exif id=\"{}\" len=\"{}\" type=\"{}\" value=\"",
-            field.tag,
-            field.value.len(),
-            field.kind
-        )
-        .into_bytes();
-        value.extend_from_slice(&base64(&field.value)?);
-        value.extend_from_slice(b"\" />");
-        push(all, &name, &value);
+        add_field(all, index, directory, field)?;
     }
     Ok(())
+}
+
+/// The packet stored in the field `tag` of the picture's directory; empty if
+/// there is none.
+pub(crate) fn packet(stored: &[u8], tag: (u16, u16)) -> Vec<u8> {
+    items(stored)
+        .find_map(|item| match parse(item.name, item.value) {
+            Some(Item::Field {
+                directory: 0,
+                field,
+            }) if field.tag == tag.0 => Some(field.value),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// Makes the field `tag` of `all` hold `value`, if it does not already. An empty
+/// value changes nothing.
+pub(crate) fn set_packet(all: &mut Vec<u8>, tag: (u16, u16), value: &[u8]) -> io::Result<()> {
+    if value.is_empty() || packet(all, tag) == value {
+        return Ok(());
+    }
+    // Another packet in this field gives way.
+    let mut kept = try_vec_with_capacity(all.len())?;
+    for item in items(all) {
+        let replaced = matches!(parse(item.name, item.value),
+            Some(Item::Field { directory: 0, field }) if field.tag == tag.0);
+        if !replaced {
+            kept.extend_from_slice(&all[item.whole]);
+        }
+    }
+    let end = items(all).last().map_or(0, |item| item.whole.end);
+    kept.extend_from_slice(&all[end..]);
+    *all = kept;
+    let field = Field {
+        tag: tag.0,
+        kind: tag.1,
+        count: u32::try_from(value.len()).unwrap_or(u32::MAX),
+        value: value.to_vec(),
+    };
+    add_field(all, next_number(all), 0, &field)
 }
 
 /// Whether `stored` holds a field that `exif` does not, so that formats given
@@ -187,7 +259,9 @@ pub(crate) fn holds_more(stored: &[u8], exif: &[u8]) -> bool {
         known.push((directory, field.tag));
     });
     items(stored).any(|item| match parse(item.name, item.value) {
-        Some(Item::Field { directory, field }) => !known.contains(&(directory, field.tag)),
+        Some(Item::Field { directory, field }) => {
+            !is_packet(directory, field.tag) && !known.contains(&(directory, field.tag))
+        }
         Some(Item::Unread) => true,
         Some(Item::Ignored) | None => false,
     })

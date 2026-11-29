@@ -318,3 +318,27 @@ fn fields_stored_by_paint_net_reach_other_formats() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn packets_that_passed_through_paint_net_reach_other_formats() -> io::Result<()> {
+    let first = open("openpaintr.jpeg", "full.jpg")?.document;
+    let before = first.metadata().clone();
+    assert!(!before.xmp.is_empty() && !before.photoshop.is_empty());
+    let mut file = write("openpaintr.pdn", &first)?;
+    // Paint.NET drops the items under other names: renamed, they are unknown.
+    while let Some(at) = file
+        .windows(20)
+        .position(|window| window == b"openpaintr.metadata.")
+    {
+        file[at..at + 10].copy_from_slice(b"otherthing");
+    }
+    let read = read("openpaintr.pdn", &file)?.document;
+    assert_eq!(read.metadata().xmp, before.xmp);
+    assert_eq!(read.metadata().iptc, before.iptc);
+    assert_eq!(read.metadata().photoshop, before.photoshop);
+    let saved = write("openpaintr.jpeg", &read)?;
+    let again = self::read("openpaintr.jpeg", &saved)?.document;
+    assert_eq!(again.metadata().xmp, upright(&before.xmp));
+    assert_eq!(again.metadata().photoshop, before.photoshop);
+    Ok(())
+}

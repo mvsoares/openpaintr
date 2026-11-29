@@ -52,7 +52,7 @@ The further pictures show the picture as taken. None of the photographs that has
 
 - Photographs from other cameras and phones, and further pictures in a photograph stored sideways.
 - Extended XMP, thumbnails in TIFF, and the blocks of further TIFF pages.
-- Whether Paint.NET 5.2 keeps an EXIF item holding Photoshop resources.
+- Whether Paint.NET 5.2 keeps an EXIF item holding Photoshop resources, and what it writes to JPEG from a large XMP packet stored as an EXIF item.
 
 ## Paint.NET 5.2 trial
 
@@ -84,3 +84,8 @@ An earlier returned file, `metadata-trial-output.pdn`, was first recorded as a p
 | XMP and the 600,000 bytes after the picture | **Lost** |
 
 So what a file holds only in items of OpenPaintR's does not survive Paint.NET: XMP, IPTC, other blocks, data after the picture, and the exact EXIF block with its thumbnail. EXIF fields survive through Paint.NET's own items.
+
+### Packets as EXIF items
+
+**Pending.** `paintnet-packets-small.pdn` and `paintnet-packets-large.pdn`, in the folder the project owner shares with Paint.NET, were saved by OpenPaintR from made-up JPEG files with EXIF, XMP, and IPTC inside Photoshop resources: small ones, and one with about 50 KB of EXIF, 40 KB of XMP, and data after the picture. Each is to be saved from Paint.NET 5.2 as PDN and as JPEG.
+

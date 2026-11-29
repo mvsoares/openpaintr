@@ -237,3 +237,97 @@ fn fields_the_exif_block_lacks_are_reported() -> io::Result<()> {
     assert!(read.has_unread_pdn_items());
     Ok(())
 }
+
+fn entries(stored: &[u8]) -> Vec<(String, String)> {
+    let mut at = 0;
+    let mut text = || {
+        let length = u32::from_le_bytes(stored.get(at..at + 4)?.try_into().ok()?) as usize;
+        at += 4 + length;
+        String::from_utf8(stored[at - length..at].to_vec()).ok()
+    };
+    std::iter::from_fn(|| Some((text()?, text()?))).collect()
+}
+
+/// The file as Paint.NET 5.2 saves it again: its own EXIF items stay, and the
+/// items of other programs are dropped.
+fn through_paint_net(saved: &[u8]) -> Vec<u8> {
+    let held = entries(&document_items(saved));
+    let kept: Vec<_> = held
+        .iter()
+        .filter(|(name, _)| name.starts_with("$exif."))
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    file(&kept)
+}
+
+fn count(bytes: &[u8], part: &str) -> usize {
+    bytes
+        .windows(part.len())
+        .filter(|w| *w == part.as_bytes())
+        .count()
+}
+
+fn packets() -> Metadata {
+    Metadata {
+        xmp: b"<x:xmpmeta/>".to_vec(),
+        iptc: b"\x1c\x02\x78\x00\x02hi".to_vec(),
+        photoshop: b"8BIM\x04\x04\x00\x00\x00\x00\x00\x00".to_vec(),
+        ..Metadata::default()
+    }
+}
+
+#[test]
+fn xmp_iptc_and_photoshop_resources_survive_paint_net() -> io::Result<()> {
+    let mut document = Document::new(3, 2)?;
+    document.set_metadata(packets())?;
+    let saved = write(&document)?;
+    assert!(!contains(&document_items(&saved), "openpaintr."));
+    for id in ["700", "33723", "34377"] {
+        assert_eq!(count(&saved, &format!("id=\"{id}\"")), 1, "{id}");
+    }
+    for file in [saved.clone(), through_paint_net(&saved)] {
+        let read = Document::read_pdn(&file[..])?;
+        assert_eq!(*read.metadata(), packets());
+        assert!(!read.has_unread_pdn_items());
+        // The items hold them, and none is added.
+        assert_eq!(document_items(&write(&read)?), document_items(&file));
+    }
+    Ok(())
+}
+
+#[test]
+fn xmp_stored_under_an_earlier_name_moves_to_its_field() -> io::Result<()> {
+    // "<x:xmpmeta/>" in base64.
+    let source = file(&[("openpaintr.metadata.xmp", "PHg6eG1wbWV0YS8+")]);
+    let document = Document::read_pdn(&source[..])?;
+    assert_eq!(document.metadata().xmp, packets().xmp);
+    let saved = write(&document)?;
+    assert!(!contains(&document_items(&saved), "openpaintr."));
+    assert_eq!(count(&saved, "id=\"700\""), 1);
+    assert_eq!(
+        Document::read_pdn(&saved[..])?.metadata(),
+        document.metadata()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_packet_inside_an_exif_block_is_not_stored_twice() -> io::Result<()> {
+    let mut source = expected();
+    source.fields.push(field(700, 1, 5, b"older"));
+    let metadata = Metadata {
+        exif: source.to_block(),
+        ..packets()
+    };
+    let mut document = Document::new(3, 2)?;
+    document.set_metadata(metadata.clone())?;
+    let saved = write(&document)?;
+    assert_eq!(count(&saved, "id=\"700\""), 1);
+    assert_eq!(*Document::read_pdn(&saved[..])?.metadata(), metadata);
+
+    // Through Paint.NET, the packet is XMP, and the block lacks it.
+    let read = Document::read_pdn(&through_paint_net(&saved)[..])?;
+    assert_eq!(read.metadata().xmp, packets().xmp);
+    assert_eq!(tree(&read.metadata().exif), expected());
+    Ok(())
+}
