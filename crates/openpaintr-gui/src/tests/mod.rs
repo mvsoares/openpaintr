@@ -83,6 +83,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 mod driver;
+mod golden_files;
 mod golden_gradient;
 mod golden_history;
 mod golden_parallel;

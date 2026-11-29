@@ -12,13 +12,38 @@ use rfd::FileDialog;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// The choices of files to open: each label and its extensions.
+pub(super) fn open_filters() -> Vec<(&'static str, Vec<&'static str>)> {
+    vec![
+        (tr("supported-files"), vec![PDN_EXT, "png"]),
+        (tr("png-image"), vec!["png"]),
+        (tr("pdn-document"), vec!["pdn"]),
+    ]
+}
+
 pub(super) fn pick_image_file(title: &str) -> Option<PathBuf> {
-    FileDialog::new()
-        .set_title(title)
-        .add_filter(tr("supported-files"), &[PDN_EXT, "png"])
-        .add_filter(tr("png-image"), &["png"])
-        .add_filter(tr("pdn-document"), &["pdn"])
+    open_filters()
+        .into_iter()
+        .fold(
+            FileDialog::new().set_title(title),
+            |dialog, (label, extensions)| dialog.add_filter(label, &extensions),
+        )
         .pick_file()
+}
+
+/// The path to save to, from the one chosen in a dialog for files ending in
+/// `ext`, and whether replacing an existing file still needs confirmation. The
+/// extension is added if missing; `None` for another one.
+pub(super) fn chosen_save_path(mut path: PathBuf, ext: &str) -> Option<(PathBuf, bool)> {
+    let extension_added = path.extension().is_none();
+    if extension_added {
+        path.set_extension(ext);
+    }
+    // The dialog confirmed only the name as chosen.
+    has_extension(&path, ext).then(|| {
+        let needs_confirm = extension_added && path.exists();
+        (path, needs_confirm)
+    })
 }
 
 pub(super) fn new_document(width: u32, height: u32) -> io::Result<Document> {
@@ -78,24 +103,19 @@ impl App {
             .and_then(|stem| stem.to_str())
             .unwrap_or_else(|| self.tab().title())
             .to_owned();
-        if let Some(mut path) = FileDialog::new()
+        if let Some(path) = FileDialog::new()
             .set_title(title)
             .add_filter(filter_label, &[ext])
             .set_file_name(format!("{base}.{ext}"))
             .save_file()
         {
-            let extension_added = path.extension().is_none();
-            if extension_added {
-                path.set_extension(ext);
-            }
-            if !has_extension(&path, ext) {
+            let Some((path, needs_confirm)) = chosen_save_path(path, ext) else {
                 self.report(
                     Err(io::Error::new(io::ErrorKind::InvalidInput, tr(bad_ext_key))),
                     "",
                 );
                 return false;
-            }
-            let needs_confirm = extension_added && path.exists();
+            };
             self.save_dialog = Some(SaveOptionsDialog::new(
                 path,
                 format,
@@ -126,18 +146,22 @@ impl App {
 
     pub(super) fn import_layer_from_file(&mut self, ctx: &egui::Context) {
         if let Some(path) = pick_image_file(tr("import-layer-file")) {
-            let result = (|| {
-                let (imported, _) = open_document(&path)?;
-                let cur = self.tab().editor.document.dimensions();
-                let imp = imported.dimensions();
-                let limit = max_texture_side(ctx);
-                if (cur.0.max(imp.0).max(cur.1.max(imp.1)) as usize) > limit {
-                    return Err(io::Error::other(i18n::format("canvas-limit", &[&limit])));
-                }
-                self.tab_mut().editor.import_document_layers(imported)
-            })();
-            self.finish_geometry(result);
+            self.import_layer(ctx, &path);
         }
+    }
+
+    pub(super) fn import_layer(&mut self, ctx: &egui::Context, path: &Path) {
+        let result = (|| {
+            let (imported, _) = open_document(path)?;
+            let cur = self.tab().editor.document.dimensions();
+            let imp = imported.dimensions();
+            let limit = max_texture_side(ctx);
+            if (cur.0.max(imp.0).max(cur.1.max(imp.1)) as usize) > limit {
+                return Err(io::Error::other(i18n::format("canvas-limit", &[&limit])));
+            }
+            self.tab_mut().editor.import_document_layers(imported)
+        })();
+        self.finish_geometry(result);
     }
 
     pub(super) fn save_project(&mut self, ctx: &egui::Context, save_as: bool) -> bool {
