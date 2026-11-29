@@ -1,6 +1,6 @@
 # Color and metadata: what can be preserved
 
-Report of step 1 of the [approved design](color-metadata-design.md). Status: **awaiting the project owner's decisions** below and the Paint.NET 5.2 trial.
+Report of step 1 of the [approved design](color-metadata-design.md). Status: **step 1 signed off by the project owner**, who approved the six recommendations below. The Paint.NET 5.2 trial is **pending**.
 
 ## What step 1 changed
 
@@ -39,7 +39,7 @@ The further pictures show the picture as taken. None of the photographs that has
 
 ## What cannot be kept as it is
 
-| # | Case | Problem | Recommendation |
+| # | Case | Problem | Decision |
 | --- | --- | --- | --- |
 | 1 | Further pictures in a JPEG (HDR gain map, depth map) and data after it (video of a "motion photo") | They can be kept, but still show the **picture before editing**, including what was cropped or covered, and a gain map no longer lines up | Keep them, and warn when the picture changed |
 | 2 | PNG chunks marked **unsafe to copy** that the program does not know | The PNG specification forbids copying them once the pixels changed | Keep them while the pixels are unchanged; afterwards, list them as lost before saving |
