@@ -280,3 +280,41 @@ fn metadata_goes_to_its_place_in_other_formats() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn fields_stored_by_paint_net_reach_other_formats() -> io::Result<()> {
+    // The items Paint.NET stores, made by saving an EXIF block as PDN and taking
+    // out the block itself, which only this program writes.
+    let mut with_exif = open("openpaintr.jpeg", "full.jpg")?.document;
+    let source = with_exif.metadata().exif.clone();
+    assert!(contains(&source, MAKER));
+    with_exif.set_metadata(Metadata {
+        exif: source,
+        ..Metadata::default()
+    })?;
+    let mut file = write("openpaintr.pdn", &with_exif)?;
+    let name = b"openpaintr.metadata.exif";
+    let at = file
+        .windows(name.len())
+        .position(|window| window == name)
+        .expect("the block's item");
+    // Renamed, it is some other program's item.
+    file[at..at + 10].copy_from_slice(b"otherthing");
+
+    let read = read("openpaintr.pdn", &file)?.document;
+    assert!(!read.metadata().exif.is_empty());
+    assert!(!read.has_unread_pdn_items());
+    for (id, _) in THREE {
+        assert!(!losses(id, &read).contains(&Loss::Metadata), "{id}");
+        let saved = write(id, &read)?;
+        if id != "openpaintr.tiff" {
+            assert!(contains(&saved, MAKER), "{id}");
+        }
+        let again = self::read(id, &saved)?.document;
+        assert!(
+            !again.metadata().exif.is_empty() || id == "openpaintr.tiff",
+            "{id}"
+        );
+    }
+    Ok(())
+}

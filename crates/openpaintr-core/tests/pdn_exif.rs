@@ -1,0 +1,239 @@
+//! EXIF fields go between the items Paint.NET stores them in and the metadata of
+//! a document, so that other formats receive what Paint.NET wrote, and
+//! Paint.NET what other formats held.
+
+use std::io;
+
+use gfx::FMT_ARGB;
+use img_core::Surface;
+use img_pdn::{DocRef, LayerRef};
+use openpaintr_core::{
+    Document, Metadata,
+    exif::{EXIF_DIRECTORY, Field, GPS_DIRECTORY, INTEROP_DIRECTORY, Tiff, Tree},
+};
+
+/// Items as the PDN library holds them: lengths, key, and value.
+fn items(entries: &[(&str, &str)]) -> Vec<u8> {
+    let mut blob = Vec::new();
+    for (key, value) in entries {
+        for text in [key, value] {
+            blob.extend_from_slice(&(text.len() as u32).to_le_bytes());
+            blob.extend_from_slice(text.as_bytes());
+        }
+    }
+    blob
+}
+
+fn file(entries: &[(&str, &str)]) -> Vec<u8> {
+    let surface = Surface {
+        w: 3,
+        h: 2,
+        stride: 12,
+        fmt: FMT_ARGB,
+        px: (0..24).collect(),
+        ..Surface::default()
+    };
+    let nvc = items(entries);
+    img_pdn::encode(
+        &DocRef {
+            w: 3,
+            h: 2,
+            unit: img_pdn::PDU_INCH,
+            dpux: 96.0,
+            dpuy: 96.0,
+            nvc: &nvc,
+            icc: &[],
+            layers: vec![LayerRef {
+                sf: &surface,
+                name: b"Photo",
+                visible: 1,
+                opacity: 255,
+                blend: 0,
+                isbg: 1,
+                meta: &[],
+            }],
+        },
+        None,
+    )
+    .expect("encodes")
+}
+
+fn document_items(file: &[u8]) -> Vec<u8> {
+    img_pdn::decode(file, None).expect("decodes").nvc
+}
+
+fn contains(bytes: &[u8], part: &str) -> bool {
+    bytes.windows(part.len()).any(|w| w == part.as_bytes())
+}
+
+fn write(document: &Document) -> io::Result<Vec<u8>> {
+    let mut file = Vec::new();
+    document.write_pdn(&mut file)?;
+    Ok(file)
+}
+
+fn field(tag: u16, kind: u16, count: u32, value: &[u8]) -> Field {
+    Field {
+        tag,
+        kind,
+        count,
+        value: value.to_vec(),
+    }
+}
+
+fn tree(block: &[u8]) -> Tree {
+    let tiff = Tiff::new(block).expect("TIFF header");
+    Tree::read(tiff, tiff.first().expect("directory"), &|_| false).expect("tree")
+}
+
+/// Fields as Paint.NET 5.2 stores them: maker, a GPS reference, a date, an
+/// interoperability index, and the color space, which is stated anew.
+const PAINT_NET: [(&str, &str); 5] = [
+    (
+        "$exif.tag0[0]",
+        r#"<exif id="271" len="5" type="2" value="QUNNRQA=" />"#,
+    ),
+    (
+        "$exif.tag1[34853]",
+        r#"<exif id="1" len="2" type="2" value="UwA=" />"#,
+    ),
+    (
+        "$exif.tag2[34665]",
+        r#"<exif id="37500" len="3" type="7" value="TWFu" />"#,
+    ),
+    (
+        "$exif.tag3[40965]",
+        r#"<exif id="1" len="4" type="2" value="Ujk4AA==" />"#,
+    ),
+    (
+        "$exif.tag4[34665]",
+        r#"<exif id="40961" len="2" type="3" value="AQA=" />"#,
+    ),
+];
+
+fn expected() -> Tree {
+    Tree {
+        fields: vec![field(271, 2, 5, b"ACME\0")],
+        children: vec![
+            (
+                EXIF_DIRECTORY,
+                Tree {
+                    fields: vec![field(37500, 7, 3, b"Man")],
+                    children: vec![(
+                        INTEROP_DIRECTORY,
+                        Tree {
+                            fields: vec![field(1, 2, 4, b"R98\0")],
+                            children: Vec::new(),
+                        },
+                    )],
+                },
+            ),
+            (
+                GPS_DIRECTORY,
+                Tree {
+                    fields: vec![field(1, 2, 2, b"S\0")],
+                    children: Vec::new(),
+                },
+            ),
+        ],
+    }
+}
+
+#[test]
+fn fields_stored_by_paint_net_become_the_exif_block() -> io::Result<()> {
+    let source = file(&PAINT_NET);
+    let document = Document::read_pdn(&source[..])?;
+    assert_eq!(tree(&document.metadata().exif), expected());
+    assert!(!document.has_unread_pdn_items());
+    // Saved, the items are the ones read: nothing is stored twice.
+    let saved = write(&document)?;
+    assert_eq!(document_items(&saved), document_items(&source));
+    Ok(())
+}
+
+#[test]
+fn fields_that_cannot_be_read_stay_and_are_reported() -> io::Result<()> {
+    for value in [
+        (
+            "$exif.tag0[7]",
+            r#"<exif id="271" len="5" type="2" value="QUNNRQA=" />"#,
+        ),
+        (
+            "$exif.tag0[0]",
+            r#"<exif id="271" len="9" type="2" value="QUNNRQA=" />"#,
+        ),
+    ] {
+        let source = file(&[value]);
+        let document = Document::read_pdn(&source[..])?;
+        assert!(document.metadata().exif.is_empty());
+        assert!(document.has_unread_pdn_items());
+        assert_eq!(document_items(&write(&document)?), document_items(&source));
+    }
+    Ok(())
+}
+
+#[test]
+fn an_exif_block_is_also_stored_as_paint_net_does() -> io::Result<()> {
+    let mut source = expected();
+    // Turned and sized by the file it came from, which the picture no longer is.
+    source.fields.push(field(274, 3, 1, &[6, 0]));
+    source.fields.push(field(256, 4, 1, &[3, 0, 0, 0]));
+    source.children[0]
+        .1
+        .fields
+        .push(field(40962, 4, 1, &[3, 0, 0, 0]));
+    let mut document = Document::new(3, 2)?;
+    document.set_metadata(Metadata {
+        exif: source.to_block(),
+        ..Metadata::default()
+    })?;
+
+    let saved = write(&document)?;
+    let stored = document_items(&saved);
+    for (_, value) in &PAINT_NET[..4] {
+        assert!(contains(&stored, value), "{value}");
+    }
+    for directory in ["[0]", "[34665]", "[34853]", "[40965]"] {
+        assert!(contains(&stored, directory), "{directory}");
+    }
+    for id in ["274", "256", "40962"] {
+        assert!(!contains(&stored, &format!("id=\"{id}\"")), "{id}");
+    }
+
+    // The block comes back as it was, and is not stored again.
+    let read = Document::read_pdn(&saved[..])?;
+    assert_eq!(read.metadata().exif, document.metadata().exif);
+    assert!(!read.has_unread_pdn_items());
+    let again = write(&read)?;
+    assert_eq!(again.len(), saved.len());
+    assert_eq!(write(&Document::read_pdn(&again[..])?)?, again);
+    Ok(())
+}
+
+#[test]
+fn fields_the_exif_block_lacks_are_reported() -> io::Result<()> {
+    let mut document = Document::new(3, 2)?;
+    document.set_metadata(Metadata {
+        exif: expected().to_block(),
+        ..Metadata::default()
+    })?;
+    let mut stored = document_items(&write(&document)?);
+    // As if another program added a field of its own.
+    stored.extend_from_slice(&items(&[(
+        "$exif.tag90[0]",
+        r#"<exif id="315" len="3" type="2" value="TWUA" />"#,
+    )]));
+    let held: Vec<(String, String)> = {
+        let mut at = 0;
+        let mut text = || {
+            let length = u32::from_le_bytes(stored.get(at..at + 4)?.try_into().ok()?) as usize;
+            at += 4 + length;
+            String::from_utf8(stored[at - length..at].to_vec()).ok()
+        };
+        std::iter::from_fn(|| Some((text()?, text()?))).collect()
+    };
+    let held: Vec<_> = held.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let read = Document::read_pdn(&file(&held)[..])?;
+    assert!(read.has_unread_pdn_items());
+    Ok(())
+}

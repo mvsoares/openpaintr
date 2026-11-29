@@ -71,3 +71,7 @@ The project owner changed the picture in Paint.NET 5.2 and saved it under anothe
 
 The file was made by a trial generator and its values are small: large items are still untried. Step 2 stores the metadata under names of OpenPaintR's own, through the same kind of item.
 
+
+### Large items
+
+`target/m/color-trials/metadata-large.pdn`, **pending**, was saved by OpenPaintR from a made-up 640 x 480 JPEG with an EXIF block of about 50 KB (a 30,000-byte maker note and a long comment), 40 KB of XMP, and 600,000 bytes after the picture. It holds 13 EXIF items as Paint.NET stores them and OpenPaintR's own items. Converted back to JPEG before any visit to Paint.NET, Pillow reads the same EXIF fields, and the bytes after the picture are identical.

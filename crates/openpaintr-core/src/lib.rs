@@ -11,11 +11,13 @@ use std::{
 use gfx::blendmode::{BM_OPAC_SHIFT, bm_row_inplace};
 
 mod diagnostic;
+pub mod exif;
 mod job;
 mod layer;
 mod limits;
 mod metadata;
 mod parallel;
+mod pdn_exif;
 mod pdn_io;
 mod pdn_metadata;
 mod pixels;
@@ -404,7 +406,7 @@ impl Document {
     /// Whether a PDN file's items hold information that is not in
     /// [`Self::metadata`], which only PDN files keep.
     pub fn has_unread_pdn_items(&self) -> bool {
-        pdn_metadata::holds_unread(&self.pdn_items)
+        pdn_metadata::holds_unread(&self.pdn_items, &self.metadata.exif)
     }
 
     fn set_color_profile(&mut self, profile: Vec<u8>) {

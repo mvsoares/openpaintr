@@ -1,10 +1,11 @@
 //! How a PDN file holds the metadata it has no place of its own for: items under
 //! names of this program's, whose values are text. The resolution and the color
-//! profile are stored as PDN files do.
+//! profile are stored as PDN files do, and so are the EXIF fields
+//! ([`crate::pdn_exif`]).
 
 use std::{io, ops::Range};
 
-use crate::{Block, BlockFormat, BlockPlace, Metadata, try_vec_with_capacity};
+use crate::{Block, BlockFormat, BlockPlace, Metadata, pdn_exif, try_vec_with_capacity};
 
 const PREFIX: &str = "openpaintr.metadata.";
 const EXIF: &str = "openpaintr.metadata.exif";
@@ -15,22 +16,9 @@ const BLOCKS: &str = "openpaintr.metadata.blocks";
 /// Present while the picture is the one the metadata came with.
 const PICTURE: &str = "openpaintr.metadata.picture";
 const SOURCE: &[u8] = b"source";
-/// The names of the EXIF fields that Paint.NET stores.
-const PAINT_NET_EXIF: &[u8] = b"$exif.tag";
-/// Fields of the resolution, the color profile and space, and the program that
-/// wrote the file, which are read or stated anew.
-const READ_OTHERWISE: [&[u8]; 6] = [
-    b"id=\"40961\"",
-    b"id=\"282\"",
-    b"id=\"283\"",
-    b"id=\"296\"",
-    b"id=\"305\"",
-    b"id=\"34675\"",
-];
-
 const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn base64(bytes: &[u8]) -> io::Result<Vec<u8>> {
+pub(crate) fn base64(bytes: &[u8]) -> io::Result<Vec<u8>> {
     let mut text = try_vec_with_capacity(bytes.len().div_ceil(3) * 4)?;
     for chunk in bytes.chunks(3) {
         let mut group = [0; 3];
@@ -47,7 +35,7 @@ fn base64(bytes: &[u8]) -> io::Result<Vec<u8>> {
     Ok(text)
 }
 
-fn from_base64(text: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn from_base64(text: &[u8]) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(4) {
         return None;
     }
@@ -78,14 +66,14 @@ fn from_base64(text: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// One item: the place of the whole of it, its name, and its value.
-struct Item<'a> {
+pub(crate) struct Item<'a> {
     whole: Range<usize>,
-    name: &'a [u8],
-    value: &'a [u8],
+    pub name: &'a [u8],
+    pub value: &'a [u8],
 }
 
 /// The items of the PDN library's form, up to the first that is cut short.
-fn items(bytes: &[u8]) -> impl Iterator<Item = Item<'_>> {
+pub(crate) fn items(bytes: &[u8]) -> impl Iterator<Item = Item<'_>> {
     let text = |at: usize| -> Option<(&[u8], usize)> {
         let length = u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize;
         let end = at.checked_add(4)?.checked_add(length)?;
@@ -101,7 +89,7 @@ fn items(bytes: &[u8]) -> impl Iterator<Item = Item<'_>> {
     })
 }
 
-fn push(items: &mut Vec<u8>, name: &str, value: &[u8]) {
+pub(crate) fn push(items: &mut Vec<u8>, name: &str, value: &[u8]) {
     for text in [name.as_bytes(), value] {
         items.extend_from_slice(&(text.len() as u32).to_le_bytes());
         items.extend_from_slice(text);
@@ -156,9 +144,23 @@ fn unpack(mut packed: &[u8]) -> Option<Vec<Block>> {
 }
 
 /// Moves this program's items from `stored` into `metadata`, if they are whole
-/// and within the limits; otherwise they stay where they are. The second value
-/// tells whether the picture is the one the metadata came with.
+/// and within the limits; otherwise they stay where they are. Without an EXIF
+/// block of this program's, the fields Paint.NET stores make one, and their items
+/// stay. The second value tells whether the picture is the one the metadata came
+/// with.
 pub(crate) fn take(stored: Vec<u8>, metadata: Metadata) -> (Vec<u8>, Metadata, bool) {
+    let (stored, mut metadata, source) = take_own(stored, metadata);
+    if metadata.exif.is_empty() {
+        let mut with_fields = metadata.clone();
+        with_fields.exif = pdn_exif::block(&stored);
+        if with_fields.check().is_ok() {
+            metadata = with_fields;
+        }
+    }
+    (stored, metadata, source)
+}
+
+fn take_own(stored: Vec<u8>, metadata: Metadata) -> (Vec<u8>, Metadata, bool) {
     let mut found = metadata.clone();
     let mut others = Vec::new();
     let mut source = false;
@@ -198,10 +200,17 @@ pub(crate) fn with(
     source_picture: bool,
 ) -> io::Result<Vec<u8>> {
     let mut all = stored.to_vec();
+    // Fields that Paint.NET's items give are held by them alone.
+    let exif = if metadata.exif == pdn_exif::block(stored) {
+        &[]
+    } else {
+        pdn_exif::add(&mut all, &metadata.exif)?;
+        &metadata.exif[..]
+    };
     let blocks = pack(&metadata.blocks);
     let mut any = false;
     for (name, value) in [
-        (EXIF, &metadata.exif),
+        (EXIF, exif),
         (XMP, &metadata.xmp),
         (IPTC, &metadata.iptc),
         (PHOTOSHOP, &metadata.photoshop),
@@ -220,16 +229,12 @@ pub(crate) fn with(
     Ok(all)
 }
 
-/// Whether the items hold information that other formats would not receive: EXIF
-/// fields stored by Paint.NET, or items of this program's that were not read.
-pub(crate) fn holds_unread(stored: &[u8]) -> bool {
-    items(stored).any(|item| {
-        item.name.starts_with(PREFIX.as_bytes())
-            || item.name.starts_with(PAINT_NET_EXIF)
-                && !READ_OTHERWISE
-                    .iter()
-                    .any(|id| item.value.windows(id.len()).any(|window| window == *id))
-    })
+/// Whether the items hold information that other formats would not receive:
+/// EXIF fields stored by Paint.NET that `exif` lacks, or items of this
+/// program's that were not read.
+pub(crate) fn holds_unread(stored: &[u8], exif: &[u8]) -> bool {
+    items(stored).any(|item| item.name.starts_with(PREFIX.as_bytes()))
+        || pdn_exif::holds_more(stored, exif)
 }
 
 #[cfg(test)]

@@ -373,7 +373,7 @@ State after step 2 of **Color and metadata** (architecture rules in [architectur
 
 | Format | Reads | Writes (options) | Resolution | Metadata kept | Reported when opening |
 | --- | --- | --- | --- | --- | --- |
-| PDN | Layers and their properties | Layers; compression level 1 to 9 | Read and written | Profile; everything else as items of OpenPaintR's; Paint.NET 5.2 kept such items in a [trial](color-metadata-trials.md#paintnet-52-trial) with small values. EXIF fields stored by Paint.NET are not carried to other formats | Nothing |
+| PDN | Layers and their properties | Layers; compression level 1 to 9 | Read and written | Profile; EXIF also as Paint.NET stores it, in both directions; everything else as items of OpenPaintR's. Paint.NET 5.2 kept both kinds of item in a [trial](color-metadata-trials.md#paintnet-52-trial) with small values; large ones are **not yet checked** | Nothing |
 | PNG (`.png`) | 8-bit and 16-bit, palette, gray, transparency; the first image of an animation | 32 bits, 24 bits over white or black, or a 256-color palette; compression | Read and written | Profile, EXIF, XMP, and its other chunks; those unsafe to copy only while the picture is unchanged | Animation; a gray profile |
 | JPEG (`.jpg`, `.jpeg`, `.jpe`, `.jfif`) | RGB, gray, CMYK, progressive; EXIF orientation applied | Quality 1 to 100; chroma 4:2:0 or 4:4:4; background color | Read and written | Profile, EXIF, XMP, IPTC and Photoshop resources, other segments, further pictures, and data after the picture | A gray or CMYK profile |
 | BMP (`.bmp`, `.dib`, `.rle`) | Common bit depths, run-length encoding, files without their file header | 32 or 24 bits; background color | Read and written | None | Nothing |
