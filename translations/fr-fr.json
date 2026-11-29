@@ -130,6 +130,7 @@
   "dimensions": "Dimensions : {0} × {1} px",
   "discard-continue": "Ignorer et continuer",
   "dither": "Tramage",
+  "dithering": "Niveau de tramage",
   "document": "Document",
   "dots": "Points",
   "dotted-line": "En pointillés",

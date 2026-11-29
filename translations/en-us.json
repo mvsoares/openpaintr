@@ -130,6 +130,7 @@
   "dimensions": "Dimensions: {0} × {1} px",
   "discard-continue": "Discard and continue",
   "dither": "Dithering",
+  "dithering": "Dithering level",
   "document": "Document",
   "dots": "Dots",
   "dotted-line": "Dotted",

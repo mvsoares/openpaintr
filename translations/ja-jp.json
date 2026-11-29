@@ -130,6 +130,7 @@
   "dimensions": "寸法: {0} × {1} px",
   "discard-continue": "破棄して続行",
   "dither": "ディザリング",
+  "dithering": "ディザのレベル",
   "document": "ドキュメント",
   "dots": "ドット",
   "dotted-line": "点線",

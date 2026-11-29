@@ -354,18 +354,32 @@ The screenshot shows 13 format families and 24 extensions. **All Image Types** i
 | Family | Extensions shown | OpenPaintR today |
 | --- | --- | --- |
 | Paint.NET | `.pdn` | Reads and writes layers |
-| PNG | `.png` | Imports static PNG and exports the composite |
-| JPEG | `.jpg`, `.jpeg`, `.jpe`, `.jfif`, `.exif` | Planned for phase 4 |
+| PNG | `.png` | Reads and writes (see the matrix) |
+| JPEG | `.jpg`, `.jpeg`, `.jpe`, `.jfif`, `.exif` | Reads and writes; the `.exif` extension is not offered |
 | JPEG XL | `.jxl` | Planned for phase 4 |
 | AV1 (AVIF) | `.avif` | Planned for phase 4 |
 | HEIC | `.heic`, `.heif`, `.hif` | Planned for phase 4 |
 | WebP | `.webp` | Planned for phase 4 |
 | DirectDraw Surface (DDS) | `.dds` | Planned for phase 4 |
-| TIFF | `.tiff`, `.tif` | Planned for phase 4 |
-| GIF | `.gif` | Planned for phase 4 |
-| BMP | `.bmp`, `.dib`, `.rle` | Planned for phase 4 |
-| TGA | `.tga` | Planned for phase 4 |
+| TIFF | `.tiff`, `.tif` | Reads the first page; writes |
+| GIF | `.gif` | Reads the first frame; writes |
+| BMP | `.bmp`, `.dib`, `.rle` | Reads and writes |
+| TGA | `.tga` | Reads and writes |
 | JPEG XR | `.jxr`, `.wdp`, `.wmp` | Planned for phase 4 |
+
+### Format support matrix
+
+State after the **Common formats** steps (architecture rules in [architecture.md](architecture.md); design and library evaluation in the [common formats design](common-formats-design.md)). Every format except PDN holds one image, so a save merges the visible layers. Color profiles and EXIF data other than the orientation are not read or written yet. Image files written in each option were read back with Pillow; opening them in Paint.NET 5.2 is **pending** the project owner's check.
+
+| Format | Reads | Writes (options) | Resolution | Reported when opening |
+| --- | --- | --- | --- | --- |
+| PDN | Layers and their properties | Layers; compression level 1 to 9 | Read and written | Nothing |
+| PNG (`.png`) | 8-bit and 16-bit, palette, gray, transparency; the first image of an animation | 32 bits, 24 bits over white or black, or a 256-color palette; compression | Read, not written | Animation |
+| JPEG (`.jpg`, `.jpeg`, `.jpe`, `.jfif`) | RGB, gray, CMYK, progressive; EXIF orientation applied | Quality 1 to 100; chroma 4:2:0 or 4:4:4; background color | Read and written | Nothing |
+| BMP (`.bmp`, `.dib`, `.rle`) | Common bit depths, run-length encoding, files without their file header | 32 or 24 bits; background color | Read and written | Nothing |
+| TGA (`.tga`, by extension) | True color, gray, palette, run-length encoding | 32 or 24 bits; run-length encoding; background color | Not kept | Nothing |
+| TIFF (`.tif`, `.tiff`) | The first page: RGB, gray, palette, CMYK, 16 bits, fax and common compressions; orientation applied. Floating point is refused | No compression, LZW, Deflate, or PackBits | Read and written | Other pages, reduced depth |
+| GIF (`.gif`) | The first frame, interlace, transparency | 256 colors; dithering level; transparency threshold | Not kept | Animation |
 
 ### Photoshop PSD
 

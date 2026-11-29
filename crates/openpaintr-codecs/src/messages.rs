@@ -47,6 +47,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_label_of_every_format_is_translated() {
+        let catalog: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(include_str!("../../../translations/en-us.json"))
+                .expect("valid catalog");
+        for codec in crate::Registry::builtin().codecs() {
+            let mut keys = vec![codec.format().name_key];
+            for spec in codec.options() {
+                keys.push(spec.label_key);
+                keys.extend(spec.heading_key);
+                if let crate::OptionKind::Choice { choices, .. } = spec.kind {
+                    keys.extend(choices.iter().map(|choice| choice.label_key));
+                }
+            }
+            for key in keys {
+                assert!(catalog.contains_key(key), "{}: {key}", codec.format().id);
+            }
+        }
+    }
+
+    #[test]
     fn fallback_messages_match_the_english_catalog() {
         let catalog: std::collections::BTreeMap<String, String> =
             serde_json::from_str(include_str!("../../../translations/en-us.json"))

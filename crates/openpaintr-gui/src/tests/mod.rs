@@ -129,6 +129,7 @@ fn png_with(depth: PngDepth, compression: PngCompression) -> SaveFormat {
 mod credits;
 mod driver;
 mod extension;
+mod formats;
 mod golden_files;
 mod golden_gradient;
 mod golden_history;

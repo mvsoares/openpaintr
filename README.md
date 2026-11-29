@@ -18,7 +18,7 @@ The Layers panel lets you add, delete, duplicate, merge down, reorder by draggin
 
 After clicking the Layers panel, press **Insert** to create a transparent layer directly above the selected layer or **Delete** to remove the selected layer. The document keeps at least one layer. With focus on the canvas, **Delete** erases the selection.
 
-Use **Salvar** (`Ctrl+S`) and **Salvar como** (`Ctrl+Shift+S`) to save layered PDN files atomically. PDN retains RGBA pixels, layer order, names, visibility, opacity, and blend modes. **Exportar PNG** (Export PNG) writes the visible composition to a new file and offers a preview, bit depth, and compression options. An asterisk marks documents with unsaved changes. Closing a tab or the application prompts for confirmation before discarding changes. File dialogs use the Linux desktop portal.
+Use **Salvar** (`Ctrl+S`) and **Salvar como** (`Ctrl+Shift+S`) to save layered PDN files atomically. PDN retains RGBA pixels, layer order, names, visibility, opacity, and blend modes. **Export** writes the visible composition to a PNG, JPEG, BMP, TGA, TIFF, or GIF file and offers a preview, bit depth, and compression options. An asterisk marks documents with unsaved changes. Closing a tab or the application prompts for confirmation before discarding changes. File dialogs use the Linux desktop portal.
 
 ### Painting and selection
 
@@ -103,12 +103,12 @@ Use a new output path for each run. The CLI preserves existing files.
 
 ### Command line
 
-The commands inspect and edit images without opening the editor. They run the same operations as the interface. An input is recognized by its contents, whatever its name, and the extension of an output chooses its format. A PDN output keeps the layers, and a PNG output merges the visible ones. Run `openpaintr --help` or `openpaintr <command> --help` for every option.
+The commands inspect and edit images without opening the editor. They run the same operations as the interface. An input is recognized by its contents, whatever its name, and the extension of an output chooses its format. A PDN output keeps the layers; other formats merge the visible ones. Run `openpaintr --help` or `openpaintr <command> --help` for every option.
 
 | Command | What it does |
 | --- | --- |
 | `info [--json] <input>` | Shows the dimensions, resolution (DPI), and each layer's name, visibility, opacity (0 to 255), and blend mode, from bottom to top |
-| `convert <input> <output>` | Converts between PNG and PDN |
+| `convert <input> <output>` | Converts between the supported formats |
 | `flatten <input> <output>` | Merges the visible layers into one |
 | `resize --width <px> --height <px> [--method nearest\|antialiased\|bilinear] <input> <output>` | Scales the image. With one of the two sizes, it keeps the proportions. The default method is `antialiased` |
 | `canvas-size --width <px> --height <px> [--anchor <anchor>] <input> <output>` | Changes the canvas without scaling. A missing size stays. Anchors are `top-left`, `top`, `top-right`, `left`, `center` (default), `right`, `bottom-left`, `bottom`, and `bottom-right` |
@@ -121,7 +121,7 @@ The commands inspect and edit images without opening the editor. They run the sa
 
 Save options follow `--option name=value`, once for each, as `formats` lists them, for example `--option compression=high`. When an input or an output cannot keep something, such as the layers or further frames, a warning says so on the standard error output; `png` and `pdn` give none.
 
-To process several files, replace the output with `--out-dir <directory>` and list the inputs. Each output takes the name of its input and its format, or the one in `--format png|pdn`; `export-layer` writes PNG by default. The directory must exist. A file that fails is reported, and the others are still processed.
+To process several files, replace the output with `--out-dir <directory>` and list the inputs. Each output takes the name of its input and its format, or the one given with `--format`; `export-layer` writes PNG by default. The directory must exist. A file that fails is reported, and the others are still processed.
 
 ```sh
 openpaintr resize --width 800 --out-dir small photos/*.png
@@ -131,7 +131,7 @@ Each output is written in one step, so it appears complete or not at all, and th
 
 Image rows are processed on several threads through the default `parallel` feature. Results do not depend on the number of threads; set `RAYON_NUM_THREADS` to limit it.
 
-The `png` crate reads and writes PNGs. Static PNG import creates one 8-bit RGBA raster layer. PNG export flattens the visible layers into a single image and preserves transparency. Animated PNG (APNG) is pending.
+PNG goes through the `png` crate, and JPEG, BMP, TGA, TIFF, and GIF through the JFLib codecs, pinned to one version. These formats hold one image: opening them creates one 8-bit RGBA layer, and exporting them merges the visible layers. The [support matrix](docs/roadmap.md#format-support-matrix) lists what each reads, writes, and cannot keep. Run `openpaintr formats` for the save options.
 
 The `jflib-img-pdn` crate reads and writes layered Paint.NET documents. OpenPaintR preserves layer order, names, visibility, opacity, blend modes, and the ICC profile, resolution, and document and layer metadata supported by the codec. PSD support is planned, with Adobe Photoshop as the compatibility reference.
 

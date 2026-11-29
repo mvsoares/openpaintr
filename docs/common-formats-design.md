@@ -1,6 +1,6 @@
 # Common formats: proposal
 
-Status: **approved by the project owner**, with the recommended answers to the four questions below and one addition: an **About** menu item opening a **Credits** window, which describes what OpenPaintR uses, lists the licenses involved, and links to them in the web browser (part of step 1, with the license entries).
+Status: **implemented, awaiting the project owner's tests**; [what differs](#what-differs-from-this-design) is at the end. Approved by the project owner, with the recommended answers to the four questions below and one addition: an **About** menu item opening a **Credits** window, which describes what OpenPaintR uses, lists the licenses involved, and links to them in the web browser (part of step 1, with the license entries).
 
 The roadmap's [Common formats](roadmap.md#phase-4--color-formats-desktop-integration-and-performance) item adds JPEG, BMP, GIF, TGA, and TIFF, completes the PNG options, and defines how animations are handled. Each format becomes a codec in the [format registry](codec-design.md).
 
@@ -111,3 +111,13 @@ Each step is offered for testing on its own.
 | 2 | Allow the `IJG` and `libtiff` licenses for those two crates, with a notices file? | Yes, if the answer to 1 is JFLib |
 | 3 | An animated PNG is refused today. Open its first image with a warning, like GIF? | Yes |
 | 4 | Is the per-format behavior and the delivery order acceptable? | Yes |
+
+## What differs from this design
+
+- The command for exporting is named **Export…**, since it now covers several formats. The command line no longer lists the accepted extensions when an output has another one; it points to `openpaintr formats`.
+- Bitmaps without their file header (`.dib`) are completed by OpenPaintR, because the library does not read them.
+- The libraries' own defaults apply to TIFF output with few colors, which is stored with a palette; transparency is kept.
+- Pasted JPEG files now follow their orientation.
+- A PNG saved with a palette keeps only opaque and transparent colors, even when the image has few colors.
+- Damaged files are tested with 3,000 fixed alterations of the reference files for each format, not with coverage-guided fuzzing.
+

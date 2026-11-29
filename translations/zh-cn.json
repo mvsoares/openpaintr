@@ -130,6 +130,7 @@
   "dimensions": "尺寸：{0} × {1} 像素",
   "discard-continue": "放弃并继续",
   "dither": "抖动",
+  "dithering": "抖动级别",
   "document": "文档",
   "dots": "圆点",
   "dotted-line": "点线",
