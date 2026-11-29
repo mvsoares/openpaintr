@@ -1,7 +1,7 @@
 //! Pins what opening, importing, saving, and exporting do in the interface
 //! before architecture plan item 6.6 puts every format behind a registry.
 
-use crate::file_actions::{chosen_save_path, open_filters};
+use crate::file_actions::{chosen_save_path, filter_patterns, open_filters};
 
 use super::*;
 
@@ -172,6 +172,15 @@ fn file_choices_are_as_before() -> io::Result<()> {
     }
     assert_eq!(results, CHOICES, "behavior changed; actual:\n{results}");
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn file_dialogs_list_extensions_in_either_case() {
+    assert_eq!(
+        filter_patterns(&["jpg", "JPEG", "mp4"]),
+        ["[jJ][pP][gG]", "[jJ][pP][eE][gG]", "[mM][pP]4"]
+    );
 }
 
 /// The text of each save dialog, top to bottom and left to right.

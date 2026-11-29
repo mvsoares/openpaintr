@@ -35,12 +35,34 @@ pub(super) fn open_filters(formats: &Registry) -> Vec<(&str, Vec<&str>)> {
         .collect()
 }
 
+/// The extensions as a file dialog filter takes them. The desktop portal and
+/// GTK match their patterns case by case, so each letter stands for both cases:
+/// `PHOTO.JPG` is listed with the `jpg` files.
+pub(super) fn filter_patterns(extensions: &[&str]) -> Vec<String> {
+    let any_case = |extension: &&str| {
+        if !cfg!(target_os = "linux") {
+            return (*extension).to_owned();
+        }
+        extension
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphabetic() {
+                    format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase())
+                } else {
+                    c.to_string()
+                }
+            })
+            .collect()
+    };
+    extensions.iter().map(any_case).collect()
+}
+
 pub(super) fn pick_image_file(formats: &Registry, title: &str) -> Option<PathBuf> {
     open_filters(formats)
         .into_iter()
         .fold(
             FileDialog::new().set_title(title),
-            |dialog, (label, extensions)| dialog.add_filter(label, &extensions),
+            |dialog, (label, extensions)| dialog.add_filter(label, &filter_patterns(&extensions)),
         )
         .pick_file()
 }
@@ -242,7 +264,7 @@ impl App {
             .iter()
             .fold(FileDialog::new().set_title(title), |dialog, codec| {
                 let format = codec.format();
-                dialog.add_filter(tr(format.name_key), format.extensions)
+                dialog.add_filter(tr(format.name_key), &filter_patterns(format.extensions))
             });
         let Some(path) = dialog.set_file_name(format!("{base}.{first}")).save_file() else {
             return;

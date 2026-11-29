@@ -1,6 +1,7 @@
 //! The drop-down color picker below the color ribbon.
 
 use crate::colors::PaletteAction;
+use crate::file_actions::filter_patterns;
 use crate::i18n::text as tr;
 use crate::theme::CARD_CORNER_RADIUS;
 use crate::{App, Tool, colors, i18n};
@@ -71,7 +72,7 @@ impl App {
             PaletteAction::SavePalette => {
                 if let Some(mut path) = FileDialog::new()
                     .set_title(tr("save-file"))
-                    .add_filter(tr("paint-net-palette"), &["txt"])
+                    .add_filter(tr("paint-net-palette"), &filter_patterns(&["txt"]))
                     .set_file_name(i18n::logical_text("palette-export-name"))
                     .save_file()
                 {
@@ -85,7 +86,7 @@ impl App {
             PaletteAction::LoadPalette => {
                 if let Some(path) = FileDialog::new()
                     .set_title(tr("load-file"))
-                    .add_filter(tr("paint-net-palette"), &["txt"])
+                    .add_filter(tr("paint-net-palette"), &filter_patterns(&["txt"]))
                     .pick_file()
                 {
                     let res = self.palette.load_from(&path);
