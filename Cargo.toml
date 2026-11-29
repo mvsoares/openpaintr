@@ -42,6 +42,11 @@ wayland-client = { version = "0.31.15", features = ["system"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 url = "2.5"
 
+# One unit per crate: split further, the compiler's layout alone made some frames
+# up to 30% slower (see the roadmap's copy-on-write measurements).
+[profile.release]
+codegen-units = 1
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
