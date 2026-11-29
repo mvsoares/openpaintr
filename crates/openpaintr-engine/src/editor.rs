@@ -762,6 +762,12 @@ impl Editor {
         self.saved_revision = self.revision;
     }
 
+    /// Notes that no file holds the document as it is, even if it was saved
+    /// before: its latest file does not keep all of it.
+    pub fn mark_not_kept(&mut self) {
+        self.saved_revision = u64::MAX;
+    }
+
     pub fn mark_new_content(&mut self) {
         self.revision = self.next_revision;
         self.next_revision += 1;

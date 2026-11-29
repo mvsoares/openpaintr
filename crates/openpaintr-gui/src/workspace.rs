@@ -13,6 +13,7 @@ use eframe::egui;
 use eframe::egui::{Color32, PointerButton, Rect, RichText, TextureHandle, Vec2, pos2, vec2};
 use openpaintr_core::Document;
 use openpaintr_core::LayerMeta;
+use openpaintr_engine::files::SaveFormat;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy)]
@@ -35,6 +36,9 @@ pub(super) struct PendingClose {
     pub(super) scope: CloseScope,
     pub(super) tab_index: usize,
     pub(super) waiting_save_dialog: bool,
+    /// The document's file does not keep all of it: saving means choosing a
+    /// format that does.
+    pub(super) needs_document: bool,
 }
 
 pub(super) struct SelectionGesture {
@@ -59,7 +63,10 @@ pub(super) struct PanGesture {
 pub(super) struct DocumentTab {
     pub(super) editor: Editor,
     pub(super) name: String,
+    /// The file that **Save** writes.
     pub(super) project_path: Option<PathBuf>,
+    /// How that file was last saved from here; `None` until it is.
+    pub(super) save_options: Option<SaveFormat>,
     pub(super) zoom: Option<f32>,
     pub(super) display_zoom: f32,
     pub(super) view: View,
@@ -210,15 +217,22 @@ impl App {
         }
     }
 
+    /// Asks about the unsaved changes of a tab before closing it.
+    fn ask_to_close(&mut self, scope: CloseScope, tab_index: usize) {
+        let needs_document = !self.file_keeps(&self.tabs[tab_index]);
+        self.pending_close = Some(PendingClose {
+            scope,
+            tab_index,
+            waiting_save_dialog: false,
+            needs_document,
+        });
+    }
+
     pub(super) fn begin_close_flow(&mut self, ctx: &egui::Context, scope: CloseScope) {
         match scope {
             CloseScope::Single => {
                 if self.tab().editor.has_unsaved_edits() {
-                    self.pending_close = Some(PendingClose {
-                        scope,
-                        tab_index: self.active_tab,
-                        waiting_save_dialog: false,
-                    });
+                    self.ask_to_close(scope, self.active_tab);
                 } else {
                     self.close_tab_at(self.active_tab);
                 }
@@ -230,11 +244,7 @@ impl App {
                     .position(|tab| tab.editor.has_unsaved_edits())
                 {
                     self.switch_tab(dirty_idx);
-                    self.pending_close = Some(PendingClose {
-                        scope,
-                        tab_index: dirty_idx,
-                        waiting_save_dialog: false,
-                    });
+                    self.ask_to_close(scope, dirty_idx);
                 } else {
                     self.finish_empty_close(ctx, scope);
                 }
@@ -483,6 +493,7 @@ impl DocumentTab {
             editor: Editor::with_names(document, translated_layer_names()),
             name,
             project_path,
+            save_options: None,
             zoom: None,
             display_zoom: 1.0,
             view: View::default(),

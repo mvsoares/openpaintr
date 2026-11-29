@@ -22,6 +22,8 @@ pub struct Opened {
     pub document: Document,
     /// Whether the format keeps documents, so that the file can be saved back.
     pub project: bool,
+    /// The identifier of the format that read the file.
+    pub format: String,
     /// What the file held that the document does not.
     pub losses: Vec<Loss>,
 }
@@ -40,6 +42,7 @@ pub fn read_document_with(registry: &Registry, path: &Path, job: &Job) -> io::Re
     Ok(Opened {
         document: decoded.document,
         project: codec.format().keeps_document(),
+        format: codec.format().id.to_owned(),
         losses: decoded.losses,
     })
 }

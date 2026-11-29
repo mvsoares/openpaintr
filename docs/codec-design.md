@@ -232,6 +232,8 @@ The clipboard keeps reading copied files with its current library until the regi
 
 Question 2 accepts the two behaviors that change.
 
+The project owner later changed the answer to question 3: **Save As** offers every writable format, and what a file does not keep leaves the document unsaved ([common formats design](common-formats-design.md#save-as-in-every-format)).
+
 ## What differs from this design
 
 - Options have no visibility rule yet: no format needs one. They gained an optional heading, which the PDN compression level uses, and colors are opaque.

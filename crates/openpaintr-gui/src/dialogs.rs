@@ -1,3 +1,4 @@
+use super::file_actions::SaveAim;
 use super::file_actions::new_document;
 use super::i18n::text as tr;
 use super::storage::{
@@ -172,6 +173,8 @@ pub struct SaveOptionsDialog {
     pub format: SaveFormat,
     pub needs_overwrite_confirm: bool,
     pub overwrite_confirmed: bool,
+    /// Whether the file becomes the document's, rather than a copy of it.
+    pub for_document: bool,
     /// The document as it was when the dialog opened; nothing edits it while
     /// the dialog is up.
     snapshot: Option<Arc<Document>>,
@@ -204,6 +207,7 @@ impl SaveOptionsDialog {
             format,
             needs_overwrite_confirm,
             overwrite_confirmed: !needs_overwrite_confirm,
+            for_document: false,
             snapshot,
             generation: 0,
             changed_at: None,
@@ -212,6 +216,7 @@ impl SaveOptionsDialog {
             preview: None,
             error,
         };
+        dialog.for_document = dialog.is_project();
         dialog.start_estimate(ctx);
         dialog
     }
@@ -299,7 +304,7 @@ impl SaveOptionsDialog {
         let response = modal(ctx, "save_options").show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 40.0).clamp(320.0, 480.0));
             let format = self.format.codec.format();
-            let key = if format.keeps_document() {
+            let key = if self.for_document {
                 "save-format-title"
             } else {
                 "export-format-title"
@@ -511,11 +516,18 @@ impl App {
             let scope = pending.scope;
             let tab_index = pending.tab_index;
             let doc_name = self.tabs[tab_index].title();
+            let needs_document = pending.needs_document;
             let response = modal(ctx, "discard").show(ctx, |ui| {
                 ui.heading(i18n::format("save-changes", &[&doc_name]));
+                let save = if needs_document {
+                    ui.label(tr("close-not-kept"));
+                    tr("save-as-document")
+                } else {
+                    tr("save-continue")
+                };
                 ui.horizontal(|ui| {
                     (
-                        ui.button(tr("save-continue")).clicked(),
+                        ui.button(save).clicked(),
                         ui.button(tr("discard-continue")).clicked(),
                         ui.button(tr("cancel")).clicked(),
                     )
@@ -528,7 +540,14 @@ impl App {
                 self.advance_close_flow(ctx, scope, tab_index);
             } else if save {
                 self.switch_tab(tab_index);
-                if self.save_project(ctx, false) {
+                let saved = if needs_document {
+                    self.flush_edits();
+                    self.prompt_save_options(ctx, SaveAim::Document);
+                    false
+                } else {
+                    self.save_project(ctx, false)
+                };
+                if saved {
                     self.pending_close = None;
                     self.advance_close_flow(ctx, scope, tab_index);
                 } else if self.save_dialog.is_some()
@@ -555,26 +574,17 @@ impl App {
                     }
                 }
                 SaveDialogAction::Save => {
-                    let result = dialog.write_to_disk();
-                    let ok = result.is_ok();
-                    let is_project = dialog.is_project();
-                    let path = dialog.path;
-                    if ok && is_project {
-                        self.mark_project_saved(path, true);
-                    }
-                    self.report(
-                        result,
-                        if is_project {
-                            tr("project-saved")
-                        } else {
-                            tr("png-exported")
-                        },
-                    );
+                    let ok = self.confirm_save(dialog);
                     if let Some(pending) = self.pending_close.take()
                         && ok
                         && pending.waiting_save_dialog
                     {
-                        self.advance_close_flow(ctx, pending.scope, pending.tab_index);
+                        // A save that left something out is asked about again.
+                        if self.tabs[pending.tab_index].editor.has_unsaved_edits() {
+                            self.begin_close_flow(ctx, pending.scope);
+                        } else {
+                            self.advance_close_flow(ctx, pending.scope, pending.tab_index);
+                        }
                     }
                 }
             }

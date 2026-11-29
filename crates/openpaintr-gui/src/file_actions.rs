@@ -3,9 +3,10 @@
 use super::dialogs::SaveOptionsDialog;
 use super::i18n::text as tr;
 use super::widgets::max_texture_side;
+use super::workspace::DocumentTab;
 use super::{App, i18n, storage};
 use eframe::egui;
-use openpaintr_codecs::{Codec, Loss, Registry, unsupported_format};
+use openpaintr_codecs::{Codec, Loss, Options, Registry, keeps, unsupported_format};
 use openpaintr_core::{Document, Pixel};
 pub(super) use openpaintr_engine::files::has_extension;
 use openpaintr_engine::files::{self, Opened, SaveFormat};
@@ -70,6 +71,37 @@ pub(super) fn save_formats(formats: &Registry, project: bool) -> impl Iterator<I
         .filter(move |codec| codec.format().keeps_document() == project)
 }
 
+/// What a save is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SaveAim {
+    /// The document gets a new file, in any format.
+    SaveAs,
+    /// The document gets a new file that keeps all of it.
+    Document,
+    /// A copy in a format that does not keep documents; nothing else changes.
+    Export,
+}
+
+/// The formats offered for `aim`: those that keep documents first.
+pub(super) fn offered_formats(formats: &Registry, aim: SaveAim) -> Vec<&dyn Codec> {
+    let keeping = save_formats(formats, true);
+    match aim {
+        SaveAim::SaveAs => keeping.chain(save_formats(formats, false)).collect(),
+        SaveAim::Document => keeping.collect(),
+        SaveAim::Export => save_formats(formats, false).collect(),
+    }
+}
+
+/// The writable format that the name of `path` asks for.
+fn named_format<'a>(formats: &'a Registry, path: &Path) -> Option<&'a dyn Codec> {
+    formats.writable().find(|codec| {
+        let extensions = codec.format().extensions;
+        extensions
+            .iter()
+            .any(|extension| has_extension(path, extension))
+    })
+}
+
 /// The format of the project file at `path`: that of its name if it keeps
 /// documents, and otherwise the first that does.
 fn project_format(formats: &Registry, path: &Path) -> io::Result<SaveFormat> {
@@ -115,6 +147,7 @@ pub(super) fn display_name(path: &Path) -> String {
         .into_owned()
 }
 
+#[cfg(test)]
 pub(super) fn write_project_atomically(
     formats: &Registry,
     document: &Document,
@@ -126,33 +159,77 @@ pub(super) fn write_project_atomically(
 }
 
 impl App {
-    pub(super) fn mark_project_saved(&mut self, path: PathBuf, update_project_path: bool) {
-        let tab = self.tab_mut();
-        tab.name = display_name(&path);
-        if update_project_path {
-            tab.project_path = Some(path.clone());
-        }
-        tab.editor.mark_saved();
-        self.recent.push(path);
+    /// Whether the file that **Save** writes for `tab` keeps all of its
+    /// document. A tab without a file has none that does not.
+    pub(super) fn file_keeps(&self, tab: &DocumentTab) -> bool {
+        let Some(path) = &tab.project_path else {
+            return true;
+        };
+        let Some(codec) = named_format(&self.formats, path) else {
+            return true;
+        };
+        let defaults;
+        let options = match &tab.save_options {
+            Some(format) if format.codec.format().id == codec.format().id => &format.options,
+            _ => {
+                defaults = Options::defaults(codec.options());
+                &defaults
+            }
+        };
+        // If it cannot be told, the document is offered a file that keeps it.
+        keeps(codec, &tab.editor.document, options).unwrap_or(false)
     }
 
-    /// Asks where to save, as a project or an export, and opens the options of
-    /// the chosen format. `bad_ext_key` is the complaint about another
-    /// extension when one format is offered.
-    pub(super) fn prompt_save_options(
-        &mut self,
-        ctx: &egui::Context,
-        title: &str,
-        project: bool,
-        bad_ext_key: &str,
-    ) {
+    /// Notes that the active document was saved to `path` in `format`, and
+    /// tells whether that file keeps all of it.
+    pub(super) fn document_saved(&mut self, path: PathBuf, format: SaveFormat) -> bool {
+        let tab = self.tab_mut();
+        let kept = keeps(&*format.codec, &tab.editor.document, &format.options).unwrap_or(false);
+        tab.name = display_name(&path);
+        tab.project_path = Some(path.clone());
+        tab.save_options = Some(format);
+        if kept {
+            tab.editor.mark_saved();
+        } else {
+            tab.editor.mark_not_kept();
+        }
+        self.recent.push(path);
+        kept
+    }
+
+    /// Reports a save of the active document.
+    pub(super) fn report_save(&mut self, kept: bool, keeps_document: bool) {
+        let key = if keeps_document {
+            "project-saved"
+        } else if kept {
+            "file-saved"
+        } else {
+            "file-saved-flat"
+        };
+        self.report(Ok(()), tr(key));
+    }
+
+    /// Asks where to save for `aim`, and opens the options of the chosen format.
+    pub(super) fn prompt_save_options(&mut self, ctx: &egui::Context, aim: SaveAim) {
+        let title = match aim {
+            SaveAim::Export => tr("export-image"),
+            SaveAim::SaveAs | SaveAim::Document => tr("save-as"),
+        };
         let base = Path::new(self.tab().title())
             .file_stem()
             .and_then(|stem| stem.to_str())
             .unwrap_or_else(|| self.tab().title())
             .to_owned();
         let formats = Arc::clone(&self.formats);
-        let offered: Vec<_> = save_formats(&formats, project).collect();
+        let mut offered = offered_formats(&formats, aim);
+        // The format of the document's file is proposed again.
+        if aim == SaveAim::SaveAs
+            && let Some(path) = &self.tab().project_path
+            && let Some(current) = named_format(&formats, path)
+        {
+            let id = current.format().id;
+            offered.sort_by_key(|codec| codec.format().id != id);
+        }
         let extensions: Vec<_> = offered
             .iter()
             .flat_map(|codec| codec.format().extensions.iter().copied())
@@ -178,23 +255,48 @@ impl App {
             Some((formats.shared(codec.format().id)?, path, needs_confirm))
         });
         let Some((codec, path, needs_confirm)) = chosen else {
-            let message = if offered.len() == 1 {
-                tr(bad_ext_key).to_owned()
-            } else {
-                let endings: Vec<_> = extensions.iter().map(|ext| format!(".{ext}")).collect();
-                i18n::format("use-extension", &[&endings.join(", ")])
-            };
+            let endings: Vec<_> = extensions.iter().map(|ext| format!(".{ext}")).collect();
+            let message = i18n::format("use-extension", &[&endings.join(", ")]);
             let error = io::Error::new(io::ErrorKind::InvalidInput, message);
             self.report(Err(error), "");
             return;
         };
-        self.save_dialog = Some(SaveOptionsDialog::new(
+        self.open_save_options(ctx, path, SaveFormat::of(codec), needs_confirm, aim);
+    }
+
+    fn open_save_options(
+        &mut self,
+        ctx: &egui::Context,
+        path: PathBuf,
+        format: SaveFormat,
+        needs_confirm: bool,
+        aim: SaveAim,
+    ) {
+        let mut dialog = SaveOptionsDialog::new(
             path,
-            SaveFormat::of(codec),
+            format,
             needs_confirm,
             &self.tab().editor.document,
             ctx,
-        ));
+        );
+        dialog.for_document = aim != SaveAim::Export;
+        self.save_dialog = Some(dialog);
+    }
+
+    /// Writes the file of a confirmed save dialog; returns whether it was.
+    pub(super) fn confirm_save(&mut self, dialog: SaveOptionsDialog) -> bool {
+        let result = dialog.write_to_disk();
+        let ok = result.is_ok();
+        if !ok {
+            self.report(result, "");
+        } else if dialog.for_document {
+            let keeps_document = dialog.is_project();
+            let kept = self.document_saved(dialog.path, dialog.format);
+            self.report_save(kept, keeps_document);
+        } else {
+            self.report(result, tr("file-exported"));
+        }
+        ok
     }
 
     pub(super) fn open_path(&mut self, ctx: &egui::Context, path: PathBuf) {
@@ -202,6 +304,7 @@ impl App {
             let Opened {
                 document,
                 project,
+                format,
                 losses,
             } = open_document(&self.formats, &path)?;
             let (width, height) = document.dimensions();
@@ -210,7 +313,11 @@ impl App {
                 return Err(io::Error::other(i18n::format("canvas-limit", &[&limit])));
             }
             let name = display_name(&path);
-            let stored_path = project.then(|| path.clone());
+            // A file is saved back to when it keeps documents, or when its
+            // name says what it holds and nothing of it was left out.
+            let named =
+                named_format(&self.formats, &path).is_some_and(|codec| codec.format().id == format);
+            let stored_path = (project || (named && losses.is_empty())).then(|| path.clone());
             self.recent.push(path);
             self.open_in_new_tab(document, name, stored_path);
             Ok(losses)
@@ -254,24 +361,63 @@ impl App {
         }
     }
 
+    /// **Save** and **Save As**. Returns whether the document was saved at
+    /// once; otherwise a dialog may be open.
+    ///
+    /// **Save** writes at once to a file that keeps documents, or to one saved
+    /// from here whose options still keep all of the document. Otherwise it
+    /// shows the options and what would be lost before replacing the file.
     pub(super) fn save_project(&mut self, ctx: &egui::Context, save_as: bool) -> bool {
         self.flush_edits();
-        if !save_as && let Some(path) = self.tab().project_path.clone() {
-            let document = &self.tab().editor.document;
-            let result = write_project_atomically(&self.formats, document, &path, true);
-            let saved = result.is_ok();
-            if saved {
-                self.mark_project_saved(path, false);
+        let Some(path) = self.tab().project_path.clone().filter(|_| !save_as) else {
+            self.prompt_save_options(ctx, SaveAim::SaveAs);
+            return false;
+        };
+        let tab = self.tab();
+        let chosen = tab.save_options.clone();
+        let format = match named_format(&self.formats, &path) {
+            Some(codec) if !codec.format().keeps_document() => {
+                let id = codec.format().id;
+                let saved = chosen.filter(|format| format.codec.format().id == id);
+                let silent = saved.as_ref().is_some_and(|format| {
+                    let document = &tab.editor.document;
+                    keeps(codec, document, &format.options).unwrap_or(false)
+                });
+                let format = saved.or_else(|| self.formats.shared(id).map(SaveFormat::of));
+                match format {
+                    Some(format) if silent => Ok(format),
+                    Some(format) => {
+                        self.open_save_options(ctx, path, format, true, SaveAim::SaveAs);
+                        return false;
+                    }
+                    None => Err(unsupported_format()),
+                }
             }
-            self.report(result, tr("project-saved"));
-            return saved;
+            _ => chosen
+                .filter(|format| format.codec.format().keeps_document())
+                .map_or_else(|| project_format(&self.formats, &path), Ok),
+        };
+        let result = format.and_then(|format| {
+            let document = &self.tab().editor.document;
+            storage::atomic_write_bytes(&path, &format.encode(document)?, true)?;
+            Ok(format)
+        });
+        match result {
+            Ok(format) => {
+                let keeps_document = format.codec.format().keeps_document();
+                let kept = self.document_saved(path, format);
+                self.report_save(kept, keeps_document);
+                true
+            }
+            Err(error) => {
+                self.report(Err(error), "");
+                false
+            }
         }
-        self.prompt_save_options(ctx, tr("save-as"), true, "use-pdn");
-        false
     }
 
     pub(super) fn export(&mut self, ctx: &egui::Context) {
         self.flush_edits();
-        self.prompt_save_options(ctx, tr("export-image"), false, "use-png");
+        self.prompt_save_options(ctx, SaveAim::Export);
     }
 }

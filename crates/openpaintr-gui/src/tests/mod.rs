@@ -142,6 +142,7 @@ mod layout;
 mod perf_baseline;
 mod performance;
 mod persistence;
+mod save_as;
 mod selection;
 mod text_placement;
 mod tools;

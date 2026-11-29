@@ -67,12 +67,8 @@ fn every_format_shows_its_dialog_saves_and_reopens() -> io::Result<()> {
             driver.app.notice
         );
         assert_eq!(driver.app.tab().editor.document.dimensions(), (20, 12));
-        assert_eq!(
-            driver.app.tab().project_path.is_some(),
-            format.keeps_document(),
-            "{}",
-            format.id
-        );
+        // Save writes back to the file opened.
+        assert!(driver.app.tab().project_path.is_some(), "{}", format.id);
     }
     Ok(())
 }

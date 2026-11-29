@@ -247,12 +247,12 @@ fn save_dialogs_show_the_same_controls() -> io::Result<()> {
 const OPENING: &str = "\
 open broken.png: tabs=1 name=\"\" project=None unsaved=false size=(8, 8) layers=[\"Background\"] recent=None notice=Some((\"Unsupported file format.\", true))\n\
 open work.pdn: tabs=1 name=\"work.pdn\" project=Some(\"work.pdn\") unsaved=false size=(24, 16) layers=[\"Background\", \"Top\"] recent=Some(\"work.pdn\") notice=Some((\"File opened\", false))\n\
-open photo.png: tabs=2 name=\"photo.png\" project=None unsaved=false size=(24, 16) layers=[\"Background\"] recent=Some(\"photo.png\") notice=Some((\"File opened\", false))\n\
-open missing.pdn: tabs=2 name=\"photo.png\" project=None unsaved=false size=(24, 16) layers=[\"Background\"] recent=Some(\"photo.png\") notice=Some((\"No such file or directory (os error 2)\", true))\n\
-import photo.png: tabs=2 name=\"photo.png\" project=None unsaved=true size=(24, 16) layers=[\"Background\", \"Background\"] recent=Some(\"photo.png\") notice=None\n\
-import work.pdn: tabs=2 name=\"photo.png\" project=None unsaved=true size=(24, 16) layers=[\"Background\", \"Background\", \"Background\", \"Top\"] recent=Some(\"photo.png\") notice=None\n\
-import wide.png: tabs=2 name=\"photo.png\" project=None unsaved=true size=(40, 16) layers=[\"Background\", \"Background\", \"Background\", \"Top\", \"Background\"] recent=Some(\"photo.png\") notice=None\n\
-import broken.png: tabs=2 name=\"photo.png\" project=None unsaved=true size=(40, 16) layers=[\"Background\", \"Background\", \"Background\", \"Top\", \"Background\"] recent=Some(\"photo.png\") notice=Some((\"Unsupported file format.\", true))\n\
+open photo.png: tabs=2 name=\"photo.png\" project=Some(\"photo.png\") unsaved=false size=(24, 16) layers=[\"Background\"] recent=Some(\"photo.png\") notice=Some((\"File opened\", false))\n\
+open missing.pdn: tabs=2 name=\"photo.png\" project=Some(\"photo.png\") unsaved=false size=(24, 16) layers=[\"Background\"] recent=Some(\"photo.png\") notice=Some((\"No such file or directory (os error 2)\", true))\n\
+import photo.png: tabs=2 name=\"photo.png\" project=Some(\"photo.png\") unsaved=true size=(24, 16) layers=[\"Background\", \"Background\"] recent=Some(\"photo.png\") notice=None\n\
+import work.pdn: tabs=2 name=\"photo.png\" project=Some(\"photo.png\") unsaved=true size=(24, 16) layers=[\"Background\", \"Background\", \"Background\", \"Top\"] recent=Some(\"photo.png\") notice=None\n\
+import wide.png: tabs=2 name=\"photo.png\" project=Some(\"photo.png\") unsaved=true size=(40, 16) layers=[\"Background\", \"Background\", \"Background\", \"Top\", \"Background\"] recent=Some(\"photo.png\") notice=None\n\
+import broken.png: tabs=2 name=\"photo.png\" project=Some(\"photo.png\") unsaved=true size=(40, 16) layers=[\"Background\", \"Background\", \"Background\", \"Top\", \"Background\"] recent=Some(\"photo.png\") notice=Some((\"Unsupported file format.\", true))\n\
 ";
 
 const SAVING: &str = "\

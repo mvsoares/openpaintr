@@ -112,6 +112,16 @@ Each step is offered for testing on its own.
 | 3 | An animated PNG is refused today. Open its first image with a warning, like GIF? | Yes |
 | 4 | Is the per-format behavior and the delivery order acceptable? | Yes |
 
+## Save As in every format
+
+Added at the project owner's request, replacing the split between **Save** for PDN and **Export** for the rest:
+
+- **Save As** offers every writable format, those that keep documents first, and proposes the current file's format.
+- A save keeps the document if the file holds what it has. Lossy compression does not count; layers, layer properties, transparency, colors beyond a palette, and resolution do, but only when the document has them. Otherwise the document stays unsaved, the interface says so, and closing offers to save it as PDN.
+- **Save** writes at once to a project file, or to another format saved from here that still keeps the document. Otherwise it shows the options and losses and asks to confirm the replacement.
+- An opened file is the document's file when it keeps documents, or when its extension matches its contents and nothing was left out in opening it.
+- **Export** is unchanged: a copy, with no effect on the document.
+
 ## What differs from this design
 
 - The command for exporting is named **Export…**, since it now covers several formats. The command line no longer lists the accepted extensions when an output has another one; it points to `openpaintr formats`.
