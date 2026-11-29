@@ -120,6 +120,18 @@ By the project owner's decision, **Common formats** comes before **Color and met
 
 - [ ] **Performance.** Extend phase 1 interactive benchmarks to compositing, clipboard operations, and large layer stacks (and later to effects in phase 5). Use observed bottlenecks to prioritize region updates, caching, and parallelism. Assess FP32 compositing, SIMD, and a portable GPU backend using precision comparisons and benchmarks. [Rendering, color, and extension changes in 5.2](https://paint.net/roadmap.html)
 
+  **Color and metadata, step 2 (November 29, 2026).** Published commit `513f58b` against `3ee9755`, three alternating runs of the per-tool baseline on the same machine; medians of the three median times. The benchmark documents hold **no metadata**, so reading and writing large blocks is not measured.
+
+  | Large document | Before | After | Change |
+  | --- | ---: | ---: | ---: |
+  | Open to editable canvas | `47.53 ms` | `46.64 ms` | −1.9% |
+  | Stroke + frame | `0.176 ms` | `0.177 ms` | +0.8% |
+  | Zoom / scroll frame | `0.122 ms` | `0.122 ms` | +0.2% |
+  | PNG export | `20.34 ms` | `20.11 ms` | −1.1% |
+  | PDN save | `80.36 ms` | `85.06 ms` | **+5.9%** |
+
+  The runs of the PDN save do not overlap (79.71–80.60 ms before, 84.06–85.90 ms after); its cause is **not established**. On the typical document it changed by −1.5%.
+
   **Per-tool baseline (November 27, 2026).** Development moved from WSL2 to native Ubuntu 26.04, so these numbers are **not comparable with the phase 1 table**. Compare later measurements only with results from this environment.
 
   Environment: `Linux ptlinux 7.0.0-44-generic #44-Ubuntu SMP PREEMPT_DYNAMIC Fri Nov  6 02:38:04 UTC 2026 x86_64 GNU/Linux`; `13th Gen Intel(R) Core(TM) i7-13700K`, `powersave` governor; `rustc 1.100.0 (0ef1bc386 2026-11-09)`; commit `f03fc24`; desktop session with other applications running.
