@@ -1,6 +1,6 @@
 # Color and metadata: what can be preserved
 
-Report of step 1 of the [approved design](color-metadata-design.md). Status: **step 1 signed off by the project owner**, who approved the six recommendations below. The Paint.NET 5.2 trial is **pending**.
+Report of step 1 of the [approved design](color-metadata-design.md). Status: **step 1 signed off by the project owner**, who approved the six recommendations below. The [Paint.NET 5.2 trial](#paintnet-52-trial) **passed** on November 29, 2026.
 
 ## What step 1 changed
 
@@ -52,8 +52,22 @@ The further pictures show the picture as taken. None of the photographs that has
 
 - Photographs from other cameras and phones, and further pictures in a photograph stored sideways.
 - Extended XMP, thumbnails in TIFF, and the blocks of further TIFF pages.
-- Whether Paint.NET 5.2 keeps the items OpenPaintR would add.
+- Whether Paint.NET 5.2 keeps items as large as the blocks of a photograph.
 
 ## Paint.NET 5.2 trial
 
 `target/m/color-trials/metadata-trial.pdn` holds a Display P3 profile, 300 dpi, EXIF fields of three directories, XMP, IPTC, a private tag, and an item of OpenPaintR's own for the document and for the layer. Open it in Paint.NET 5.2, change something, save it under another name, and return that file: `python3 -I target/m/color-trials/readpdn.py <file>` lists what remained.
+
+### Result
+
+The project owner changed the picture in Paint.NET 5.2 and saved it under another name.
+
+| Subject | Result |
+| --- | --- |
+| 15 EXIF items of the IFD0, Exif, and GPS directories, among them XMP, IPTC, a maker note, and a private tag | All kept, with the same name, type, length, and value |
+| OpenPaintR's own items of the document and of the layer | Both present |
+| 300 dpi and the Display P3 profile | Kept, as `openpaintr info` reports them |
+| Pixels | 422 of 3072 differ, from the change made |
+
+The file was made by a trial generator and its values are small: large items are still untried. Step 2 stores the metadata under names of OpenPaintR's own, through the same kind of item.
+

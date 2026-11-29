@@ -373,7 +373,7 @@ State after step 2 of **Color and metadata** (architecture rules in [architectur
 
 | Format | Reads | Writes (options) | Resolution | Metadata kept | Reported when opening |
 | --- | --- | --- | --- | --- | --- |
-| PDN | Layers and their properties | Layers; compression level 1 to 9 | Read and written | Profile; everything else as items of OpenPaintR's, whose survival in Paint.NET is **not yet checked**. EXIF fields stored by Paint.NET are not carried to other formats | Nothing |
+| PDN | Layers and their properties | Layers; compression level 1 to 9 | Read and written | Profile; everything else as items of OpenPaintR's; Paint.NET 5.2 kept such items in a [trial](color-metadata-trials.md#paintnet-52-trial) with small values. EXIF fields stored by Paint.NET are not carried to other formats | Nothing |
 | PNG (`.png`) | 8-bit and 16-bit, palette, gray, transparency; the first image of an animation | 32 bits, 24 bits over white or black, or a 256-color palette; compression | Read and written | Profile, EXIF, XMP, and its other chunks; those unsafe to copy only while the picture is unchanged | Animation; a gray profile |
 | JPEG (`.jpg`, `.jpeg`, `.jpe`, `.jfif`) | RGB, gray, CMYK, progressive; EXIF orientation applied | Quality 1 to 100; chroma 4:2:0 or 4:4:4; background color | Read and written | Profile, EXIF, XMP, IPTC and Photoshop resources, other segments, further pictures, and data after the picture | A gray or CMYK profile |
 | BMP (`.bmp`, `.dib`, `.rle`) | Common bit depths, run-length encoding, files without their file header | 32 or 24 bits; background color | Read and written | None | Nothing |
@@ -440,6 +440,18 @@ Expose the editing engine to AI agents as a local [Model Context Protocol](https
 - [ ] **Security.** Read and write only inside directories the user allows (`--allow-dir` or MCP roots). Keep the no-overwrite rule unless overwriting is explicitly allowed. Apply the core decode limits, cap the size of returned images and the memory of each session, and offer stdio only, with no network transport. Treat layer names, metadata, and other file content returned to the model as untrusted data.
 
 **Acceptance criteria** — An MCP client, such as Claude Desktop or the MCP Inspector, lists the tools with their schemas and completes an end-to-end workflow through the server: open a PDN, change a layer's properties, draw, undo, save, and reopen. Results are byte-identical to the corresponding CLI command or GUI action and are checked against the same reference images as the GUI tests. Integration tests cover paths outside the allowed directories, oversized images, and invalid session handles.
+
+## Known bugs
+
+- [ ] **The program stops responding while a file dialog is open.** Reported by the project owner on November 29, 2026.
+  - *Steps:* open the save dialog and browse folders.
+  - *Observed:* the program stopped responding, and GNOME offered to wait or to force it to close.
+  - *Recovery:* after closing the dialog, the program went on normally.
+  - *Environment:* Ubuntu 26.04, GNOME on Wayland.
+  - *Cause (from reading the code, not reproduced in a test):* the interface calls the synchronous `rfd::FileDialog` on its own thread, so no window event is answered until the dialog closes. Saving and exporting (`file_actions.rs`), opening and importing (`pick_image_file`), and loading and saving palettes (`panels/color_popup.rs`) all do this.
+  - *To check:* whether GNOME also reports it for opening, importing, exporting, and the palette dialogs.
+
+  **Acceptance criteria** — With any file dialog left open for a minute while browsing folders, GNOME on Wayland and on X11 does not report the program as unresponsive, and the window keeps redrawing. While a dialog is open, the document it was opened for cannot be changed or closed, and a second dialog cannot be opened. Canceling and confirming behave as today. *Crates:* `gui`. *Rules:* B3, B4, D1, F3.
 
 ## Evidence and scope decisions
 
