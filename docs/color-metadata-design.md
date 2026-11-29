@@ -77,7 +77,7 @@ The library gives only the profile, resolution, EXIF, XMP, and orientation, and 
 **Corrections.** These fields describe the pixels and are updated:
 
 - the orientation becomes normal, since the pixels are turned when opening;
-- dimensions, resolution, and color space follow the document;
+- dimensions and color space follow the document; so will the resolution once it can be changed, and until then each place that states one keeps its own;
 - the **EXIF thumbnail** is replaced by one of the current picture, in place where it fits, without moving other data, which may hold offsets of the camera maker. A thumbnail is not added where there was none. One that cannot be rewritten safely is kept, and the program says that it is out of date. The same applies to previews inside XMP or the maker's data.
 
 **Between formats,** each block goes to the corresponding place of the destination. What the destination cannot hold is listed in the save dialog as lost, and counts in the rule that keeps a document marked as unsaved; the file read keeps its information. BMP, TGA, and GIF hold little or none of it.

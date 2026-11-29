@@ -9,9 +9,8 @@ pub(crate) const IMAGE_HEIGHT: u16 = 257;
 const COMPRESSION: u16 = 259;
 const STRIP_OFFSETS: u16 = 273;
 pub(crate) const ORIENTATION: u16 = 274;
-pub(crate) const X_RESOLUTION: u16 = 282;
-pub(crate) const Y_RESOLUTION: u16 = 283;
-pub(crate) const RESOLUTION_UNIT: u16 = 296;
+#[cfg(test)]
+const X_RESOLUTION: u16 = 282;
 const THUMBNAIL: u16 = 513;
 const THUMBNAIL_LENGTH: u16 = 514;
 pub(crate) const EXIF_DIRECTORY: u16 = 34665;
@@ -24,6 +23,7 @@ pub(crate) const MAKER_NOTE: u16 = 37500;
 pub(crate) const BYTE: u16 = 1;
 const SHORT: u16 = 3;
 pub(crate) const LONG: u16 = 4;
+#[cfg(test)]
 const RATIONAL: u16 = 5;
 pub(crate) const UNDEFINED: u16 = 7;
 
@@ -437,39 +437,18 @@ impl Editor {
             }
         }
     }
-
-    /// Writes a resolution, unless the entry already states it.
-    fn set_rational(&mut self, entry: &Entry, value: f64) {
-        if entry.kind != RATIONAL || entry.count != 1 {
-            return;
-        }
-        let tiff = self.tiff();
-        let (Some(numerator), Some(denominator)) =
-            (tiff.u32(entry.value), tiff.u32(entry.value + 4))
-        else {
-            return;
-        };
-        if (f64::from(numerator) / f64::from(denominator.max(1)) - value).abs() < 0.01 {
-            return;
-        }
-        let scale = if value < 400_000.0 { 10_000 } else { 1 };
-        let numerator = (value * f64::from(scale)).round() as u32;
-        let (numerator, scale) = (self.u32_bytes(numerator), self.u32_bytes(scale));
-        self.block[entry.value..entry.value + 4].copy_from_slice(&numerator);
-        self.block[entry.value + 4..entry.value + 8].copy_from_slice(&scale);
-    }
 }
 
 /// What the fields of a block are to say.
 pub(crate) struct Picture {
     pub width: u32,
     pub height: u32,
-    pub dpi: (f64, f64),
 }
 
-/// The block with the orientation normal and the dimensions and resolution of
-/// `picture`, changing nothing else. A block that is no TIFF structure is
-/// returned as it is.
+/// The block with the orientation normal and the dimensions of `picture`,
+/// changing nothing else. The resolution stays as it is: files may state another
+/// outside the block, and nothing changes either. A block that is no TIFF
+/// structure is returned as it is.
 pub(crate) fn correct(block: &[u8], picture: &Picture) -> Vec<u8> {
     let mut editor = Editor {
         block: block.to_vec(),
@@ -487,16 +466,6 @@ pub(crate) fn correct(block: &[u8], picture: &Picture) -> Vec<u8> {
     ] {
         if let Some(entry) = find(entries, tag) {
             editor.set(entry, value);
-        }
-    }
-    // In centimeters if the block says so, and otherwise in inches.
-    let unit = find(&found.main, RESOLUTION_UNIT).and_then(|entry| editor.tiff().number(entry));
-    let per_unit = if unit == Some(3) { 2.54 } else { 1.0 };
-    for (tag, dpi) in [(X_RESOLUTION, picture.dpi.0), (Y_RESOLUTION, picture.dpi.1)] {
-        if let Some(entry) = find(&found.main, tag)
-            && matches!(unit, None | Some(2 | 3))
-        {
-            editor.set_rational(entry, dpi / per_unit);
         }
     }
     editor.block
@@ -626,7 +595,6 @@ mod tests {
         Picture {
             width: 70_000,
             height: 40,
-            dpi: (300.0, 96.0),
         }
     }
 
@@ -663,7 +631,7 @@ mod tests {
             assert_eq!(tiff.number(entry), Some(value), "{tag}");
         }
         assert!(has_maker_note(&after));
-        // Orientation 2 bytes, width 2 + 4, height 4, resolution 8.
+        // Orientation 2 bytes, width 2 + 4, height 4.
         let changed = before.iter().zip(&after).filter(|(a, b)| a != b).count();
         assert!(changed <= 20, "{changed}");
         // Nothing to correct, nothing changed.

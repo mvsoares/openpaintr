@@ -54,11 +54,7 @@ pub(crate) fn saved_exif(document: &Document, limit: usize) -> io::Result<Vec<u8
         return Ok(Vec::new());
     }
     let (width, height) = document.dimensions();
-    let picture = exif::Picture {
-        width,
-        height,
-        dpi: document.resolution_dpi(),
-    };
+    let picture = exif::Picture { width, height };
     let block = exif::correct(source, &picture);
     let exif::Thumbnail::Jpeg { at, length } = exif::thumbnail(&block) else {
         return Ok(block);
