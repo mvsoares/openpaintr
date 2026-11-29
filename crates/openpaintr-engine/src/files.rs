@@ -4,66 +4,81 @@ use std::{
     fs::File,
     io::{self, BufReader, BufWriter, Write},
     path::Path,
+    sync::Arc,
 };
 
-use openpaintr_core::{Document, PngCompression, PngDepth};
-
-/// The extension of Paint.NET documents.
-pub const PDN_EXT: &str = "pdn";
+use openpaintr_codecs::{
+    CancelToken, Codec, Job, Options, Registry, invalid_option, unsupported_format,
+};
+use openpaintr_core::Document;
 
 pub fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
 }
 
-/// Reads a Paint.NET document, chosen by the extension, or else a PNG image.
-/// The second value tells whether it was a document.
-pub fn read_document(path: &Path) -> io::Result<(Document, bool)> {
-    let file = BufReader::new(File::open(path)?);
-    let pdn = has_extension(path, PDN_EXT);
-    let document = if pdn {
-        Document::read_pdn(file)?
-    } else {
-        Document::read_png(file)?
-    };
-    Ok((document, pdn))
+/// Reads a file with the codec that recognizes it. The second value tells
+/// whether the format keeps documents, so that the file can be saved back.
+pub fn read_document(registry: &Registry, path: &Path) -> io::Result<(Document, bool)> {
+    let cancel = CancelToken::new();
+    read_document_with(registry, path, &Job::new(&cancel))
 }
 
-/// A format to save in, with its options.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum SaveFormat {
-    Pdn {
-        effort: u32,
-    },
-    Png {
-        depth: PngDepth,
-        compression: PngCompression,
-    },
+/// [`read_document`] under the limits and cancellation of `job`.
+pub fn read_document_with(
+    registry: &Registry,
+    path: &Path,
+    job: &Job,
+) -> io::Result<(Document, bool)> {
+    let mut file = BufReader::new(File::open(path)?);
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    let (codec, decoded) = registry.decode(&mut file, extension, job)?;
+    Ok((decoded.document, codec.format().keeps_document()))
 }
 
-impl SaveFormat {
-    pub fn pdn() -> Self {
-        Self::Pdn { effort: 1 }
-    }
-
-    pub fn png() -> Self {
-        Self::Png {
-            depth: PngDepth::Rgba32,
-            compression: PngCompression::Balanced,
-        }
-    }
+/// A format to save in, with a value for each of its options.
+#[derive(Clone)]
+pub struct SaveFormat {
+    pub codec: Arc<dyn Codec>,
+    pub options: Options,
 }
 
 impl SaveFormat {
+    /// The format with identifier `id`, at its default options.
+    pub fn new(registry: &Registry, id: &str) -> io::Result<Self> {
+        let codec = registry.shared(id).ok_or_else(unsupported_format)?;
+        Ok(Self::of(codec))
+    }
+
+    /// `codec` at its default options.
+    pub fn of(codec: Arc<dyn Codec>) -> Self {
+        let options = Options::defaults(codec.options());
+        Self { codec, options }
+    }
+
+    /// Sets an option from its text, as the command line writes it.
+    pub fn set_text(&mut self, key: &str, text: &str) -> io::Result<()> {
+        let specs = self.codec.options();
+        let spec = specs
+            .iter()
+            .find(|spec| spec.key == key)
+            .ok_or_else(invalid_option)?;
+        let value = spec.parse(text)?;
+        self.options.set(specs, key, value)
+    }
+
     /// The bytes of `document` in this format.
-    pub fn encode(self, document: &Document) -> io::Result<Vec<u8>> {
+    pub fn encode(&self, document: &Document) -> io::Result<Vec<u8>> {
+        let cancel = CancelToken::new();
+        self.encode_with(document, &Job::new(&cancel))
+    }
+
+    /// [`Self::encode`] until `job` is cancelled.
+    pub fn encode_with(&self, document: &Document, job: &Job) -> io::Result<Vec<u8>> {
         let mut bytes = Vec::new();
-        match self {
-            Self::Pdn { effort } => document.write_pdn_with_effort(&mut bytes, effort)?,
-            Self::Png { depth, compression } => {
-                document.write_png_with_options(&mut bytes, depth, compression)?;
-            }
-        }
+        self.codec
+            .encode(document, &self.options, &mut bytes, job)?;
+        job.cancel.check()?;
         Ok(bytes)
     }
 }

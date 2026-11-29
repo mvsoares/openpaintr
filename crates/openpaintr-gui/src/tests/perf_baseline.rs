@@ -506,7 +506,9 @@ fn run_once(
             let document = Document::read_pdn(bytes)?;
             let directory = tempfile::tempdir()?;
             let path = directory.path().join("perf.pdn");
-            recorder.time("save", || write_pdn_atomically(&document, &path, false))?;
+            recorder.time("save", || {
+                write_project_atomically(&Registry::builtin(), &document, &path, false)
+            })?;
             assert!(std::fs::metadata(&path)?.len() > 0);
         }
         // Snapshots, new and duplicated layers, and the first stroke on a
@@ -540,9 +542,7 @@ fn run_once(
 
 fn save_format(variant: &str) -> SaveFormat {
     if let Some(effort) = variant.strip_prefix("pdn-") {
-        return SaveFormat::Pdn {
-            effort: effort.parse().unwrap(),
-        };
+        return pdn_with(effort.parse().unwrap());
     }
     let compression = match variant {
         "png-none" => openpaintr_core::PngCompression::None,
@@ -550,10 +550,7 @@ fn save_format(variant: &str) -> SaveFormat {
         "png-balanced" => openpaintr_core::PngCompression::Balanced,
         _ => openpaintr_core::PngCompression::High,
     };
-    SaveFormat::Png {
-        depth: openpaintr_core::PngDepth::Rgba32,
-        compression,
-    }
+    png_with(openpaintr_core::PngDepth::Rgba32, compression)
 }
 
 /// A deterministic non-uniform pixel.

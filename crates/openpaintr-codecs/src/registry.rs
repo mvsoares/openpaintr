@@ -58,6 +58,14 @@ impl Registry {
         self.codecs().find(|codec| codec.format().id == id)
     }
 
+    /// A codec to keep, as a save in progress does.
+    pub fn shared(&self, id: &str) -> Option<Arc<dyn Codec>> {
+        self.codecs
+            .iter()
+            .find(|codec| codec.format().id == id)
+            .cloned()
+    }
+
     /// The first format with files that end in `extension`.
     pub fn by_extension(&self, extension: &str) -> Option<&dyn Codec> {
         self.codecs()

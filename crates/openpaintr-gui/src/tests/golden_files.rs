@@ -49,11 +49,11 @@ fn state(app: &App, directory: &Path) -> String {
 fn opening_and_importing_behave_as_before() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let at = |name: &str| directory.path().join(name);
-    std::fs::write(at("work.pdn"), encoded(&scene()?, SaveFormat::pdn())?)?;
-    std::fs::write(at("photo.png"), encoded(&scene()?, SaveFormat::png())?)?;
+    std::fs::write(at("work.pdn"), encoded(&scene()?, pdn_format())?)?;
+    std::fs::write(at("photo.png"), encoded(&scene()?, png_format())?)?;
     std::fs::write(
         at("wide.png"),
-        encoded(&Document::new(40, 8)?, SaveFormat::png())?,
+        encoded(&Document::new(40, 8)?, png_format())?,
     )?;
     std::fs::write(at("broken.png"), b"not an image")?;
     let mut driver = TestDriver::new(Document::new(8, 8)?);
@@ -94,20 +94,24 @@ fn saving_and_exporting_behave_as_before() -> io::Result<()> {
     let mut results = String::new();
     // The dialog of each format: its file, its kind, and the bytes written.
     for (name, format) in [
-        ("saved.pdn", SaveFormat::pdn()),
-        ("exported.png", SaveFormat::png()),
+        ("saved.pdn", pdn_format()),
+        ("exported.png", png_format()),
         (
             "flat.png",
-            SaveFormat::Png {
-                depth: openpaintr_core::PngDepth::Rgb24Black,
-                compression: openpaintr_core::PngCompression::None,
-            },
+            png_with(
+                openpaintr_core::PngDepth::Rgb24Black,
+                openpaintr_core::PngCompression::None,
+            ),
         ),
     ] {
         let document = driver.app.tab().editor.document.snapshot()?;
-        let dialog = SaveOptionsDialog::new(at(name), format, false, &document, &driver.ctx);
+        let dialog =
+            SaveOptionsDialog::new(at(name), format.clone(), false, &document, &driver.ctx);
         dialog.write_to_disk()?;
-        assert_eq!(std::fs::read(at(name))?, encoded(&document, format)?);
+        assert_eq!(
+            std::fs::read(at(name))?,
+            encoded(&document, format.clone())?
+        );
         results.push_str(&format!("{name} project={}\n", dialog.is_project()));
     }
 
@@ -126,7 +130,7 @@ fn saving_and_exporting_behave_as_before() -> io::Result<()> {
     ));
     assert_eq!(
         std::fs::read(at("saved.pdn"))?,
-        encoded(&driver.app.tab().editor.document, SaveFormat::pdn())?
+        encoded(&driver.app.tab().editor.document, pdn_format())?
     );
     driver.app.tab_mut().project_path = Some(at("no/such/directory.pdn"));
     driver.app.tab_mut().editor.add_layer()?;
@@ -144,7 +148,7 @@ fn saving_and_exporting_behave_as_before() -> io::Result<()> {
 fn file_choices_are_as_before() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     std::fs::write(directory.path().join("old.png"), b"old")?;
-    let mut results = format!("filters {:?}\n", open_filters());
+    let mut results = format!("filters {:?}\n", open_filters(&Registry::builtin()));
     for (name, ext) in [
         ("new", "png"),
         ("old", "png"),
@@ -155,14 +159,15 @@ fn file_choices_are_as_before() -> io::Result<()> {
         ("new", "pdn"),
         ("with.dot", "pdn"),
     ] {
-        let chosen = chosen_save_path(directory.path().join(name), ext).map(|(path, confirm)| {
-            let name = path
-                .file_name()
-                .expect("name")
-                .to_string_lossy()
-                .into_owned();
-            (name, confirm)
-        });
+        let chosen =
+            chosen_save_path(directory.path().join(name), &[ext]).map(|(path, confirm)| {
+                let name = path
+                    .file_name()
+                    .expect("name")
+                    .to_string_lossy()
+                    .into_owned();
+                (name, confirm)
+            });
         results.push_str(&format!("{name} as {ext}: {chosen:?}\n"));
     }
     assert_eq!(results, CHOICES, "behavior changed; actual:\n{results}");
@@ -184,13 +189,13 @@ fn save_dialogs_show_the_same_controls() -> io::Result<()> {
         }
     }
     let mut results = String::new();
-    for (name, format) in [("a.pdn", SaveFormat::pdn()), ("a.png", SaveFormat::png())] {
+    for (name, format) in [("a.pdn", pdn_format()), ("a.png", png_format())] {
         for confirm in [false, true] {
             let mut driver = TestDriver::new(scene()?);
             driver.step();
             driver.app.save_dialog = Some(SaveOptionsDialog::new(
                 name.into(),
-                format,
+                format.clone(),
                 confirm,
                 &driver.app.tab().editor.document,
                 &driver.ctx,
@@ -240,14 +245,14 @@ fn save_dialogs_show_the_same_controls() -> io::Result<()> {
 }
 
 const OPENING: &str = "\
-open broken.png: tabs=1 name=\"\" project=None unsaved=false size=(8, 8) layers=[\"Background\"] recent=None notice=Some((\"Invalid PNG signature.\", true))\n\
+open broken.png: tabs=1 name=\"\" project=None unsaved=false size=(8, 8) layers=[\"Background\"] recent=None notice=Some((\"Unsupported file format.\", true))\n\
 open work.pdn: tabs=1 name=\"work.pdn\" project=Some(\"work.pdn\") unsaved=false size=(24, 16) layers=[\"Background\", \"Top\"] recent=Some(\"work.pdn\") notice=Some((\"File opened\", false))\n\
 open photo.png: tabs=2 name=\"photo.png\" project=None unsaved=false size=(24, 16) layers=[\"Background\"] recent=Some(\"photo.png\") notice=Some((\"File opened\", false))\n\
 open missing.pdn: tabs=2 name=\"photo.png\" project=None unsaved=false size=(24, 16) layers=[\"Background\"] recent=Some(\"photo.png\") notice=Some((\"No such file or directory (os error 2)\", true))\n\
 import photo.png: tabs=2 name=\"photo.png\" project=None unsaved=true size=(24, 16) layers=[\"Background\", \"Background\"] recent=Some(\"photo.png\") notice=None\n\
 import work.pdn: tabs=2 name=\"photo.png\" project=None unsaved=true size=(24, 16) layers=[\"Background\", \"Background\", \"Background\", \"Top\"] recent=Some(\"photo.png\") notice=None\n\
 import wide.png: tabs=2 name=\"photo.png\" project=None unsaved=true size=(40, 16) layers=[\"Background\", \"Background\", \"Background\", \"Top\", \"Background\"] recent=Some(\"photo.png\") notice=None\n\
-import broken.png: tabs=2 name=\"photo.png\" project=None unsaved=true size=(40, 16) layers=[\"Background\", \"Background\", \"Background\", \"Top\", \"Background\"] recent=Some(\"photo.png\") notice=Some((\"Invalid PNG signature.\", true))\n\
+import broken.png: tabs=2 name=\"photo.png\" project=None unsaved=true size=(40, 16) layers=[\"Background\", \"Background\", \"Background\", \"Top\", \"Background\"] recent=Some(\"photo.png\") notice=Some((\"Unsupported file format.\", true))\n\
 ";
 
 const SAVING: &str = "\
@@ -274,6 +279,6 @@ with.dot as pdn: None\n\
 const DIALOGS: &str = "\
 a.pdn confirm=false: Save options (.pdn) | a.pdn | Dimensions: 24 × 16 px | Layers: 2 | Estimated size: 3.3 KiB | Layer compression (DEFLATE) | 1 | Level | Save | Cancel\n\
 a.pdn confirm=true: Save options (.pdn) | a.pdn | Dimensions: 24 × 16 px | Layers: 2 | Estimated size: 3.3 KiB | Layer compression (DEFLATE) | 1 | Level | The destination file already exists. Confirm replacement. | Save | Cancel\n\
-a.png confirm=false: Export options (.png) | a.png | Dimensions: 24 × 16 px | Estimated size: 128 B | 32-bit RGBA (with transparency) | Color depth | Balanced | PNG compression | Save | Cancel\n\
-a.png confirm=true: Export options (.png) | a.png | Dimensions: 24 × 16 px | Estimated size: 128 B | 32-bit RGBA (with transparency) | Color depth | Balanced | PNG compression | The destination file already exists. Confirm replacement. | Save | Cancel\n\
+a.png confirm=false: Export options (.png) | a.png | Dimensions: 24 × 16 px | Estimated size: 128 B | 32-bit RGBA (with transparency) | Color depth | Balanced | PNG compression | The visible layers will be merged into one. | Save | Cancel\n\
+a.png confirm=true: Export options (.png) | a.png | Dimensions: 24 × 16 px | Estimated size: 128 B | 32-bit RGBA (with transparency) | Color depth | Balanced | PNG compression | The visible layers will be merged into one. | The destination file already exists. Confirm replacement. | Save | Cancel\n\
 ";

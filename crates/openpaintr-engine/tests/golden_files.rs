@@ -4,8 +4,21 @@
 
 use std::{fs, io, path::Path};
 
+use openpaintr_codecs::Registry;
 use openpaintr_core::{BlendMode, Document, LayerProps, Pixel, PngCompression, PngDepth};
 use openpaintr_engine::files::{self, SaveFormat};
+
+fn built_in(id: &str) -> SaveFormat {
+    SaveFormat::new(&Registry::builtin(), id).expect("built in")
+}
+
+fn pdn_format() -> SaveFormat {
+    built_in("openpaintr.pdn")
+}
+
+fn png_format() -> SaveFormat {
+    built_in("openpaintr.png")
+}
 
 /// 64-bit FNV-1a.
 fn hash(bytes: &[u8]) -> u64 {
@@ -58,17 +71,26 @@ fn every_save_option_writes_the_same_bytes() -> io::Result<()> {
         results.push_str(&format!("{name} {} {:016x}\n", bytes.len(), hash(&bytes)));
         Ok(())
     };
-    record("pdn default".into(), SaveFormat::pdn())?;
+    record("pdn default".into(), pdn_format())?;
     for effort in 1..=9 {
-        record(format!("pdn {effort}"), SaveFormat::Pdn { effort })?;
+        let mut format = pdn_format();
+        format.set_text("compression", &effort.to_string())?;
+        record(format!("pdn {effort}"), format)?;
     }
-    record("png default".into(), SaveFormat::png())?;
-    for depth in PngDepth::ALL {
-        for compression in PngCompression::ALL {
-            record(
-                format!("png {depth:?} {compression:?}"),
-                SaveFormat::Png { depth, compression },
-            )?;
+    record("png default".into(), png_format())?;
+    for (depth, depth_name) in
+        PngDepth::ALL
+            .into_iter()
+            .zip(["rgba32", "rgb24-white", "rgb24-black"])
+    {
+        for (compression, name) in PngCompression::ALL
+            .into_iter()
+            .zip(["none", "fast", "balanced", "high"])
+        {
+            let mut format = png_format();
+            format.set_text("depth", depth_name)?;
+            format.set_text("compression", name)?;
+            record(format!("png {depth:?} {compression:?}"), format)?;
         }
     }
     check(&results, ENCODED);
@@ -78,7 +100,7 @@ fn every_save_option_writes_the_same_bytes() -> io::Result<()> {
 /// What reading `path` gives: whether it is a document, its size and layers, or
 /// the error.
 fn describe(path: &Path) -> String {
-    match files::read_document(path) {
+    match files::read_document(&Registry::builtin(), path) {
         Ok((document, project)) => {
             let layers: Vec<_> = (0..document.layer_count())
                 .map(|layer| {
@@ -119,8 +141,8 @@ fn files_open_by_name_and_content_as_before() -> io::Result<()> {
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory)?;
     let document = sample()?;
-    let pdn = SaveFormat::pdn().encode(&document)?;
-    let png = SaveFormat::png().encode(&document)?;
+    let pdn = pdn_format().encode(&document)?;
+    let png = png_format().encode(&document)?;
     let cases: [(&str, &[u8]); 14] = [
         ("image.pdn", &pdn),
         ("image.PDN", &pdn),
@@ -186,12 +208,12 @@ image.png: project=false 37x23 dpi=(96.0, 96.0) Background:true:255:Normal:fffaf
 image.PNG: project=false 37x23 dpi=(96.0, 96.0) Background:true:255:Normal:fffafb21c149d025\n\
 png-without-extension: project=false 37x23 dpi=(96.0, 96.0) Background:true:255:Normal:fffafb21c149d025\n\
 png-named.jpg: project=false 37x23 dpi=(96.0, 96.0) Background:true:255:Normal:fffafb21c149d025\n\
-png-named.pdn: InvalidData: The PDN file is invalid, incomplete, or incompatible.\n\
-pdn-named.png: Other: Invalid PNG signature.\n\
-pdn-without-extension: Other: Invalid PNG signature.\n\
-text.png: Other: Invalid PNG signature.\n\
-text.pdn: InvalidData: The PDN file is invalid, incomplete, or incompatible.\n\
-empty.png: UnexpectedEof: unexpected end of file\n\
+png-named.pdn: project=false 37x23 dpi=(96.0, 96.0) Background:true:255:Normal:fffafb21c149d025\n\
+pdn-named.png: project=true 37x23 dpi=(96.0, 96.0) Background:true:255:Normal:7bb60a945b0cf544 Shade:true:180:Multiply:3ff132cac30d11a5 Hidden:false:60:Normal:d279555fa0d33917\n\
+pdn-without-extension: project=true 37x23 dpi=(96.0, 96.0) Background:true:255:Normal:7bb60a945b0cf544 Shade:true:180:Multiply:3ff132cac30d11a5 Hidden:false:60:Normal:d279555fa0d33917\n\
+text.png: Unsupported: Unsupported file format.\n\
+text.pdn: Unsupported: Unsupported file format.\n\
+empty.png: Unsupported: Unsupported file format.\n\
 cut.png: UnexpectedEof: unexpected end of file\n\
 cut.pdn: InvalidData: The PDN file is invalid, incomplete, or incompatible.\n\
 missing.png: NotFound: No such file or directory (os error 2)\n\

@@ -473,7 +473,7 @@ This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend")
 - **Change.** Following the approved [design note](codec-design.md), a new headless crate, `openpaintr-codecs`, between the core and the engine, holds a codec interface and a registry. Each format declares its description, capabilities, and options, and reads and writes streams with limits, cancellation, and optional progress. Files are recognized by their content. **Save** stays for formats that keep the document and **Export** for the others.
   1. Golden tests of every current open, import, save, and export path (rule F1).
   2. The crate, interface, registry, and PDN and PNG adapters, with the architecture document and test.
-  3. The engine, command line, and clipboard use the registry.
+  3. The engine and command line use the registry; the clipboard follows with a JPEG codec.
   4. The interface builds its filters and save dialog from the registry, with the list of losses.
 - **Acceptance.**
   - PDN and PNG files are byte-identical to the earlier ones for every option, and the golden tests pass.

@@ -11,6 +11,7 @@ use std::{
 };
 
 use openpaintr_cli::{Cli, execute, run};
+use openpaintr_codecs::Registry;
 use openpaintr_core::{BlendMode, Document, LayerProps, Pixel};
 use openpaintr_engine::{
     editor::Editor,
@@ -76,11 +77,11 @@ fn sample() -> io::Result<Document> {
 }
 
 fn pdn(document: &Document) -> io::Result<Vec<u8>> {
-    SaveFormat::pdn().encode(document)
+    SaveFormat::new(&Registry::builtin(), "openpaintr.pdn")?.encode(document)
 }
 
 fn png(document: &Document) -> io::Result<Vec<u8>> {
-    SaveFormat::png().encode(document)
+    SaveFormat::new(&Registry::builtin(), "openpaintr.png")?.encode(document)
 }
 
 /// The document as the commands read it back from the sample file.
@@ -372,7 +373,8 @@ fn every_command_is_covered() {
             "png",
             "pdn",
             "demo",
-            "demo-png"
+            "demo-png",
+            "formats"
         ]
     );
 }

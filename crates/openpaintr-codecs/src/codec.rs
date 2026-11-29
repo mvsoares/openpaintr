@@ -2,7 +2,7 @@
 
 use std::io::{self, BufRead, Seek, Write};
 
-use openpaintr_core::{CancelToken, Document, ReadLimits};
+use openpaintr_core::{CancelToken, Document, Pixel, ReadLimits};
 
 use crate::{Format, Loss, OptionSpec, Options, losses_of, unsupported_format};
 
@@ -79,6 +79,12 @@ pub trait Codec: Send + Sync {
     ) -> io::Result<()> {
         let _ = (document, options, output, job);
         Err(unsupported_format())
+    }
+
+    /// Changes pixels of the composite as a save with `options` would, for a
+    /// preview.
+    fn preview(&self, options: &Options, pixels: &mut [Pixel]) {
+        let _ = (options, pixels);
     }
 
     /// What a save with `options` would not keep of `document`.

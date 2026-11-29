@@ -21,7 +21,7 @@ pub struct Cli {
 pub enum Command {
     /// Show the dimensions, resolution, and layers of an image
     Info(InfoArgs),
-    /// Convert between PNG and PDN, chosen by the file extensions
+    /// Convert between formats; the output name chooses the new one
     Convert(ConvertArgs),
     /// Merge the visible layers into one
     Flatten(FlattenArgs),
@@ -43,6 +43,8 @@ pub enum Command {
     Demo(DemoArgs),
     /// Write the demonstration image as PNG
     DemoPng(DemoArgs),
+    /// List the file formats and their save options
+    Formats,
 }
 
 /// The files a command reads and writes: one input and its output, or several
@@ -56,14 +58,17 @@ pub struct Files {
     #[arg(long, value_name = "DIR")]
     pub out_dir: Option<PathBuf>,
     /// The format of the outputs in --out-dir [default: that of each input]
-    #[arg(long, value_enum, requires = "out_dir")]
-    pub format: Option<Format>,
+    #[arg(long, value_name = "FORMAT", requires = "out_dir")]
+    pub format: Option<String>,
+    /// A save option of the output format, as `formats` lists them
+    #[arg(long = "option", value_name = "NAME=VALUE", value_parser = assignment)]
+    pub options: Vec<(String, String)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub enum Format {
-    Png,
-    Pdn,
+fn assignment(text: &str) -> Result<(String, String), String> {
+    text.split_once('=')
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .ok_or_else(|| "expected NAME=VALUE".to_owned())
 }
 
 #[derive(Args, Debug)]

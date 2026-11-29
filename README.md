@@ -103,7 +103,7 @@ Use a new output path for each run. The CLI preserves existing files.
 
 ### Command line
 
-The commands inspect and edit images without opening the editor. They run the same operations as the interface, read PNG images and PDN documents, and choose the output format by its extension (`.png` or `.pdn`). A PDN output keeps the layers, and a PNG output merges the visible ones. Run `openpaintr --help` or `openpaintr <command> --help` for every option.
+The commands inspect and edit images without opening the editor. They run the same operations as the interface. An input is recognized by its contents, whatever its name, and the extension of an output chooses its format. A PDN output keeps the layers, and a PNG output merges the visible ones. Run `openpaintr --help` or `openpaintr <command> --help` for every option.
 
 | Command | What it does |
 | --- | --- |
@@ -117,6 +117,9 @@ The commands inspect and edit images without opening the editor. They run the sa
 | `export-layer <index> <input> <output>` | Saves the pixels of one layer, counted from 0 at the bottom, without applying its visibility, opacity, or blend mode |
 | `png <input.png> <output.png>` and `pdn <input.pdn> <output.png>` | Convert to PNG, reading the named format whatever the extension |
 | `demo <file.pam>` and `demo-png <file.png>` | Write the demonstration image |
+| `formats` | Lists the file formats and their save options |
+
+Save options follow `--option name=value`, once for each, as `formats` lists them, for example `--option compression=high`. When an output cannot keep something, such as the layers, a warning says so on the standard error output; `png` and `pdn` give none.
 
 To process several files, replace the output with `--out-dir <directory>` and list the inputs. Each output takes the name of its input and its format, or the one in `--format png|pdn`; `export-layer` writes PNG by default. The directory must exist. A file that fails is reported, and the others are still processed.
 

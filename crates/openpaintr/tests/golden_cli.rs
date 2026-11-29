@@ -106,6 +106,49 @@ fn info_reports_the_document() {
 }
 
 #[test]
+fn formats_lists_the_formats_and_a_save_warns_of_its_losses() {
+    let scratch = Scratch::new("formats");
+    assert_eq!(
+        describe(&run(&scratch.0, &["formats"])),
+        format!("0|{FORMATS}|")
+    );
+    assert_eq!(describe(&run(&scratch.0, &["demo-png", "demo.png"])), "0||");
+    assert_eq!(
+        describe(&run(
+            &scratch.0,
+            &[
+                "convert",
+                "demo.png",
+                "demo.pdn",
+                "--option",
+                "compression=9"
+            ]
+        )),
+        "0||"
+    );
+    assert_eq!(
+        describe(&run(
+            &scratch.0,
+            &[
+                "convert",
+                "demo.pdn",
+                "flat.png",
+                "--option",
+                "depth=rgb24-black"
+            ]
+        )),
+        "0||warning: flat.png: Transparency will be removed.\n"
+    );
+    assert_eq!(
+        describe(&run(
+            &scratch.0,
+            &["convert", "demo.pdn", "bad.png", "--option", "depth=8"]
+        )),
+        "1||error: --option depth=8: Invalid save option.\n"
+    );
+}
+
+#[test]
 fn commands_write_the_same_files() {
     let scratch = Scratch::new("files");
     let directory = &scratch.0;
@@ -203,7 +246,7 @@ pdn missing.pdn out.png: 1||error: missing.pdn: No such file or directory (os er
 pdn broken out.png: 1||error: broken: The PDN file is invalid, incomplete, or incompatible.\n\
 pdn kept.png out.png: 1||error: kept.png: The PDN file is invalid, incomplete, or incompatible.\n\
 demo no/such/directory.pam: 1||error: no/such/directory.pam: No such file or directory (os error 2)\n\
-info broken: 1||error: broken: Invalid PNG signature.\n\
+info broken: 1||error: broken: Unsupported file format.\n\
 flip --direction vertical kept.png out.jpg: 1||error: out.jpg: the file name must end in .png or .pdn\n\
 convert kept.png: 1||error: expected <INPUT> <OUTPUT>, or --out-dir <DIR> with the inputs\n\
 ";
@@ -224,3 +267,11 @@ const INFO: &str = r#"{
   ]
 }
 "#;
+
+const FORMATS: &str = "\
+Paint.NET document (.pdn): read, write\n  \
+--option compression=<1 to 9> [default: 1]\n\
+PNG image (.png): read, write\n  \
+--option depth=rgba32|rgb24-white|rgb24-black [default: rgba32]\n  \
+--option compression=none|fast|balanced|high [default: balanced]\n\
+";

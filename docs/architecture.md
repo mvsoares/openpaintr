@@ -62,7 +62,7 @@ Each rule has a number for reviews to cite, and says what checks it:
 | D4 | Content from files is untrusted: apply the size limits before allocating, and read with a limit. | Test (whole-file reads), Review |
 | D5 | Files appear complete or not at all, through `openpaintr_engine::files` or the interface's `storage`. The command line never overwrites. Codecs read and write streams, never files. | Test |
 | D6 | Saved settings keep the user's customizations when their format changes. | Review |
-| D7 | A file format is a codec in `openpaintr-codecs`, registered in its registry. No other crate chooses code by format name. | Review |
+| D7 | A file format is a codec in `openpaintr-codecs`, registered in its registry. Other crates ask the registry and its capabilities, and name a format only where a command is defined by it (`png`, `pdn`, `demo-png`, and the default of `export-layer`). | Review |
 
 ### Command line
 

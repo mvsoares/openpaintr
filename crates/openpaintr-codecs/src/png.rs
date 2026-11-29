@@ -2,7 +2,7 @@
 
 use std::io::{self, Write};
 
-use openpaintr_core::{Document, PngCompression, PngDepth};
+use openpaintr_core::{Document, Pixel, PngCompression, PngDepth};
 
 use crate::{
     Alpha, Capabilities, Choice, Codec, Decoded, Format, Job, Loss, MetadataKinds, OptionKind,
@@ -54,6 +54,7 @@ const OPTIONS: &[OptionSpec] = &[
     OptionSpec {
         key: "depth",
         label_key: "color-depth",
+        heading_key: None,
         kind: OptionKind::Choice {
             choices: &[
                 Choice {
@@ -75,6 +76,7 @@ const OPTIONS: &[OptionSpec] = &[
     OptionSpec {
         key: "compression",
         label_key: "png-compression",
+        heading_key: None,
         kind: OptionKind::Choice {
             choices: &[
                 Choice {
@@ -150,6 +152,14 @@ impl Codec for PngCodec {
             job.cancel,
             job.progress,
         )
+    }
+
+    fn preview(&self, options: &Options, pixels: &mut [Pixel]) {
+        if let Ok(depth) = chosen(options, "depth", &DEPTHS) {
+            for pixel in pixels {
+                *pixel = depth.flatten_pixel(*pixel);
+            }
+        }
     }
 
     fn losses(&self, document: &Document, options: &Options) -> Vec<Loss> {

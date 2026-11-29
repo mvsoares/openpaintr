@@ -8,15 +8,13 @@ use crate::app_settings::GlobalSettings;
 use crate::app_settings::TextStyle;
 use crate::canvas::overlays::paint_selection_overlay;
 use crate::clipboard;
-use crate::dialogs;
-use crate::dialogs::SaveFormat;
 use crate::dialogs::SaveOptionsDialog;
 use crate::editor::Editor;
 use crate::editor::StrokeSpec;
 use crate::file_actions::display_name;
 use crate::file_actions::new_document;
 use crate::file_actions::open_document;
-use crate::file_actions::write_pdn_atomically;
+use crate::file_actions::write_project_atomically;
 use crate::geometry;
 use crate::gradient_tool::GradientChannelMode;
 use crate::gradient_tool::GradientParams;
@@ -72,17 +70,64 @@ use eframe::egui::TextureHandle;
 use eframe::egui::Vec2;
 use eframe::egui::pos2;
 use eframe::egui::vec2;
+use openpaintr_codecs::{Registry, Value};
 use openpaintr_core::BlendMode;
 use openpaintr_core::Document;
 use openpaintr_core::LayerProps;
 use openpaintr_core::Pixel;
+use openpaintr_core::{PngCompression, PngDepth};
+use openpaintr_engine::files::SaveFormat;
 use std::fs::File;
 use std::io;
 use std::io::BufReader;
 use std::path::Path;
 use std::path::PathBuf;
 
+/// A built-in format at its defaults.
+fn built_in(id: &str) -> SaveFormat {
+    SaveFormat::new(&Registry::builtin(), id).expect("built in")
+}
+
+fn pdn_format() -> SaveFormat {
+    built_in("openpaintr.pdn")
+}
+
+fn png_format() -> SaveFormat {
+    built_in("openpaintr.png")
+}
+
+fn pdn_with(effort: i64) -> SaveFormat {
+    let mut format = pdn_format();
+    let specs = format.codec.options();
+    format
+        .options
+        .set(specs, "compression", Value::Integer(effort))
+        .expect("effort");
+    format
+}
+
+fn png_with(depth: PngDepth, compression: PngCompression) -> SaveFormat {
+    let depth = match depth {
+        PngDepth::Rgba32 => "rgba32",
+        PngDepth::Rgb24White => "rgb24-white",
+        PngDepth::Rgb24Black => "rgb24-black",
+    };
+    let compression = match compression {
+        PngCompression::None => "none",
+        PngCompression::Fast => "fast",
+        PngCompression::Balanced => "balanced",
+        PngCompression::High => "high",
+    };
+    let mut format = png_format();
+    format.set_text("depth", depth).expect("depth");
+    format
+        .set_text("compression", compression)
+        .expect("compression");
+    format
+}
+
 mod driver;
+mod extension;
 mod golden_files;
 mod golden_gradient;
 mod golden_history;

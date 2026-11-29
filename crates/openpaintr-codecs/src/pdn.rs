@@ -39,6 +39,7 @@ const SIGNATURE: &[u8] = b"PDN3";
 const OPTIONS: &[OptionSpec] = &[OptionSpec {
     key: "compression",
     label_key: "compression-level",
+    heading_key: Some("layer-compression"),
     kind: OptionKind::Integer {
         min: 1,
         max: 9,

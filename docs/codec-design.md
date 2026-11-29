@@ -1,6 +1,6 @@
 # File format registry: design note
 
-Status: **approved by the project owner**, with the recommended answers to the four questions below. The item comes before [architecture plan item 6.3](architecture-improvement-plan.md#63-asynchronous-io) (asynchronous I/O), which builds on it.
+Status: **approved by the project owner** and implemented, with the recommended answers to the four questions below. [What differs](#what-differs-from-this-design) is listed at the end. The item comes before [architecture plan item 6.3](architecture-improvement-plan.md#63-asynchronous-io) (asynchronous I/O), which builds on it.
 
 ## Goal
 
@@ -207,7 +207,7 @@ PNG stays on the `png` crate, so today's files do not change.
 | --- | --- |
 | 1 | Golden tests of every current open, import, save, and export path: file bytes, options, errors, and which format saves or exports (rule F1) |
 | 2 | The new crate: interface, registry, PDN and PNG adapters; architecture document and test updated |
-| 3 | Engine, command line, and clipboard read and write through the registry; `SaveFormat` and the command line's enum go away |
+| 3 | Engine and command line read and write through the registry; the two-variant `SaveFormat` and the command line's enum go away |
 | 4 | The interface builds filters and the save dialog from the registry, with the loss list |
 
 **Acceptance**
@@ -217,7 +217,7 @@ PNG stays on the `png` crate, so today's files do not change.
 - A file is recognized by its content. Limits and cancellation are tested through the interface for both formats.
 - New text is translated in every catalog.
 
-The clipboard keeps reading copied JPEG files with its current library until the registry has a JPEG codec.
+The clipboard keeps reading copied files with its current library until the registry has a JPEG codec.
 
 **Out of scope:** new formats, plugin codecs, color management, and moving the PDN and PNG code out of the core.
 
@@ -231,3 +231,12 @@ The clipboard keeps reading copied JPEG files with its current library until the
 | 4 | Add item 6.6 to the plan and a **File format registry** item to phase 4 of the roadmap, before **Common formats**? | Yes |
 
 Question 2 accepts the two behaviors that change.
+
+## What differs from this design
+
+- Options have no visibility rule yet: no format needs one. They gained an optional heading, which the PDN compression level uses, and colors are opaque.
+- `Codec` also changes the pixels of the save preview, so that the dialog needs to know no format.
+- The clipboard is unchanged, including copied PNG files.
+- A PNG save checks for cancellation before every row. A PNG read checks before and after decoding, so a cancelled read finishes decoding and is discarded.
+- No codec reports losses on reading yet: PDN and PNG keep everything they read, as far as the document model holds it.
+

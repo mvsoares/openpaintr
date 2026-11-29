@@ -34,7 +34,7 @@ fn save_size_is_estimated_after_a_pause_and_off_the_ui_thread() -> io::Result<()
 
     let mut dialog = SaveOptionsDialog::new(
         "unused.png".into(),
-        SaveFormat::png(),
+        png_format(),
         false,
         &document,
         &driver.ctx,
@@ -43,10 +43,10 @@ fn save_size_is_estimated_after_a_pause_and_off_the_ui_thread() -> io::Result<()
     assert_eq!(wait_for_estimate(&driver, &mut dialog), Some(balanced));
 
     let now = driver.ctx.input(|input| input.time);
-    dialog.format = SaveFormat::Png {
-        depth: openpaintr_core::PngDepth::Rgba32,
-        compression: openpaintr_core::PngCompression::None,
-    };
+    dialog.format = png_with(
+        openpaintr_core::PngDepth::Rgba32,
+        openpaintr_core::PngCompression::None,
+    );
     dialog.format_changed(now);
     assert_eq!(dialog.encoded_len(), None, "outdated estimate kept");
     // Nothing starts while the changes keep coming.
@@ -68,13 +68,13 @@ fn an_outdated_save_estimate_is_discarded() -> io::Result<()> {
     let document = driver.app.tab().editor.document.snapshot()?;
     let mut dialog = SaveOptionsDialog::new(
         "unused.png".into(),
-        SaveFormat::png(),
+        png_format(),
         false,
         &document,
         &driver.ctx,
     );
     // The format changes while the first estimate runs.
-    dialog.format = SaveFormat::pdn();
+    dialog.format = pdn_format();
     dialog.format_changed(driver.ctx.input(|input| input.time));
     for _ in 0..300 {
         dialog.poll(&driver.ctx);
@@ -94,19 +94,19 @@ fn pdn_save_replaces_only_when_allowed_and_keeps_last_valid_file() -> io::Result
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("teste.pdn");
     let mut document = Document::new(2, 2)?;
-    write_pdn_atomically(&document, &path, false)?;
+    write_project_atomically(&Registry::builtin(), &document, &path, false)?;
     let original = std::fs::read(&path)?;
     document.set_pixel(0, 1, 1, Pixel([0, 100, 0, 255]))?;
-    assert!(write_pdn_atomically(&document, &path, false).is_err());
+    assert!(write_project_atomically(&Registry::builtin(), &document, &path, false).is_err());
     assert_eq!(std::fs::read(&path)?, original);
-    write_pdn_atomically(&document, &path, true)?;
+    write_project_atomically(&Registry::builtin(), &document, &path, true)?;
     let saved = std::fs::read(&path)?;
     assert_eq!(
         Document::read_pdn(saved.as_slice())?.pixel(0, 1, 1),
         document.pixel(0, 1, 1)
     );
     document.add_layer("Nome\0inválido")?;
-    assert!(write_pdn_atomically(&document, &path, true).is_err());
+    assert!(write_project_atomically(&Registry::builtin(), &document, &path, true).is_err());
     assert_eq!(std::fs::read(&path)?, saved);
     assert_eq!(std::fs::read_dir(directory.path())?.count(), 1);
     Ok(())
@@ -120,11 +120,11 @@ fn save_options_dialog_allows_overwrite_and_encodes_png_depths() -> io::Result<(
     let ctx = egui::Context::default();
     let mut doc = Document::new(2, 2)?;
     doc.set_pixel(0, 0, 0, Pixel([200, 100, 50, 128]))?;
-    let mut dialog = SaveOptionsDialog::new(path.clone(), SaveFormat::png(), false, &doc, &ctx);
-    dialog.format = dialogs::SaveFormat::Png {
-        depth: openpaintr_core::PngDepth::Rgb24White,
-        compression: openpaintr_core::PngCompression::High,
-    };
+    let mut dialog = SaveOptionsDialog::new(path.clone(), png_format(), false, &doc, &ctx);
+    dialog.format = png_with(
+        openpaintr_core::PngDepth::Rgb24White,
+        openpaintr_core::PngCompression::High,
+    );
     let mut bytes = Vec::new();
     doc.write_png_with_options(
         &mut bytes,
@@ -159,7 +159,7 @@ fn editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or
         },
     )?;
     initial.set_pixel(top, 3, 4, Pixel([200, 100, 50, 220]))?;
-    write_pdn_atomically(&initial, &orig_path, false)?;
+    write_project_atomically(&Registry::builtin(), &initial, &orig_path, false)?;
 
     let ctx = egui::Context::default();
     let mut app = App::new(&ctx, Document::new(4, 4)?);
@@ -197,7 +197,7 @@ fn editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or
     // Simulate Save As dialog opened & canceled: state and disk must remain unchanged
     let _canceled_dialog = SaveOptionsDialog::new(
         copy_path.clone(),
-        SaveFormat::pdn(),
+        pdn_format(),
         false,
         &app.tab().editor.document,
         &ctx,
@@ -209,7 +209,7 @@ fn editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or
     // Complete Save As to copy_path: original orig.pdn stays byte-identical
     let save_as_dialog = SaveOptionsDialog::new(
         copy_path.clone(),
-        SaveFormat::pdn(),
+        pdn_format(),
         false,
         &app.tab().editor.document,
         &ctx,

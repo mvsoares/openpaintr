@@ -280,7 +280,7 @@ impl App {
         match action {
             Action::New => self.new_size = Some(DEFAULT_SIZE),
             Action::Open => {
-                if let Some(path) = pick_image_file(tr("open")) {
+                if let Some(path) = pick_image_file(&self.formats, tr("open")) {
                     self.open_path(ctx, path);
                 }
             }

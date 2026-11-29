@@ -49,6 +49,7 @@ use file_actions::new_document;
 use geometry_dialogs::SizeDialog;
 use history_budget::HistoryBudget;
 use i18n::text as tr;
+use openpaintr_codecs::Registry;
 use openpaintr_core::{Document, Pixel};
 use openpaintr_engine::{
     drag, editor, engine_messages, floating, geometry, gradient_tool, paint, render_settings,
@@ -59,6 +60,7 @@ use selection::{Combine, Point, Selection, Shape};
 use session::ActiveSession;
 use shortcuts::{Command, ShortcutDialog, Shortcuts};
 use std::io;
+use std::sync::Arc;
 use text_tool::FontCatalog;
 use theme::CARD_GAP;
 use tool_settings::ToolSettings;
@@ -71,7 +73,6 @@ const APP_NAME: &str = "OpenPaintR";
 const CANVAS_ID: &str = "document_canvas";
 const LAYERS_ID: &str = "layers_card_focus";
 const DEFAULT_SIZE: (u32, u32) = (640, 480);
-use openpaintr_engine::files::PDN_EXT;
 const DEFAULT_PRIMARY: [u8; 3] = [103, 75, 195];
 const DEFAULT_SECONDARY: [u8; 3] = [255, 255, 255];
 const MAX_BRUSH_DIAMETER: u32 = 96;
@@ -234,6 +235,8 @@ struct App {
     clipboard: clipboard::Clipboard,
     size_dialog: Option<SizeDialog>,
     save_dialog: Option<SaveOptionsDialog>,
+    /// The file formats that open and save.
+    formats: Arc<Registry>,
     layer_dialog: Option<LayerPropertiesDialog>,
     palette: ColorPalette,
     colors_open: bool,
@@ -287,6 +290,7 @@ impl App {
             clipboard: clipboard::Clipboard::new(),
             size_dialog: None,
             save_dialog: None,
+            formats: Arc::new(Registry::builtin()),
             layer_dialog: None,
             palette: ColorPalette::new(DEFAULT_PRIMARY, DEFAULT_SECONDARY),
             colors_open: false,

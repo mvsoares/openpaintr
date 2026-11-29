@@ -1,6 +1,6 @@
 //! What a file cannot keep of a document.
 
-use openpaintr_core::Document;
+use openpaintr_core::{Document, Message};
 
 use crate::{Alpha, Format};
 
@@ -15,15 +15,34 @@ pub enum Loss {
 }
 
 impl Loss {
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::LayersMerged => "loss.layers-merged",
-            Self::TransparencyRemoved => "loss.transparency-removed",
-            Self::TransparencyReduced => "loss.transparency-reduced",
-            Self::Lossy => "loss.lossy",
-            Self::Resolution => "loss.resolution",
-            Self::TooLarge => "loss.too-large",
-        }
+    pub const ALL: [Self; 6] = [
+        Self::LayersMerged,
+        Self::TransparencyRemoved,
+        Self::TransparencyReduced,
+        Self::Lossy,
+        Self::Resolution,
+        Self::TooLarge,
+    ];
+
+    /// The translation key and the English text.
+    pub fn message(self) -> Message {
+        let (key, text) = match self {
+            Self::LayersMerged => (
+                "loss.layers-merged",
+                "The visible layers will be merged into one.",
+            ),
+            Self::TransparencyRemoved => {
+                ("loss.transparency-removed", "Transparency will be removed.")
+            }
+            Self::TransparencyReduced => (
+                "loss.transparency-reduced",
+                "Partial transparency will become fully transparent or opaque.",
+            ),
+            Self::Lossy => ("loss.lossy", "Compression will discard image detail."),
+            Self::Resolution => ("loss.resolution", "The print resolution will not be saved."),
+            Self::TooLarge => ("loss.too-large", "The image is too large for this format."),
+        };
+        Message { key, text }
     }
 }
 

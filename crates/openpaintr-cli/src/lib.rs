@@ -9,12 +9,14 @@ mod info;
 
 use std::{
     ffi::OsString,
+    fmt::Write as _,
     io::{self, Write},
     path::{Path, PathBuf},
     process::ExitCode,
 };
 
-use clap::{CommandFactory as _, Parser as _};
+use clap::{CommandFactory as _, FromArgMatches as _, builder::PossibleValuesParser};
+use openpaintr_codecs::{CancelToken, Job, OptionKind, OptionSpec, Registry, unsupported_format};
 use openpaintr_core::{Document, LayerProps, Pixel};
 use openpaintr_engine::{
     files::{self, SaveFormat},
@@ -24,6 +26,10 @@ use openpaintr_engine::{
 pub use args::*;
 pub use info::Info;
 
+/// The formats that commands name.
+const PNG: &str = "openpaintr.png";
+const PDN: &str = "openpaintr.pdn";
+
 /// The name flattening gives the layer, as in the English interface.
 const MERGED_LAYER: &str = "Merged image";
 
@@ -31,22 +37,62 @@ const MERGED_LAYER: &str = "Merged image";
 /// wrong. Without arguments it explains the commands. The exit code is 0 for
 /// success, 1 for a failed command, and 2 for wrong arguments.
 pub fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    run_with(&Registry::builtin(), args)
+}
+
+/// [`run`] with the formats of `registry`.
+pub fn run_with(registry: &Registry, args: impl IntoIterator<Item = OsString>) -> ExitCode {
     let args: Vec<_> = args.into_iter().collect();
     if args.is_empty() {
         return report(
-            Cli::command()
+            command(registry)
                 .print_help()
                 .map_err(|error| vec![error.to_string()]),
         );
     }
-    match Cli::try_parse_from(std::iter::once(OsString::from("openpaintr")).chain(args)) {
-        Ok(cli) => report(execute(cli.command)),
+    match parse(
+        registry,
+        std::iter::once(OsString::from("openpaintr")).chain(args),
+    ) {
+        Ok(cli) => report(execute_with(registry, cli.command)),
         // Help goes to the standard output, and mistakes to the standard error.
         Err(error) => {
             let _ = error.print();
             ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(2))
         }
     }
+}
+
+/// The commands, offering the formats of `registry`.
+fn command(registry: &Registry) -> clap::Command {
+    // The built-in order, last first, as the help has always listed them.
+    let mut formats: Vec<_> = registry
+        .writable()
+        .filter_map(|codec| codec.format().extensions.first().copied())
+        .collect();
+    formats.reverse();
+    Cli::command().mut_subcommands(|subcommand| {
+        if subcommand
+            .get_arguments()
+            .any(|arg| arg.get_id() == "format")
+        {
+            let formats = formats.clone();
+            subcommand.mut_arg("format", |arg| {
+                arg.value_parser(PossibleValuesParser::new(formats))
+            })
+        } else {
+            subcommand
+        }
+    })
+}
+
+/// Parses the arguments, the program name included.
+fn parse(
+    registry: &Registry,
+    args: impl IntoIterator<Item = OsString>,
+) -> Result<Cli, clap::Error> {
+    let matches = command(registry).try_get_matches_from(args)?;
+    Cli::from_arg_matches(&matches)
 }
 
 fn report(result: Result<(), Vec<String>>) -> ExitCode {
@@ -67,19 +113,28 @@ fn about(path: &Path) -> impl Fn(io::Error) -> String {
     move |error| format!("{}: {error}", path.display())
 }
 
-/// Runs one command, returning a message for each file that failed.
+/// Runs one command with the built-in formats, returning a message for each
+/// file that failed.
 pub fn execute(command: Command) -> Result<(), Vec<String>> {
+    execute_with(&Registry::builtin(), command)
+}
+
+/// [`execute`] with the formats of `registry`.
+pub fn execute_with(registry: &Registry, command: Command) -> Result<(), Vec<String>> {
+    let edit = |files: &Files, change: &dyn Fn(Document) -> io::Result<Document>| {
+        transform(registry, files, None, change)
+    };
     match command {
-        Command::Info(args) => info(&args).map_err(|error| vec![error]),
-        Command::Convert(args) => transform(&args.files, None, Ok),
-        Command::Flatten(args) => transform(&args.files, None, |document| {
+        Command::Info(args) => info(registry, &args).map_err(|error| vec![error]),
+        Command::Convert(args) => edit(&args.files, &Ok),
+        Command::Flatten(args) => edit(&args.files, &|document| {
             geometry::flatten(&document, MERGED_LAYER)
         }),
-        Command::Resize(args) => transform(&args.files, None, |document| {
+        Command::Resize(args) => edit(&args.files, &|document| {
             let size = proportional_size(document.dimensions(), args.width, args.height);
             geometry::resize(&document, size, args.method.into())
         }),
-        Command::CanvasSize(args) => transform(&args.files, None, |document| {
+        Command::CanvasSize(args) => edit(&args.files, &|document| {
             let original = document.dimensions();
             let size = (
                 args.width.unwrap_or(original.0),
@@ -88,19 +143,20 @@ pub fn execute(command: Command) -> Result<(), Vec<String>> {
             let offset = geometry::anchor_offset(original, size, args.anchor.position());
             geometry::canvas_size(&document, size, offset)
         }),
-        Command::Rotate(args) => transform(&args.files, None, |document| {
+        Command::Rotate(args) => edit(&args.files, &|document| {
             geometry::orthogonal(&document, args.degrees.into())
         }),
-        Command::Flip(args) => transform(&args.files, None, |document| {
+        Command::Flip(args) => edit(&args.files, &|document| {
             geometry::orthogonal(&document, args.direction.into())
         }),
         // A single layer is mostly wanted as an image.
-        Command::ExportLayer(args) => transform(&args.files, Some(Format::Png), |document| {
+        Command::ExportLayer(args) => transform(registry, &args.files, Some(PNG), &|document| {
             geometry::isolate_layer(&document, args.index)
         }),
-        // The aliases name the input format, whatever the extensions say.
-        Command::Png(args) => alias(&args, Document::read_png),
-        Command::Pdn(args) => alias(&args, Document::read_pdn),
+        // The aliases name the input format, whatever the file holds, and say
+        // nothing about losses, as before there were other formats.
+        Command::Png(args) => alias(registry, &args, PNG),
+        Command::Pdn(args) => alias(registry, &args, PDN),
         Command::Demo(args) => demo()
             .and_then(|document| {
                 let mut bytes = Vec::new();
@@ -109,13 +165,57 @@ pub fn execute(command: Command) -> Result<(), Vec<String>> {
             })
             .map_err(|error| vec![about(&args.output)(error)]),
         Command::DemoPng(args) => demo()
-            .and_then(|document| save(&document, &args.output, SaveFormat::png()))
+            .and_then(|document| save(&document, &args.output, &SaveFormat::new(registry, PNG)?))
             .map_err(|error| vec![about(&args.output)(error)]),
+        Command::Formats => writeln!(io::stdout().lock(), "{}", formats(registry))
+            .map_err(|error| vec![error.to_string()]),
     }
 }
 
-fn info(args: &InfoArgs) -> Result<(), String> {
-    let (document, _) = files::read_document(&args.input).map_err(about(&args.input))?;
+/// Each format: what it does, its extensions, and its save options.
+pub fn formats(registry: &Registry) -> String {
+    let mut text = String::new();
+    for codec in registry.codecs() {
+        let format = codec.format();
+        let uses = match (format.capabilities.read, format.capabilities.write) {
+            (true, true) => "read, write",
+            (true, false) => "read",
+            _ => "write",
+        };
+        let extensions: Vec<_> = format
+            .extensions
+            .iter()
+            .map(|ext| format!(".{ext}"))
+            .collect();
+        let _ = writeln!(text, "{} ({}): {uses}", format.name, extensions.join(", "));
+        for spec in codec.options() {
+            let _ = writeln!(text, "  --option {}={}", spec.key, values(spec));
+        }
+    }
+    text.pop();
+    text
+}
+
+/// The values an option takes, the default first among equals marked.
+fn values(spec: &OptionSpec) -> String {
+    match &spec.kind {
+        OptionKind::Integer { min, max, default } => {
+            format!("<{min} to {max}> [default: {default}]")
+        }
+        OptionKind::Choice { choices, default } => {
+            let names: Vec<_> = choices.iter().map(|choice| choice.value).collect();
+            format!("{} [default: {default}]", names.join("|"))
+        }
+        OptionKind::Toggle { default } => format!("true|false [default: {default}]"),
+        OptionKind::Color { default } => {
+            let [red, green, blue] = default;
+            format!("#rrggbb [default: #{red:02x}{green:02x}{blue:02x}]")
+        }
+    }
+}
+
+fn info(registry: &Registry, args: &InfoArgs) -> Result<(), String> {
+    let (document, _) = files::read_document(registry, &args.input).map_err(about(&args.input))?;
     let info = Info::new(&document);
     let text = if args.json {
         serde_json::to_string_pretty(&info).map_err(|error| error.to_string())?
@@ -141,22 +241,38 @@ fn proportional_size(original: (u32, u32), width: Option<u32>, height: Option<u3
     }
 }
 
-/// The format that the extension of `path` names.
-fn format_of(path: &Path) -> io::Result<Format> {
-    if files::has_extension(path, files::PDN_EXT) {
-        Ok(Format::Pdn)
-    } else if files::has_extension(path, "png") {
-        Ok(Format::Png)
-    } else {
-        Err(io::Error::new(
+/// The format that the extension of `path` names, at its default options.
+fn format_of(registry: &Registry, path: &Path) -> io::Result<SaveFormat> {
+    let named = registry
+        .writable()
+        .find(|codec| {
+            let format = codec.format();
+            format
+                .extensions
+                .iter()
+                .any(|extension| files::has_extension(path, extension))
+        })
+        .and_then(|codec| registry.shared(codec.format().id));
+    named.map(SaveFormat::of).ok_or_else(|| {
+        let mut endings: Vec<_> = registry
+            .writable()
+            .flat_map(|codec| codec.format().extensions)
+            .map(|extension| format!(".{extension}"))
+            .collect();
+        endings.reverse();
+        io::Error::new(
             io::ErrorKind::InvalidInput,
-            "the file name must end in .png or .pdn",
-        ))
-    }
+            format!("the file name must end in {}", endings.join(" or ")),
+        )
+    })
 }
 
 /// Each input with its output.
-fn pairs(files: &Files, default: Option<Format>) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+fn pairs(
+    registry: &Registry,
+    files: &Files,
+    default: Option<&str>,
+) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     let Some(directory) = &files.out_dir else {
         return match files.files.as_slice() {
             [input, output] => Ok(vec![(input.clone(), output.clone())]),
@@ -166,47 +282,74 @@ fn pairs(files: &Files, default: Option<Format>) -> Result<Vec<(PathBuf, PathBuf
     if !directory.is_dir() {
         return Err(format!("{}: not a directory", directory.display()));
     }
+    // The format asked for, or the command's usual one.
+    let chosen = match &files.format {
+        Some(name) => Some(
+            registry
+                .by_extension(name)
+                .ok_or_else(|| format!("{name}: {}", unsupported_format()))?,
+        ),
+        None => default.and_then(|id| registry.by_id(id)),
+    };
     files
         .files
         .iter()
         .map(|input| {
-            let format = match files.format.or(default) {
-                Some(format) => format,
-                None => format_of(input).map_err(about(input))?,
+            let extensions = match chosen {
+                Some(codec) => codec.format().extensions,
+                // That of the input.
+                None => {
+                    format_of(registry, input)
+                        .map_err(about(input))?
+                        .codec
+                        .format()
+                        .extensions
+                }
             };
             let mut name = input
                 .file_stem()
                 .ok_or_else(|| format!("{}: not a file name", input.display()))?
                 .to_owned();
-            name.push(match format {
-                Format::Png => ".png",
-                Format::Pdn => ".pdn",
-            });
+            name.push(".");
+            name.push(extensions.first().copied().unwrap_or_default());
             Ok((input.clone(), directory.join(name)))
         })
         .collect()
 }
 
-/// Reads each input, applies `change`, and writes the result. A failed file does
-/// not stop the others.
+/// Reads each input, applies `change`, and writes the result, warning of what
+/// the output cannot keep. A failed file does not stop the others.
 fn transform(
+    registry: &Registry,
     files: &Files,
-    default: Option<Format>,
-    change: impl Fn(Document) -> io::Result<Document>,
+    default: Option<&str>,
+    change: &dyn Fn(Document) -> io::Result<Document>,
 ) -> Result<(), Vec<String>> {
-    let errors: Vec<_> = pairs(files, default)
+    let errors: Vec<_> = pairs(registry, files, default)
         .map_err(|error| vec![error])?
         .into_iter()
         .filter_map(|(input, output)| {
             let apply = || {
                 // The output is checked first, so that nothing is read in vain.
-                let format = match format_of(&output).map_err(about(&output))? {
-                    Format::Png => SaveFormat::png(),
-                    Format::Pdn => SaveFormat::pdn(),
-                };
-                let (document, _) = files::read_document(&input).map_err(about(&input))?;
+                let mut format = format_of(registry, &output).map_err(about(&output))?;
+                for (name, value) in &files.options {
+                    format
+                        .set_text(name, value)
+                        .map_err(|error| format!("--option {name}={value}: {error}"))?;
+                }
+                let (document, _) =
+                    files::read_document(registry, &input).map_err(about(&input))?;
                 let document = change(document).map_err(about(&input))?;
-                save(&document, &output, format).map_err(about(&output))
+                save(&document, &output, &format).map_err(about(&output))?;
+                for loss in format.codec.losses(&document, &format.options) {
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "warning: {}: {}",
+                        output.display(),
+                        loss.message().text
+                    );
+                }
+                Ok(())
             };
             let result: Result<(), String> = apply();
             result.err()
@@ -219,22 +362,25 @@ fn transform(
     }
 }
 
-fn alias(
-    args: &AliasArgs,
-    read: impl Fn(io::BufReader<std::fs::File>) -> io::Result<Document>,
-) -> Result<(), Vec<String>> {
+fn alias(registry: &Registry, args: &AliasArgs, input: &str) -> Result<(), Vec<String>> {
+    let cancel = CancelToken::new();
     std::fs::File::open(&args.input)
         .map(io::BufReader::new)
-        .and_then(read)
+        .and_then(|mut file| {
+            let codec = registry.by_id(input).ok_or_else(unsupported_format)?;
+            codec.decode(&mut file, &Job::new(&cancel))
+        })
         .map_err(about(&args.input))
-        .and_then(|document| {
-            save(&document, &args.output, SaveFormat::png()).map_err(about(&args.output))
+        .and_then(|decoded| {
+            SaveFormat::new(registry, PNG)
+                .and_then(|format| save(&decoded.document, &args.output, &format))
+                .map_err(about(&args.output))
         })
         .map_err(|error| vec![error])
 }
 
 /// Writes a new file; an existing one is an error.
-fn save(document: &Document, path: &Path, format: SaveFormat) -> io::Result<()> {
+fn save(document: &Document, path: &Path, format: &SaveFormat) -> io::Result<()> {
     files::create_file(path, &format.encode(document)?)
 }
 

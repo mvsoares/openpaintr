@@ -12,11 +12,10 @@ use super::widgets::{
 use super::{App, MAX_BRUSH_DIAMETER, i18n, window_chrome};
 use eframe::egui;
 use eframe::egui::{Color32, TextureHandle, TextureOptions};
+use openpaintr_codecs::{OptionKind, Value};
 use openpaintr_core::LayerMeta;
-use openpaintr_core::{
-    Document, Pixel, PngCompression, PngDepth, ThumbnailGrid, is_valid_layer_name,
-};
-pub use openpaintr_engine::files::SaveFormat;
+use openpaintr_core::{Document, Pixel, ThumbnailGrid, is_valid_layer_name};
+use openpaintr_engine::files::SaveFormat;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, mpsc};
@@ -102,29 +101,70 @@ struct Estimate {
     preview: Option<(u32, u32, Vec<Pixel>)>,
 }
 
-trait Estimating {
-    fn estimate(self, document: &Document) -> Estimate;
+fn estimate(format: &SaveFormat, document: &Document) -> Estimate {
+    let preview =
+        document
+            .composite_thumbnail(PREVIEW_SIDE)
+            .ok()
+            .map(|(width, height, mut pixels)| {
+                format.codec.preview(&format.options, &mut pixels);
+                (width, height, pixels)
+            });
+    Estimate {
+        bytes: format.encode(document),
+        preview,
+    }
 }
 
-impl Estimating for SaveFormat {
-    fn estimate(self, document: &Document) -> Estimate {
-        let preview =
-            document
-                .composite_thumbnail(PREVIEW_SIDE)
-                .ok()
-                .map(|(width, height, mut pixels)| {
-                    if let Self::Png { depth, .. } = self {
-                        for pixel in &mut pixels {
-                            *pixel = depth.flatten_pixel(*pixel);
-                        }
-                    }
-                    (width, height, pixels)
-                });
-        Estimate {
-            bytes: self.encode(document),
-            preview,
+/// The controls of a format's save options; returns whether one changed.
+fn save_options(ui: &mut egui::Ui, format: &mut SaveFormat) -> bool {
+    let codec = Arc::clone(&format.codec);
+    let specs = codec.options();
+    let mut changed = false;
+    for spec in specs {
+        if let Some(heading) = spec.heading_key {
+            ui.label(tr(heading));
+        }
+        let mut value = format
+            .options
+            .get(spec.key)
+            .cloned()
+            .unwrap_or_else(|| spec.default_value());
+        let label = tr(spec.label_key);
+        let edited = match (&spec.kind, &mut value) {
+            (OptionKind::Integer { min, max, .. }, Value::Integer(number)) => ui
+                .add(egui::Slider::new(number, *min..=*max).text(label))
+                .changed(),
+            (OptionKind::Choice { choices, .. }, Value::Choice(chosen)) => {
+                let values: Vec<_> = choices.iter().map(|choice| choice.value).collect();
+                enum_combo_box(
+                    ui,
+                    egui::ComboBox::new(spec.label_key, label),
+                    chosen,
+                    &values,
+                    |value| {
+                        let choice = choices.iter().find(|choice| choice.value == value);
+                        choice.map_or("", |choice| tr(choice.label_key))
+                    },
+                )
+            }
+            (OptionKind::Toggle { .. }, Value::Toggle(on)) => ui.checkbox(on, label).changed(),
+            (OptionKind::Color { .. }, Value::Color(color)) => {
+                ui.horizontal(|ui| {
+                    let edited = ui.color_edit_button_srgb(color).changed();
+                    ui.label(label);
+                    edited
+                })
+                .inner
+            }
+            // The value is not of the option's kind: nothing to edit.
+            _ => false,
+        };
+        if edited && format.options.set(specs, spec.key, value).is_ok() {
+            changed = true;
         }
     }
+    changed
 }
 
 pub struct SaveOptionsDialog {
@@ -183,7 +223,7 @@ impl SaveOptionsDialog {
     }
 
     pub fn is_project(&self) -> bool {
-        matches!(self.format, SaveFormat::Pdn { .. })
+        self.format.codec.format().keeps_document()
     }
 
     /// Notes a change of format at time `now`.
@@ -199,12 +239,12 @@ impl SaveOptionsDialog {
             return;
         };
         let (sender, receiver) = mpsc::channel();
-        let (format, repaint) = (self.format, ctx.clone());
+        let (format, repaint) = (self.format.clone(), ctx.clone());
         let spawned = thread::Builder::new()
             .name("save-estimate".into())
             .spawn(move || {
                 // The dialog may have closed meanwhile.
-                let _ = sender.send(format.estimate(&document));
+                let _ = sender.send(estimate(&format, &document));
                 repaint.request_repaint();
             });
         match spawned {
@@ -258,12 +298,14 @@ impl SaveOptionsDialog {
         let mut changed = false;
         let response = modal(ctx, "save_options").show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 40.0).clamp(320.0, 480.0));
-            let title = if self.is_project() {
-                tr("pdn-save-options")
+            let format = self.format.codec.format();
+            let key = if format.keeps_document() {
+                "save-format-title"
             } else {
-                tr("png-export-options")
+                "export-format-title"
             };
-            ui.heading(title);
+            let extension = format.extensions.first().copied().unwrap_or_default();
+            ui.heading(super::i18n::format(key, &[&extension]));
             ui.weak(self.path.display().to_string());
             ui.separator();
 
@@ -281,7 +323,7 @@ impl SaveOptionsDialog {
                 }
                 ui.vertical(|ui| {
                     ui.label(super::i18n::format("dimensions", &[&w, &h]));
-                    if self.is_project()
+                    if self.format.codec.format().capabilities.layers
                         && let Some(document) = &document
                     {
                         ui.label(super::i18n::format(
@@ -301,31 +343,10 @@ impl SaveOptionsDialog {
             });
 
             ui.separator();
-            match &mut self.format {
-                SaveFormat::Pdn { effort } => {
-                    ui.label(tr("layer-compression"));
-                    if ui
-                        .add(egui::Slider::new(effort, 1..=9).text(tr("compression-level")))
-                        .changed()
-                    {
-                        changed = true;
-                    }
-                }
-                SaveFormat::Png { depth, compression } => {
-                    changed |= enum_combo_box(
-                        ui,
-                        egui::ComboBox::new("color-depth", tr("color-depth")),
-                        depth,
-                        &PngDepth::ALL,
-                        |opt| tr(opt.label_key()),
-                    );
-                    changed |= enum_combo_box(
-                        ui,
-                        egui::ComboBox::new("png-compression", tr("png-compression")),
-                        compression,
-                        &PngCompression::ALL,
-                        |opt| tr(opt.label_key()),
-                    );
+            changed |= save_options(ui, &mut self.format);
+            if let Some(document) = &document {
+                for loss in self.format.codec.losses(document, &self.format.options) {
+                    ui.colored_label(ui.visuals().warn_fg_color, tr(loss.message().key));
                 }
             }
 

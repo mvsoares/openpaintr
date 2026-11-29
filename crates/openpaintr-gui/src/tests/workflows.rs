@@ -138,7 +138,7 @@ fn pdn_edit_undo_and_png_export_work_in_each_language() -> io::Result<()> {
     let path = fixture_path("pdn/Untitled.pdn");
     for locale in i18n::Locale::all() {
         locale.with(|| -> io::Result<()> {
-            let (document, pdn) = open_document(&path)?;
+            let (document, pdn) = open_document(&Registry::builtin(), &path)?;
             assert!(pdn);
             let mut editor = Editor::new(document);
             let color = Pixel([255, 0, 255, 255]);
@@ -316,7 +316,7 @@ fn phase1_five_workflows_end_to_end() -> io::Result<()> {
     let expected_composite = drv.app.tab().editor.document.composite()?;
     SaveOptionsDialog::new(
         export_png.clone(),
-        SaveFormat::png(),
+        png_format(),
         false,
         &drv.app.tab().editor.document,
         &drv.ctx,

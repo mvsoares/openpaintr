@@ -247,6 +247,7 @@ fn options_reject_what_a_format_does_not_take() {
     let color = OptionSpec {
         key: "background",
         label_key: "color-depth",
+        heading_key: None,
         kind: OptionKind::Color { default: [0; 3] },
     };
     assert_eq!(

@@ -11,6 +11,8 @@ pub struct OptionSpec {
     /// Stable name, as the command line takes it.
     pub key: &'static str,
     pub label_key: &'static str,
+    /// A line above the control, where its label alone says too little.
+    pub heading_key: Option<&'static str>,
     pub kind: OptionKind,
 }
 

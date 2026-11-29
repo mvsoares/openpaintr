@@ -7,10 +7,11 @@ description = "The graphical editor of OpenPaintR"
 
 [features]
 default = ["parallel"]
-parallel = ["openpaintr-core/parallel", "openpaintr-engine/parallel"]
+parallel = ["openpaintr-core/parallel", "openpaintr-codecs/parallel", "openpaintr-engine/parallel"]
 
 [dependencies]
 openpaintr-core.workspace = true
+openpaintr-codecs.workspace = true
 openpaintr-engine.workspace = true
 eframe.workspace = true
 winit.workspace = true

@@ -7,12 +7,13 @@ description = "The editing engine of OpenPaintR: layers, history, selections, an
 
 [features]
 default = ["parallel"]
-parallel = ["openpaintr-core/parallel"]
+parallel = ["openpaintr-core/parallel", "openpaintr-codecs/parallel"]
 # Helpers for the tests of crates that use the engine.
 test-support = []
 
 [dependencies]
 openpaintr-core.workspace = true
+openpaintr-codecs.workspace = true
 jflib-gfx.workspace = true
 # The vector, color, and text layout types of the egui project, without egui.
 emath.workspace = true

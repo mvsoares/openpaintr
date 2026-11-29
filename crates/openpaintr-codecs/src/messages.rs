@@ -32,7 +32,11 @@ mod tests {
         let catalog: std::collections::BTreeMap<String, String> =
             serde_json::from_str(include_str!("../../../translations/en-us.json"))
                 .expect("valid catalog");
-        for message in [UNSUPPORTED_FORMAT, INVALID_OPTION] {
+        let losses = crate::Loss::ALL.map(crate::Loss::message);
+        for message in [UNSUPPORTED_FORMAT, INVALID_OPTION]
+            .into_iter()
+            .chain(losses)
+        {
             assert_eq!(
                 catalog.get(message.key).map(String::as_str),
                 Some(message.text),

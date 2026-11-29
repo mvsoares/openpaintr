@@ -11,6 +11,7 @@ parallel = ["openpaintr-core/parallel", "openpaintr-engine/parallel"]
 
 [dependencies]
 openpaintr-core.workspace = true
+openpaintr-codecs.workspace = true
 openpaintr-engine.workspace = true
 clap.workspace = true
 serde.workspace = true
