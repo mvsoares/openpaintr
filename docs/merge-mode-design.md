@@ -1,0 +1,95 @@
+# Cut and paste with soft edges: proposal
+
+Status: **proposal, not approved**. Requested by the project owner on November 29, 2026.
+
+## Problem
+
+Select with feather or smoothed edges, **Cut**, add a layer, and **Paste**: a translucent halo appears around the piece. Cut leaves `a(1 − c)` of the opacity `a` of a pixel covered by `c`, and the piece holds `a·c`. The two add to `a`, but Normal combines them to less: 75% for an opaque pixel at 50%.
+
+Confirmed on a file of the project owner's: in all partly covered pixels the two layers add to exactly 100%, and composite down to 75%. Moving pixels within one layer uses the same pair (`resample_over`); there the effect is read from the code and has not been reproduced.
+
+## Decided against
+
+| Alternative | Why not |
+| --- | --- |
+| Cut leaves in the source what is needed to recompose it | Removing content would leave the soft edge opaque, and moving the piece would leave an outline for good. Against the rule that coverage applies to editing |
+| A separate command doing the same | The same outline once the layer moves |
+
+## Proposal
+
+Keep **Cut** and **Delete** as they are, and add the sum of opacities, as GIMP's [Merge mode](https://docs.gimp.org/3.0/en/gimp-concepts-layer-modes.html) and the *disjoint-over* operation of compositors do: the two are taken as parts of one original, which do not overlap.
+
+### The operation
+
+For a top pixel of opacity `t` (with the layer's) over a backdrop of opacity `b`:
+
+- the result's opacity is `min(1, t + b)`;
+- its color is `(Ct·t + Cb·min(b, 1 − t)) / min(1, t + b)`.
+
+Where the sum passes 100%, the backdrop contributes only what the top leaves free, so the result changes without a jump, and over an opaque backdrop it equals Normal. GIMP's manual describes its own mode as giving the result of Normal past 100%; its formula there has not been checked.
+
+A simulation on the owner's file, with colors weighted by opacity, gave pixels **equal to the original photograph** in all channels; Normal differs by up to 64 levels of opacity.
+
+### Layer blend mode
+
+A fifteenth mode, **Merge**, after the fourteen of Paint.NET, with its own compositing code in the core, since the library has no such kernel. It applies to the view, thumbnails, flattening, **Merge Down**, and export.
+
+### Automatic use
+
+| Case | Behavior |
+| --- | --- |
+| **Cut** with partly covered pixels, pasted into a new layer or into an empty one | That layer gets Merge, in the same history entry, with a message |
+| Cut and pasted back **at the same place of the same layer** | The pixels are summed; no mode changes |
+| **Move Selected Pixels** dropped where they were lifted | The pixels are summed, in the preview as in the commit |
+| A selection without partly covered pixels, **Copy**, or an image from another program | As today |
+| Anywhere else | As today |
+
+The clipboard keeps, for what this program cut, that it was cut with partial coverage, from which layer, and where. An image that comes back from the system clipboard counts as that one only if its size and pixels are equal. The user can change the layer's mode at any time.
+
+### PDN and Paint.NET
+
+Paint.NET 5.2 has no such mode among its [blend modes](https://paint.net/doc/latest/BlendModes.html).
+
+- A Merge layer is written as **Normal**, with an item of OpenPaintR's own on the layer that restores Merge when OpenPaintR reads the file.
+- In Paint.NET the halo shows again. Whether Paint.NET keeps items of a layer has **not been tried**; it drops those of a document.
+- Saving a document with a Merge layer to PDN **warns** of this and offers to merge it down first, which stores plain pixels that both programs show alike. The warning does not keep the document unsaved.
+
+## Limits
+
+- **Layers below the source.** Merge adds to all that is below it. If layers under the source show through the hole, the result differs from the original; merging down onto the source restores it.
+- The source layer's opacity below 100% or a mode other than Normal is not reproduced exactly.
+- A piece moved over partly transparent content sums with it, which makes it more opaque than Normal would.
+- Rounding in 8 bits may leave a difference of one level on pixels that were already translucent.
+
+## Delivery
+
+| Step | Content | What you test |
+| --- | --- | --- |
+| 1 | Golden tests of the current compositing, cut, paste, and move; the operation and the Merge mode, chosen by hand | Your steps, setting the layer to Merge |
+| 2 | The automatic cases | Your steps, with nothing to set |
+| 3 | PDN storage, the warning, and a Paint.NET 5.2 trial | The file in Paint.NET |
+
+Step 1 shows the effect in practice and can be dropped without changing any file format.
+
+**Crates:** `core`, `codecs`, `engine`, `gui`, `cli`. **Rules:** B1, B4, C4, C5, C6, D1, D2, D6, E2, F1, F2, F3.
+
+## Acceptance criteria
+
+- For an opaque source, any coverage, both antialiasing modes, and feather 0 and 100: cut, paste into a new layer, and the composite equals the picture before the cut. For translucent sources it differs by at most one level.
+- Merging that layer down gives the same pixels.
+- Cut and paste at the same place, and a move dropped where it was lifted, leave the layer as it was; the preview equals the commit.
+- Cut and Delete leave the same pixels as before.
+- The fourteen modes composite the same bytes as before, and documents without a Merge layer are saved byte for byte as before.
+- Each action makes one history entry, which undo and redo restore exactly.
+- A PDN file with a Merge layer opens in OpenPaintR with it; Paint.NET 5.2 opens it with Normal, as the warning said.
+- Text has keys in every bundled catalog.
+- Compositing and drawing stay within the benchmark of today by no more than 5%, with numbers recorded.
+
+## Decisions to confirm
+
+| # | Question | Proposed |
+| --- | --- | --- |
+| 1 | Name of the mode | **Merge** |
+| 2 | Automatic use as listed | Yes |
+| 3 | PDN: write Normal, restore with an own item, and warn | Yes |
+| 4 | Order: after step 2 of Color and metadata and the saving item | Yes |
