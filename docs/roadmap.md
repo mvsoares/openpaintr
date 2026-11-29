@@ -369,17 +369,17 @@ The screenshot shows 13 format families and 24 extensions. **All Image Types** i
 
 ### Format support matrix
 
-State after the **Common formats** steps (architecture rules in [architecture.md](architecture.md); design and library evaluation in the [common formats design](common-formats-design.md)). Every format except PDN holds one image, so a save merges the visible layers. Color profiles and EXIF data other than the orientation are not read or written yet. Image files written in each option were read back with Pillow; the project owner tested and signed off the item. A check in Paint.NET 5.2 on Windows is **not recorded**.
+State after step 2 of **Color and metadata** (architecture rules in [architecture.md](architecture.md); library evaluation in the [common formats design](common-formats-design.md), and metadata in the [color and metadata design](color-metadata-design.md)). Every format except PDN holds one image, so a save merges the visible layers. A save keeps what the table lists under metadata and says what it leaves out; color profiles are kept but not yet applied to the view. Image files written in each option were read back with Pillow. The project owner tested and signed off **Common formats**; a check in Paint.NET 5.2 on Windows is **not recorded**.
 
-| Format | Reads | Writes (options) | Resolution | Reported when opening |
-| --- | --- | --- | --- | --- |
-| PDN | Layers and their properties | Layers; compression level 1 to 9 | Read and written | Nothing |
-| PNG (`.png`) | 8-bit and 16-bit, palette, gray, transparency; the first image of an animation | 32 bits, 24 bits over white or black, or a 256-color palette; compression | Read, not written | Animation |
-| JPEG (`.jpg`, `.jpeg`, `.jpe`, `.jfif`) | RGB, gray, CMYK, progressive; EXIF orientation applied | Quality 1 to 100; chroma 4:2:0 or 4:4:4; background color | Read and written | Nothing |
-| BMP (`.bmp`, `.dib`, `.rle`) | Common bit depths, run-length encoding, files without their file header | 32 or 24 bits; background color | Read and written | Nothing |
-| TGA (`.tga`, by extension) | True color, gray, palette, run-length encoding | 32 or 24 bits; run-length encoding; background color | Not kept | Nothing |
-| TIFF (`.tif`, `.tiff`) | The first page: RGB, gray, palette, CMYK, 16 bits, fax and common compressions; orientation applied. Floating point is refused | No compression, LZW, Deflate, or PackBits | Read and written | Other pages, reduced depth |
-| GIF (`.gif`) | The first frame, interlace, transparency | 256 colors; dithering level; transparency threshold | Not kept | Animation |
+| Format | Reads | Writes (options) | Resolution | Metadata kept | Reported when opening |
+| --- | --- | --- | --- | --- | --- |
+| PDN | Layers and their properties | Layers; compression level 1 to 9 | Read and written | Profile; everything else as items of OpenPaintR's, whose survival in Paint.NET is **not yet checked**. EXIF fields stored by Paint.NET are not carried to other formats | Nothing |
+| PNG (`.png`) | 8-bit and 16-bit, palette, gray, transparency; the first image of an animation | 32 bits, 24 bits over white or black, or a 256-color palette; compression | Read and written | Profile, EXIF, XMP, and its other chunks; those unsafe to copy only while the picture is unchanged | Animation; a gray profile |
+| JPEG (`.jpg`, `.jpeg`, `.jpe`, `.jfif`) | RGB, gray, CMYK, progressive; EXIF orientation applied | Quality 1 to 100; chroma 4:2:0 or 4:4:4; background color | Read and written | Profile, EXIF, XMP, IPTC and Photoshop resources, other segments, further pictures, and data after the picture | A gray or CMYK profile |
+| BMP (`.bmp`, `.dib`, `.rle`) | Common bit depths, run-length encoding, files without their file header | 32 or 24 bits; background color | Read and written | None | Nothing |
+| TGA (`.tga`, by extension) | True color, gray, palette, run-length encoding | 32 or 24 bits; run-length encoding; background color | Not kept | None | Nothing |
+| TIFF (`.tif`, `.tiff`) | The first page: RGB, gray, palette, CMYK, 16 bits, fax and common compressions; orientation applied. Floating point is refused | No compression, LZW, Deflate, or PackBits | Read and written | Profile, EXIF fields as tags, XMP, IPTC, Photoshop resources; no thumbnail | Other pages, reduced depth, sub-directories, a gray or CMYK profile |
+| GIF (`.gif`) | The first frame, interlace, transparency | 256 colors; dithering level; transparency threshold | Not kept | None | Animation |
 
 ### Photoshop PSD
 

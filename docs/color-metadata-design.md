@@ -1,6 +1,6 @@
 # Color and metadata: proposal
 
-Status: **approved by the project owner**; step 1 is signed off, with its Paint.NET 5.2 trial pending: see [what can be preserved](color-metadata-trials.md), whose six decisions refine this design. Step 2 is in progress.
+Status: **approved by the project owner**; step 1 is signed off, with its Paint.NET 5.2 trial pending: see [what can be preserved](color-metadata-trials.md), whose six decisions refine this design. Step 2 is implemented, awaiting the project owner's tests; [what differs](#what-differs-in-step-2) is at the end.
 
 The roadmap's [Color and metadata](roadmap.md#phase-4--color-formats-desktop-integration-and-performance) item asks for a **Color Profile** command with assignment and conversion for sRGB, Adobe RGB, Display P3, ProPhoto RGB, and imported ICC profiles; preservation of profiles, print resolution, and metadata where formats support them; PNG text, EXIF orientation, and CICP; and an evaluation of HDR import.
 
@@ -137,3 +137,13 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 | 4 | Convert pasted and imported layers to the document's profile without asking? | **Decided:** yes, with a message |
 | 5 | HDR: only the warning and a written evaluation in this item? | **Decided:** yes |
 | 6 | Order of the four steps? | **Decided:** as listed |
+
+## What differs in step 2
+
+- **Comments and text** stay in their own format: a JPEG comment is not turned into a PNG text entry, nor the reverse. The save dialog counts them as metadata that will not be saved.
+- **PDN** keeps the metadata as items of OpenPaintR's own, so that its files round-trip; storing EXIF fields as Paint.NET does, and reading those it stored into other formats, wait for the Paint.NET 5.2 trial. Until then, saving a document holding such fields to another format reports the loss.
+- Notices that take nothing away (stale previews, moved maker data) are listed with the losses and do not keep a document unsaved.
+- A picture counts as changed after any edit, even one that is undone.
+- JPEG, PNG, and TIFF files are read whole into memory before decoding.
+- Photoshop resources go from JPEG to TIFF and back; PNG has no place for them or for IPTC.
+
