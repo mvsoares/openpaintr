@@ -7,7 +7,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use openpaintr_core::{CancelToken, Pixel, for_each_row_with, try_vec_filled};
+use openpaintr_core::{CancelToken, Document, Pixel, for_each_row_with, try_vec_filled};
 
 use super::{
     registry::{Operation, OperationId},
@@ -15,7 +15,9 @@ use super::{
 };
 use crate::{
     editor::Editor,
-    engine_messages::{INVALID_OPERATION, INVALID_PREVIEW_SIZE, invalid_input},
+    engine_messages::{
+        INVALID_OPERATION, INVALID_PREVIEW_SIZE, MISSING_ACTIVE_LAYER, failed, invalid_input,
+    },
     selection::{Bounds, Point, Selection},
     tolerance::{StrokeBlend, blend_covered},
 };
@@ -316,6 +318,44 @@ pub fn apply_to_editor(
         id: descriptor.id.clone(),
         params: params.clone(),
     }))
+}
+
+/// Applies `operation` to one layer of `document`, or to every layer, without
+/// a selection, through the same host as the interface: the command line's
+/// way of running an entry.
+pub fn apply_to_document(
+    operation: &dyn Operation,
+    document: &mut Document,
+    layer: Option<usize>,
+    (primary, secondary, seed): (Pixel, Pixel, u64),
+    params: &ParamBag,
+    cancel: &CancelToken,
+) -> io::Result<()> {
+    let size = document.dimensions();
+    let count = document.layer_count();
+    let layers = match layer {
+        Some(layer) if layer >= count => {
+            // The core's own error for a layer that does not exist.
+            return document.layer_pixels_mut(layer).map(|_| ());
+        }
+        Some(layer) => layer..=layer,
+        None => 0..=count.saturating_sub(1),
+    };
+    for index in layers {
+        let ctx = OperationContext {
+            size,
+            primary,
+            secondary,
+            selection_bounds: None,
+            seed,
+        };
+        let source = document
+            .layer_pixels(index)
+            .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))?;
+        let after = apply(operation, ctx, params, source, None, cancel)?;
+        document.layer_pixels_mut(index)?.copy_from_slice(&after);
+    }
+    Ok(())
 }
 
 fn check_size(size: Point, len: usize) -> io::Result<()> {
@@ -847,5 +887,65 @@ mod tests {
             result.map(|_| ()).map_err(|error| error.kind()),
             Err(io::ErrorKind::InvalidInput)
         );
+    }
+
+    #[test]
+    fn documents_apply_to_one_layer_or_every_layer() -> io::Result<()> {
+        let mut document = Document::new(5, 4)?;
+        let top = document.add_layer("Top")?;
+        let white = Pixel([255, 255, 255, 255]);
+        let operation = Constant::new(white);
+        let colors = (Pixel::default(), Pixel::default(), 0);
+        let cancel = CancelToken::default();
+        apply_to_document(
+            &operation,
+            &mut document,
+            Some(top),
+            colors,
+            &ParamBag::new(),
+            &cancel,
+        )?;
+        assert!(
+            document
+                .layer_pixels(top)
+                .unwrap()
+                .iter()
+                .all(|&pixel| pixel == white)
+        );
+        assert!(
+            document
+                .layer_pixels(0)
+                .unwrap()
+                .iter()
+                .all(|&pixel| pixel != white)
+        );
+        apply_to_document(
+            &operation,
+            &mut document,
+            None,
+            colors,
+            &ParamBag::new(),
+            &cancel,
+        )?;
+        assert!(
+            document
+                .layer_pixels(0)
+                .unwrap()
+                .iter()
+                .all(|&pixel| pixel == white)
+        );
+        for layer in [2, usize::MAX] {
+            let params = ParamBag::new();
+            let missing = apply_to_document(
+                &operation,
+                &mut document,
+                Some(layer),
+                colors,
+                &params,
+                &cancel,
+            );
+            assert!(missing.is_err(), "layer {layer}");
+        }
+        Ok(())
     }
 }

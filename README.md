@@ -118,6 +118,8 @@ The commands inspect and edit images without opening the editor. They run the sa
 | `png <input.png> <output.png>` and `pdn <input.pdn> <output.png>` | Convert to PNG, reading the named format whatever the extension |
 | `demo <file.pam>` and `demo-png <file.png>` | Write the demonstration image |
 | `formats` | Lists the file formats and their save options |
+| `operations` | Lists the adjustments and effects, each by its identifier, with its parameters, their values, and their defaults |
+| `apply <id> [--param <name>=<value>]... [--layer <index>] <input> <output>` | Applies an adjustment or effect, as `operations` lists them, to every layer or to the one given, counted from 0 at the bottom. Parameters not given keep their default; the primary color is black and the secondary white |
 
 Save options follow `--option name=value`, once for each, as `formats` lists them, for example `--option compression=high`. When an input or an output cannot keep something, such as the layers or further frames, a warning says so on the standard error output; `png` and `pdn` give none.
 

@@ -151,6 +151,53 @@ impl ControlKind {
         }
     }
 
+    /// `text` as a value of this control, as a command line writes it, or
+    /// `None` when it is not one or lies outside the range: a number, `true` or
+    /// `false`, an option's index or key, `#rrggbb` (or `#rrggbbaa` where alpha
+    /// is allowed), or a seed.
+    pub fn parse(&self, text: &str) -> Option<ParamValue> {
+        let text = text.trim();
+        match self {
+            Self::Float { min, max, .. } => {
+                let value: f32 = text.parse().ok()?;
+                (value.is_finite() && (*min..=*max).contains(&value))
+                    .then_some(ParamValue::Float(value))
+            }
+            Self::Int { min, max, .. } => {
+                let value: i32 = text.parse().ok()?;
+                (*min..=*max)
+                    .contains(&value)
+                    .then_some(ParamValue::Int(value))
+            }
+            Self::Checkbox { .. } => match text {
+                "true" => Some(ParamValue::Bool(true)),
+                "false" => Some(ParamValue::Bool(false)),
+                _ => None,
+            },
+            Self::Choice { option_keys, .. } => {
+                let index = match text.parse::<usize>() {
+                    Ok(index) => index,
+                    Err(_) => option_keys.iter().position(|key| key == text)?,
+                };
+                (index < option_keys.len()).then_some(ParamValue::Choice(index as u32))
+            }
+            Self::Color { alpha, .. } => {
+                let hex = text.strip_prefix('#')?;
+                let channels = match hex.len() {
+                    6 => 3,
+                    8 if *alpha => 4,
+                    _ => return None,
+                };
+                let mut rgba = [0, 0, 0, 255];
+                for (index, channel) in rgba.iter_mut().take(channels).enumerate() {
+                    *channel = u8::from_str_radix(hex.get(index * 2..index * 2 + 2)?, 16).ok()?;
+                }
+                Some(ParamValue::Rgba(rgba))
+            }
+            Self::Seed { .. } => text.parse().ok().map(ParamValue::Seed),
+        }
+    }
+
     /// `value` brought into this control's range, or `None` when it has another
     /// type, is not a number, or names no option.
     fn accept(&self, value: ParamValue) -> Option<ParamValue> {
@@ -363,6 +410,59 @@ mod tests {
         ] {
             assert!(UiSchema { nodes }.check().is_err());
         }
+    }
+
+    #[test]
+    fn text_parses_only_to_values_within_the_control() {
+        let float = ControlKind::Float {
+            min: -1.0,
+            max: 1.0,
+            default: 0.0,
+            decimals: 2,
+        };
+        assert_eq!(float.parse(" 0.25 "), Some(ParamValue::Float(0.25)));
+        assert_eq!(float.parse("2"), None);
+        assert_eq!(float.parse("NaN"), None);
+        let int = ControlKind::Int {
+            min: 2,
+            max: 64,
+            default: 16,
+        };
+        assert_eq!(int.parse("64"), Some(ParamValue::Int(64)));
+        assert_eq!(int.parse("1"), None);
+        assert_eq!(int.parse("1.5"), None);
+        let checkbox = ControlKind::Checkbox { default: true };
+        assert_eq!(checkbox.parse("false"), Some(ParamValue::Bool(false)));
+        assert_eq!(checkbox.parse("yes"), None);
+        let choice = ControlKind::Choice {
+            default: 0,
+            option_keys: vec!["luminosity".into(), "rgb".into()],
+        };
+        assert_eq!(choice.parse("rgb"), Some(ParamValue::Choice(1)));
+        assert_eq!(choice.parse("0"), Some(ParamValue::Choice(0)));
+        assert_eq!(choice.parse("2"), None);
+        let opaque = ControlKind::Color {
+            default: [0; 4],
+            alpha: false,
+        };
+        assert_eq!(
+            opaque.parse("#ff8000"),
+            Some(ParamValue::Rgba([255, 128, 0, 255]))
+        );
+        assert_eq!(opaque.parse("#ff800080"), None);
+        let translucent = ControlKind::Color {
+            default: [0; 4],
+            alpha: true,
+        };
+        assert_eq!(
+            translucent.parse("#ff800080"),
+            Some(ParamValue::Rgba([255, 128, 0, 128]))
+        );
+        assert_eq!(translucent.parse("ff8000"), None);
+        assert_eq!(
+            ControlKind::Seed { default: 0 }.parse("42"),
+            Some(ParamValue::Seed(42))
+        );
     }
 
     #[test]

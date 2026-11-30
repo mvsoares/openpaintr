@@ -10,13 +10,14 @@ use std::{
     process::ExitCode,
 };
 
-use openpaintr_cli::{Cli, execute, run};
+use openpaintr_cli::{Cli, execute, execute_with_operations, operation_list, run};
 use openpaintr_codecs::Registry;
 use openpaintr_core::{BlendMode, Document, LayerProps, Pixel};
 use openpaintr_engine::{
     editor::Editor,
     files::SaveFormat,
     geometry::{self, Orthogonal, Resampling},
+    operations::{self, apply_to_editor},
 };
 
 /// A directory of its own, removed when dropped.
@@ -374,7 +375,346 @@ fn every_command_is_covered() {
             "pdn",
             "demo",
             "demo-png",
-            "formats"
+            "formats",
+            "operations",
+            "apply"
         ]
     );
+}
+
+/// What the interface saves after applying `id` to each of `layers` in turn,
+/// with its default colors.
+fn adjusted(document: Document, id: &str, layers: &[usize]) -> io::Result<Document> {
+    let entries = operations::Registry::builtin();
+    let entry = entries.get(id).expect("registered");
+    let mut editor = Editor::new(document);
+    let colors = (Pixel([0, 0, 0, 255]), Pixel([255, 255, 255, 255]), 0);
+    for &layer in layers {
+        editor.selected = layer;
+        apply_to_editor(
+            &mut editor,
+            entry.as_ref(),
+            colors,
+            &operations::ParamBag::new(),
+            &openpaintr_core::CancelToken::default(),
+        )?;
+    }
+    Ok(editor.document)
+}
+
+#[test]
+fn apply_matches_the_interface_operations() -> io::Result<()> {
+    let scratch = Scratch::new("apply")?;
+    let input = scratch.path("sample.pdn");
+    let bytes = pdn(&sample()?)?;
+    fs::write(&input, &bytes)?;
+    let cases: [(&str, Option<&str>, &[usize]); 4] = [
+        ("openpaintr.invert_colors", None, &[0, 1, 2]),
+        ("openpaintr.invert_colors", Some("1"), &[1]),
+        ("openpaintr.invert_alpha", None, &[0, 1, 2]),
+        ("openpaintr.invert_alpha", Some("0"), &[0]),
+    ];
+    for (index, (id, layer, layers)) in cases.into_iter().enumerate() {
+        let expected = adjusted(opened(&bytes)?, id, layers)?;
+        for (extension, encode) in [
+            ("pdn", pdn as fn(&Document) -> io::Result<Vec<u8>>),
+            ("png", png),
+        ] {
+            let output = scratch.path(&format!("{index}.{extension}"));
+            let mut arguments: Vec<&dyn AsRef<std::ffi::OsStr>> = vec![&"apply", &id];
+            if let Some(layer) = &layer {
+                arguments.push(&"--layer");
+                arguments.push(layer);
+            }
+            arguments.push(&input);
+            arguments.push(&output);
+            invoke(&arguments).map_err(|errors| io::Error::other(errors.join("\n")))?;
+            assert!(
+                fs::read(&output)? == encode(&expected)?,
+                "{id} {layer:?} as {extension}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn apply_refuses_unknown_entries_parameters_and_layers() -> io::Result<()> {
+    let scratch = Scratch::new("apply-errors")?;
+    let input = scratch.path("sample.pdn");
+    fs::write(&input, pdn(&sample()?)?)?;
+    let output = scratch.path("out.pdn");
+    let cases: [(&[&str], &str); 5] = [
+        (
+            &["apply", "org.example.none"],
+            "no such adjustment or effect",
+        ),
+        (
+            &["apply", "openpaintr.invert_colors", "--param", "amount=1"],
+            "has no parameter amount",
+        ),
+        (
+            &["apply", "openpaintr.invert_colors", "--layer", "3"],
+            "Layer not found",
+        ),
+        (
+            &[
+                "apply",
+                "openpaintr.invert_colors",
+                "--layer",
+                "18446744073709551615",
+            ],
+            "Layer not found",
+        ),
+        (
+            &[
+                "apply",
+                "openpaintr.invert_colors",
+                "--param",
+                "a=1",
+                "--param",
+                "a=2",
+            ],
+            "given more than once",
+        ),
+    ];
+    for (command, message) in cases {
+        let mut arguments: Vec<&dyn AsRef<std::ffi::OsStr>> =
+            command.iter().map(|word| word as _).collect();
+        arguments.push(&input);
+        arguments.push(&output);
+        let errors = invoke(&arguments).expect_err("refused");
+        assert!(errors.join("\n").contains(message), "{errors:?}");
+        assert!(!output.exists(), "nothing is written");
+    }
+    Ok(())
+}
+
+/// An entry with one parameter of each kind, to show how `operations` lists
+/// them.
+struct EveryKind(operations::OperationDescriptor, operations::UiSchema);
+
+impl operations::Operation for EveryKind {
+    fn descriptor(&self) -> &operations::OperationDescriptor {
+        &self.0
+    }
+
+    fn schema(&self) -> &operations::UiSchema {
+        &self.1
+    }
+
+    fn render_tile(
+        &self,
+        _: &operations::OperationContext,
+        _: &operations::ParamBag,
+        _: Option<&[u8]>,
+        _: &operations::TileView<'_>,
+        _: &mut [Pixel],
+    ) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl operations::OperationProvider for EveryKind {
+    fn entries(&self) -> Vec<std::sync::Arc<dyn operations::Operation>> {
+        vec![std::sync::Arc::new(EveryKind(
+            self.0.clone(),
+            self.1.clone(),
+        ))]
+    }
+}
+
+#[test]
+fn operations_lists_each_entry_and_its_parameters() {
+    use operations::{ControlKind, ControlSpec, UiNode};
+    let control = |key: &'static str, kind| {
+        UiNode::Control(ControlSpec {
+            key: key.into(),
+            label_key: key.into(),
+            enabled_if: None,
+            kind,
+        })
+    };
+    let entry = EveryKind(
+        operations::OperationDescriptor {
+            id: operations::OperationId::new("org.example.every"),
+            label_key: "every",
+            kind: operations::OperationKind::Effect,
+            category_key: Some("test".into()),
+            shortcut_action: None,
+            shortcuts: operations::DefaultShortcuts::default(),
+            dialog: operations::DialogKind::Schema,
+            supports_repeat: true,
+        },
+        operations::UiSchema {
+            nodes: vec![
+                control(
+                    "radius",
+                    ControlKind::Float {
+                        min: 0.25,
+                        max: 10.0,
+                        default: 1.25,
+                        decimals: 2,
+                    },
+                ),
+                control(
+                    "levels",
+                    ControlKind::Int {
+                        min: 2,
+                        max: 64,
+                        default: 16,
+                    },
+                ),
+                control("linked", ControlKind::Checkbox { default: true }),
+                control(
+                    "map",
+                    ControlKind::Choice {
+                        default: 1,
+                        option_keys: vec!["luminosity".into(), "rgb".into()],
+                    },
+                ),
+                control(
+                    "tint",
+                    ControlKind::Color {
+                        default: [255, 128, 0, 255],
+                        alpha: false,
+                    },
+                ),
+                control("seed", ControlKind::Seed { default: 7 }),
+            ],
+        },
+    );
+    let mut entries = operations::Registry::builtin();
+    assert!(entries.add(&entry, operations::Origin::External).is_empty());
+    assert_eq!(
+        operation_list(&entries),
+        "openpaintr.invert_alpha (adjustment)\n\
+         openpaintr.invert_colors (adjustment)\n\
+         org.example.every (effect)\n\
+         \x20 --param radius=<0.25 to 10> [default: 1.25]\n\
+         \x20 --param levels=<2 to 64> [default: 16]\n\
+         \x20 --param linked=true|false [default: true]\n\
+         \x20 --param map=luminosity|rgb [default: rgb]\n\
+         \x20 --param tint=#rrggbb [default: #ff8000]\n\
+         \x20 --param seed=<0 to 18446744073709551615> [default: 7]"
+    );
+}
+
+/// Sets the red channel to `amount` of full; named nowhere but here.
+struct Tint(operations::OperationDescriptor, operations::UiSchema);
+
+impl Tint {
+    fn new() -> Self {
+        use operations::{ControlKind, ControlSpec, UiNode};
+        Self(
+            operations::OperationDescriptor {
+                id: operations::OperationId::new("org.example.tint"),
+                label_key: "tint",
+                kind: operations::OperationKind::Effect,
+                category_key: Some("test".into()),
+                shortcut_action: None,
+                shortcuts: operations::DefaultShortcuts::default(),
+                dialog: operations::DialogKind::Schema,
+                supports_repeat: true,
+            },
+            operations::UiSchema {
+                nodes: vec![UiNode::Control(ControlSpec {
+                    key: "amount".into(),
+                    label_key: "amount".into(),
+                    enabled_if: None,
+                    kind: ControlKind::Float {
+                        min: 0.0,
+                        max: 1.0,
+                        default: 0.5,
+                        decimals: 2,
+                    },
+                })],
+            },
+        )
+    }
+}
+
+impl operations::Operation for Tint {
+    fn descriptor(&self) -> &operations::OperationDescriptor {
+        &self.0
+    }
+
+    fn schema(&self) -> &operations::UiSchema {
+        &self.1
+    }
+
+    fn render_tile(
+        &self,
+        _: &operations::OperationContext,
+        params: &operations::ParamBag,
+        _: Option<&[u8]>,
+        src: &operations::TileView<'_>,
+        out: &mut [Pixel],
+    ) -> io::Result<()> {
+        let red = (params.float("amount").unwrap_or(0.0) * 255.0).round() as u8;
+        for (out, pixel) in out.iter_mut().zip(src.pixels) {
+            *out = Pixel([red, pixel.0[1], pixel.0[2], pixel.0[3]]);
+        }
+        Ok(())
+    }
+}
+
+impl operations::OperationProvider for Tint {
+    fn entries(&self) -> Vec<std::sync::Arc<dyn operations::Operation>> {
+        vec![std::sync::Arc::new(Tint::new())]
+    }
+}
+
+#[test]
+fn apply_runs_a_package_entry_with_its_parameters_as_the_interface_does() -> io::Result<()> {
+    let mut entries = operations::Registry::builtin();
+    assert!(
+        entries
+            .add(&Tint::new(), operations::Origin::External)
+            .is_empty()
+    );
+    let scratch = Scratch::new("apply-package")?;
+    let input = scratch.path("sample.pdn");
+    let bytes = pdn(&sample()?)?;
+    fs::write(&input, &bytes)?;
+    let output = scratch.path("out.pdn");
+    let arguments = [
+        OsString::from("openpaintr"),
+        "apply".into(),
+        "org.example.tint".into(),
+        "--param".into(),
+        "amount=0.2".into(),
+        "--layer".into(),
+        "1".into(),
+        input.clone().into(),
+        output.clone().into(),
+    ];
+    let cli = <Cli as clap::Parser>::try_parse_from(arguments).map_err(io::Error::other)?;
+    execute_with_operations(&Registry::builtin(), &entries, cli.command)
+        .map_err(|errors| io::Error::other(errors.join("\n")))?;
+
+    let entry = entries.get("org.example.tint").expect("registered");
+    let mut editor = Editor::new(opened(&bytes)?);
+    editor.selected = 1;
+    let params = operations::ParamBag::new().with("amount", operations::ParamValue::Float(0.2));
+    let colors = (Pixel([0, 0, 0, 255]), Pixel([255, 255, 255, 255]), 0);
+    apply_to_editor(
+        &mut editor,
+        entry.as_ref(),
+        colors,
+        &params,
+        &openpaintr_core::CancelToken::default(),
+    )?;
+    assert!(fs::read(&output)? == pdn(&editor.document)?);
+    assert_eq!(
+        opened(&fs::read(&output)?)?.layer_pixels(1).unwrap()[100].0[0],
+        51
+    );
+
+    let listed = operation_list(&entries);
+    assert!(
+        listed.ends_with("org.example.tint (effect)\n  --param amount=<0 to 1> [default: 0.5]"),
+        "{listed}"
+    );
+    Ok(())
 }

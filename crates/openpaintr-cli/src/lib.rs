@@ -23,6 +23,7 @@ use openpaintr_core::{Document, LayerProps, Pixel};
 use openpaintr_engine::{
     files::{self, SaveFormat},
     geometry,
+    operations::{self, ControlKind, Operation, ParamBag},
 };
 
 pub use args::*;
@@ -31,6 +32,10 @@ pub use info::Info;
 /// The formats that commands name.
 const PNG: &str = "openpaintr.png";
 const PDN: &str = "openpaintr.pdn";
+
+/// The colors an entry sees, as the interface's defaults: black and white.
+const PRIMARY: Pixel = Pixel([0, 0, 0, 255]);
+const SECONDARY: Pixel = Pixel([255, 255, 255, 255]);
 
 /// The name flattening gives the layer, as in the English interface.
 const MERGED_LAYER: &str = "Merged image";
@@ -133,6 +138,16 @@ pub fn execute(command: Command) -> Result<(), Vec<String>> {
 
 /// [`execute`] with the formats of `registry`.
 pub fn execute_with(registry: &Registry, command: Command) -> Result<(), Vec<String>> {
+    execute_with_operations(registry, &operations::Registry::builtin(), command)
+}
+
+/// [`execute`] with the formats of `registry` and the adjustments and effects
+/// of `entries`.
+pub fn execute_with_operations(
+    registry: &Registry,
+    entries: &operations::Registry,
+    command: Command,
+) -> Result<(), Vec<String>> {
     let edit = |files: &Files, change: &dyn Fn(Document) -> io::Result<Document>| {
         transform(registry, files, None, change)
     };
@@ -181,7 +196,121 @@ pub fn execute_with(registry: &Registry, command: Command) -> Result<(), Vec<Str
             .map_err(|error| vec![about(&args.output)(error)]),
         Command::Formats => writeln!(io::stdout().lock(), "{}", formats(registry))
             .map_err(|error| vec![error.to_string()]),
+        Command::Operations => {
+            let text = operation_list(entries);
+            writeln!(io::stdout().lock(), "{text}").map_err(|error| vec![error.to_string()])
+        }
+        Command::Apply(args) => {
+            let entry = entries.get(&args.id).ok_or_else(|| {
+                vec![format!(
+                    "{}: no such adjustment or effect; see `openpaintr operations`",
+                    args.id
+                )]
+            })?;
+            let params = parameters(entry.as_ref(), &args.params).map_err(|error| vec![error])?;
+            edit(&args.files, &|mut document| {
+                operations::apply_to_document(
+                    entry.as_ref(),
+                    &mut document,
+                    args.layer,
+                    (PRIMARY, SECONDARY, 0),
+                    &params,
+                    &CancelToken::new(),
+                )?;
+                Ok(document)
+            })
+        }
     }
+}
+
+/// Each adjustment and effect: its identifier, its kind, and its parameters.
+pub fn operation_list(entries: &operations::Registry) -> String {
+    let mut text = String::new();
+    for entry in entries.entries() {
+        let descriptor = entry.descriptor();
+        let kind = match descriptor.kind {
+            operations::OperationKind::Adjustment => "adjustment",
+            operations::OperationKind::Effect => "effect",
+        };
+        let _ = writeln!(text, "{} ({kind})", descriptor.id.as_str());
+        for control in entry.schema().controls() {
+            let _ = writeln!(
+                text,
+                "  --param {}={}",
+                control.key,
+                accepted(&control.kind)
+            );
+        }
+    }
+    text.pop();
+    text
+}
+
+/// The values a parameter takes, with its default.
+fn accepted(kind: &ControlKind) -> String {
+    match kind {
+        ControlKind::Float {
+            min, max, default, ..
+        } => {
+            format!("<{min} to {max}> [default: {default}]")
+        }
+        ControlKind::Int { min, max, default } => format!("<{min} to {max}> [default: {default}]"),
+        ControlKind::Checkbox { default } => format!("true|false [default: {default}]"),
+        ControlKind::Choice {
+            default,
+            option_keys,
+        } => {
+            let default = option_keys
+                .get(*default as usize)
+                .map_or("", |key| key.as_ref());
+            format!("{} [default: {default}]", option_keys.join("|"))
+        }
+        ControlKind::Color {
+            default: [r, g, b, a],
+            alpha,
+        } => {
+            if *alpha {
+                format!("#rrggbbaa [default: #{r:02x}{g:02x}{b:02x}{a:02x}]")
+            } else {
+                format!("#rrggbb [default: #{r:02x}{g:02x}{b:02x}]")
+            }
+        }
+        ControlKind::Seed { default } => format!("<0 to {}> [default: {default}]", u64::MAX),
+    }
+}
+
+/// The parameters of `--param`, checked against the entry's schema; those not
+/// given keep their default.
+fn parameters(entry: &dyn Operation, given: &[(String, String)]) -> Result<ParamBag, String> {
+    let mut params = ParamBag::new();
+    for (index, (name, _)) in given.iter().enumerate() {
+        if given[..index].iter().any(|(earlier, _)| earlier == name) {
+            return Err(format!("--param {name}: given more than once"));
+        }
+    }
+    for (name, value) in given {
+        let control = entry
+            .schema()
+            .controls()
+            .find(|control| control.key == name.as_str())
+            .ok_or_else(|| {
+                format!(
+                    "--param {name}={value}: {} has no parameter {name}",
+                    entry.descriptor().id.as_str()
+                )
+            })?;
+        let parsed = control.kind.parse(value).ok_or_else(|| {
+            format!(
+                "--param {name}={value}: expected {}",
+                accepted(&control.kind)
+            )
+        })?;
+        params.set(control.key.clone(), parsed);
+    }
+    entry
+        .schema()
+        .validate(&params)
+        .map_err(|error| error.to_string())
 }
 
 /// Each format: what it does, its extensions, and its save options.

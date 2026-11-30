@@ -1,6 +1,6 @@
 # Adjustments and the operation registry
 
-Status: **in progress**. The project owner approved starting phase 5 on November 29, 2026, alongside the open phase 4 items, with missing information resolved together as work proceeds. This note covers the roadmap's [Operation registry](roadmap.md#phase-5--plugin-engine-adjustments-effects-catalog-and-extensibility) and **5A — Adjustments** items. The registry's contract is in the [plugin architecture](plugin-architecture.md#7-operation-registry).
+Status: **Operation registry signed off on November 30, 2026; 5A — Adjustments in progress.** The project owner approved starting phase 5 on November 29, 2026, alongside the open phase 4 items, with missing information resolved together as work proceeds. This note covers the roadmap's [Operation registry](roadmap.md#phase-5--plugin-engine-adjustments-effects-catalog-and-extensibility) and **5A — Adjustments** items. The registry's contract is in the [plugin architecture](plugin-architecture.md#7-operation-registry).
 
 ## Paint.NET 5.2 inventory
 
@@ -45,7 +45,7 @@ Photoshop equivalents: Levels Ctrl+L, Curves Ctrl+M, Hue/Saturation Ctrl+U, Inve
 | 1 | Registry, host, and the native Invert Colors and Invert Alpha in `openpaintr-engine` | Signed off on November 30, 2026 |
 | 2 | Invert Colors through the Wasm path, outside the workspace (`prototypes/operation-registry`), with its [findings](plugin-architecture.md#75-invert-colors-prototype) in the plugin architecture | Signed off on November 30, 2026 |
 | 3 | Interface: menus, shortcuts, Repeat, the schema dialog, and previews as a session ([details](#interface)) | Signed off on November 30, 2026 |
-| 4 | Command line: listing and running entries | Pending |
+| 4 | Command line: `operations` lists the entries and their parameters, and `apply` runs one on every layer or on one, through `operations::apply_to_document` | Signed off on November 30, 2026 |
 | 5A-A | Pixel mappings: Black and White, Sepia, Posterize, Brightness / Contrast, Hue / Saturation, Exposure, Temperature / Tint | Pending |
 | 5A-B | Reductions and neighborhoods: Auto-Level, Highlights / Shadows (its Radius needs a halo) | Pending |
 | 5A-C | Native dialogs: Levels, Curves | Pending |

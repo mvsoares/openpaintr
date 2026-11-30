@@ -9,7 +9,7 @@ pub mod schema;
 
 pub use host::{
     BorderMode, LastOperation, OperationContext, Prepared, RenderPlan, TILE, TileView, apply,
-    apply_to_editor, prepare,
+    apply_to_document, apply_to_editor, prepare,
 };
 pub use registry::{
     DefaultShortcuts, DialogKind, NATIVE_PREFIX, NativeDialog, Operation, OperationDescriptor,

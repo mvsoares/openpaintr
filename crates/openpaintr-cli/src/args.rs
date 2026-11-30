@@ -45,6 +45,10 @@ pub enum Command {
     DemoPng(DemoArgs),
     /// List the file formats and their save options
     Formats,
+    /// List the adjustments and effects and their parameters
+    Operations,
+    /// Apply an adjustment or effect, as `operations` lists them
+    Apply(ApplyArgs),
 }
 
 /// The files a command reads and writes: one input and its output, or several
@@ -69,6 +73,21 @@ fn assignment(text: &str) -> Result<(String, String), String> {
     text.split_once('=')
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .ok_or_else(|| "expected NAME=VALUE".to_owned())
+}
+
+#[derive(Args, Debug)]
+pub struct ApplyArgs {
+    /// The identifier of the adjustment or effect
+    #[arg(value_name = "ID")]
+    pub id: String,
+    /// A parameter, as `operations` lists them; the others keep their default
+    #[arg(long = "param", value_name = "NAME=VALUE", value_parser = assignment)]
+    pub params: Vec<(String, String)>,
+    /// The layer to change, counted from 0 at the bottom [default: every layer]
+    #[arg(long, value_name = "INDEX")]
+    pub layer: Option<usize>,
+    #[command(flatten)]
+    pub files: Files,
 }
 
 #[derive(Args, Debug)]
