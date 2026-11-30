@@ -1,0 +1,67 @@
+//! Invert Colors written against the draft SDK contract. Built for
+//! `wasm32-wasip2`, which produces a component.
+
+wit_bindgen::generate!({ path: "../wit", world: "operation-plugin" });
+
+use rustpdn::plugin::types::{BorderMode, PixelFormat};
+
+struct InvertColors;
+
+impl Guest for InvertColors {
+    fn describe_ui() -> Vec<u8> {
+        Vec::new()
+    }
+
+    fn validate_params(
+        _: OperationContext,
+        params: Vec<ParamEntry>,
+    ) -> Result<Vec<ParamEntry>, String> {
+        if params.is_empty() {
+            Ok(params)
+        } else {
+            Err("Invert Colors has no parameters".into())
+        }
+    }
+
+    fn plan_render(_: OperationContext, _: Vec<ParamEntry>) -> Result<RenderPlan, String> {
+        Ok(RenderPlan {
+            halo: 0,
+            border: BorderMode::Clamp,
+            format: PixelFormat::Rgba8Unorm,
+        })
+    }
+
+    fn reduce_tile(
+        _: OperationContext,
+        _: Vec<ParamEntry>,
+        _: TileRegion,
+        _: Vec<u8>,
+    ) -> Result<Vec<u8>, String> {
+        Err("no reduction".into())
+    }
+
+    fn finish_reduction(
+        _: OperationContext,
+        _: Vec<ParamEntry>,
+        _: Vec<Vec<u8>>,
+    ) -> Result<Vec<u8>, String> {
+        Err("no reduction".into())
+    }
+
+    fn render_tile(
+        _: OperationContext,
+        _: Vec<ParamEntry>,
+        _: TileRegion,
+        mut src: Vec<u8>,
+        _: Option<Vec<u8>>,
+    ) -> Result<Vec<u8>, String> {
+        for pixel in src.chunks_exact_mut(4) {
+            pixel[0] = 255 - pixel[0];
+            pixel[1] = 255 - pixel[1];
+            pixel[2] = 255 - pixel[2];
+        }
+        Ok(src)
+    }
+}
+
+export!(InvertColors);

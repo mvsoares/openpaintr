@@ -14,10 +14,14 @@ macro_rules! messages {
 }
 
 messages! {
+    DUPLICATE_OPERATION = "operation-duplicate" => "An operation with this identifier is already registered";
     EMPTY_SELECTION = "empty-selection" => "Empty selection";
+    INVALID_OPERATION = "operation-invalid-description" => "The operation describes itself incorrectly";
+    INVALID_PARAMETER = "operation-invalid-parameter" => "Invalid operation parameter";
     INVALID_MASK_SIZE = "invalid-mask-size" => "Invalid mask size";
     INVALID_PREVIEW_SIZE = "invalid-preview-size" => "Invalid preview size";
     MISSING_ACTIVE_LAYER = "missing-active-layer" => "No active layer";
+    RESERVED_OPERATION_ID = "operation-reserved-id" => "This identifier is reserved for OpenPaintR's own operations";
 }
 
 pub fn invalid_input(message: Message) -> io::Error {
