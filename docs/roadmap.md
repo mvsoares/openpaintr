@@ -421,9 +421,9 @@ State after step 2 of **Color and metadata** (architecture rules in [architectur
 
 ## Phase 4B — Layers card in place of the Layers menu
 
-Requested by the project owner and approved, with its [mockup](mockups/layers-card-4b.png), on November 30, 2026. It closes phase 4 and comes before the post-phase 5 redesign because it only moves existing commands.
+Requested by the project owner and approved, with its [mockup](mockups/layers-card-4b.png), on November 30, 2026. Signed off by the project owner on November 30, 2026. It closes phase 4 and comes before the post-phase 5 redesign because it only moves existing commands.
 
-- [ ] **Layers card.** Remove the **Layers** menu and reach every command it had from the layers card on the right, with the mouse and with the keyboard.
+- [x] **Layers card.** Remove the **Layers** menu and reach every command it had from the layers card on the right, with the mouse and with the keyboard.
   - *Menus in the card.* A right click on a layer selects it and opens a menu with all the layer commands and their shortcuts, grouped as the old menu was, plus **Rename layer**. The same menu opens from a **⋯** button in the card's header, and with `Shift+F10` while the card has focus; the arrows and `Enter` go through it. The window toolkit has no Menu key, so the project owner accepted the item without it on November 30, 2026. A geometry button in the card's bar opens Flip Horizontal, Flip Vertical, Rotate 180°, and Rotate/Zoom.
   - *Image menu.* The same four layer geometry commands also appear in a **Layer** submenu of the **Image** menu.
   - *Rename.* `Ctrl+click` on a layer's name edits it in place: `Enter` confirms, `Esc` cancels, and a change is one history entry. `F2` does the same while the card has focus. A double click keeps opening Layer Properties, and `Ctrl+click` on the thumbnail stays free for Photoshop's selection from the layer's alpha.
