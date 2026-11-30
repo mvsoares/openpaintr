@@ -210,6 +210,9 @@ impl Run {
             Some(ActiveSession::CanvasResize(resize)) => {
                 hash.text(&format!("{:?}", resize.preview_size));
             }
+            Some(ActiveSession::Operation(operation)) => {
+                hash.text(operation.operation.descriptor().id.as_str());
+            }
         }
         // What is painted over the image, in document units.
         let Some(canvas) = canvas.map(|response| response.rect) else {
@@ -523,5 +526,5 @@ const GOLDEN: &[(&str, u64)] = &[
     ("Lasso", 0x809f_0f74_43d4_186b),
     ("Wand", 0x4451_4f71_f997_d6fd),
     ("Pan", 0xd17d_f253_b5e0_d828),
-    ("Zoom", 0x8dec_92cd_13f6_b6d8),
+    ("Zoom", 0xc2d1_dcac_9e14_0670),
 ];

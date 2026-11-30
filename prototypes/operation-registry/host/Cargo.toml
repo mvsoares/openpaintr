@@ -1,0 +1,11 @@
+[package]
+name = "operation-registry-host"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+openpaintr-core = { path = "../../../crates/openpaintr-core" }
+openpaintr-engine = { path = "../../../crates/openpaintr-engine" }
+wasmtime = { version = "51", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
+wasmtime-wasi = { version = "51", default-features = false }

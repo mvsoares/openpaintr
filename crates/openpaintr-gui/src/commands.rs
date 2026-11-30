@@ -238,6 +238,7 @@ impl App {
                 self.run_layer_op(|ed| ed.orthogonal_layer(operation));
             }
             RotateZoom => self.start_transform(TransformTarget::Layer),
+            RepeatOperation => self.repeat_operation(),
             SwapColors => self.palette.swap(),
             ResetColors => self.palette.reset(),
             Settings => self.shortcut_dialog = Some(self.shortcuts.dialog()),

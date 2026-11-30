@@ -1,0 +1,1455 @@
+{
+  "version": 1,
+  "active": "Custom",
+  "profiles": {
+    "Adobe": {
+      "base": "Adobe",
+      "bindings": {
+        "brush.options": [
+          "Right"
+        ],
+        "brush.primary": [
+          "Left"
+        ],
+        "brush.sample_color": [
+          "Alt+Left"
+        ],
+        "brush.secondary": [],
+        "bucket.global_primary": [],
+        "bucket.global_secondary": [],
+        "bucket.primary": [
+          "Left"
+        ],
+        "bucket.secondary": [],
+        "canvas.corner_resize": [
+          "Ctrl+DoubleLeft"
+        ],
+        "canvas.pan": [
+          "Space+Left"
+        ],
+        "canvas.scroll_horizontal": [
+          "Ctrl+Wheel",
+          "WheelX"
+        ],
+        "canvas.scroll_vertical": [
+          "Wheel"
+        ],
+        "canvas.temp_zoom_in": [
+          "Ctrl+Space+Left"
+        ],
+        "canvas.temp_zoom_out": [
+          "Alt+Space+Left"
+        ],
+        "canvas.wheel_stroke_size": [
+          "Ctrl+Shift+Wheel"
+        ],
+        "canvas.wheel_zoom": [
+          "Alt+Wheel"
+        ],
+        "clone.paint": [
+          "Left"
+        ],
+        "clone.set_anchor": [
+          "Alt+Left"
+        ],
+        "color.reset": [
+          "D"
+        ],
+        "color.swap": [
+          "X"
+        ],
+        "colors.hue_only": [],
+        "colors.primary": [
+          "Left"
+        ],
+        "colors.ribbon_primary": [
+          "Left"
+        ],
+        "colors.ribbon_secondary": [
+          "Alt+Left"
+        ],
+        "colors.saturation_only": [],
+        "colors.secondary": [],
+        "colors.snap_hue": [],
+        "colors.snap_hue_only": [],
+        "edit.copy": [
+          "Ctrl+C",
+          "F3"
+        ],
+        "edit.copy_composite": [
+          "Ctrl+Shift+C"
+        ],
+        "edit.cut": [
+          "Ctrl+X",
+          "F2"
+        ],
+        "edit.free_transform": [
+          "Ctrl+T"
+        ],
+        "edit.paste": [
+          "Ctrl+V",
+          "F4"
+        ],
+        "edit.paste_image": [],
+        "edit.paste_layer": [],
+        "edit.redo": [
+          "Ctrl+Shift+Z"
+        ],
+        "edit.undo": [
+          "Ctrl+Z"
+        ],
+        "eraser.erase": [
+          "Left"
+        ],
+        "eraser.options": [
+          "Right"
+        ],
+        "eyedropper.composite": [
+          "Alt+Left"
+        ],
+        "eyedropper.primary": [
+          "Left"
+        ],
+        "eyedropper.secondary": [
+          "Shift+Left"
+        ],
+        "file.close": [
+          "Ctrl+W"
+        ],
+        "file.close_all": [
+          "Ctrl+Alt+W"
+        ],
+        "file.exit": [
+          "Ctrl+Q"
+        ],
+        "file.export_png": [],
+        "file.new": [
+          "Ctrl+N"
+        ],
+        "file.open": [
+          "Ctrl+O"
+        ],
+        "file.save": [
+          "Ctrl+S"
+        ],
+        "file.save_as": [
+          "Ctrl+Shift+S"
+        ],
+        "gradient.primary": [
+          "Left"
+        ],
+        "gradient.secondary": [],
+        "hand.double_fit": [
+          "DoubleLeft"
+        ],
+        "hand.pan": [
+          "Left"
+        ],
+        "help.about": [],
+        "image.canvas_size": [
+          "Ctrl+Alt+C"
+        ],
+        "image.crop": [],
+        "image.flatten": [],
+        "image.flip_horizontal": [],
+        "image.flip_vertical": [],
+        "image.resize": [
+          "Ctrl+Alt+I"
+        ],
+        "image.rotate_clockwise": [],
+        "image.rotate_counterclockwise": [],
+        "image.rotate_half": [],
+        "layer.add": [
+          "Ctrl+Alt+Shift+N"
+        ],
+        "layer.delete": [],
+        "layer.duplicate": [
+          "Ctrl+J"
+        ],
+        "layer.flip_horizontal": [],
+        "layer.flip_vertical": [],
+        "layer.go_bottom": [
+          "Alt+Comma"
+        ],
+        "layer.go_down": [
+          "Alt+OpenBracket"
+        ],
+        "layer.go_top": [
+          "Alt+Period"
+        ],
+        "layer.go_up": [
+          "Alt+CloseBracket"
+        ],
+        "layer.import_file": [],
+        "layer.merge_down": [
+          "Ctrl+E"
+        ],
+        "layer.mouse_move_bottom": [],
+        "layer.mouse_move_down": [
+          "Left"
+        ],
+        "layer.mouse_move_top": [],
+        "layer.mouse_move_up": [
+          "Left"
+        ],
+        "layer.mouse_properties": [],
+        "layer.move_bottom": [
+          "Ctrl+Shift+OpenBracket"
+        ],
+        "layer.move_down": [
+          "Ctrl+OpenBracket"
+        ],
+        "layer.move_top": [
+          "Ctrl+Shift+CloseBracket"
+        ],
+        "layer.move_up": [
+          "Ctrl+CloseBracket"
+        ],
+        "layer.panel_delete": [
+          "Delete"
+        ],
+        "layer.panel_insert": [
+          "Insert"
+        ],
+        "layer.properties": [],
+        "layer.rotate_half": [],
+        "layer.rotate_zoom": [],
+        "layer.toggle_visibility": [],
+        "line.primary": [
+          "Left"
+        ],
+        "line.secondary": [],
+        "pencil.primary": [
+          "Left"
+        ],
+        "pencil.secondary": [],
+        "recolor.primary": [
+          "Left"
+        ],
+        "recolor.sample": [
+          "Alt+Left"
+        ],
+        "recolor.secondary": [],
+        "selection.add": [
+          "Shift+Left"
+        ],
+        "selection.all": [
+          "Ctrl+A"
+        ],
+        "selection.clear": [
+          "Ctrl+D"
+        ],
+        "selection.constrain": [],
+        "selection.copy_mask": [],
+        "selection.create": [
+          "Left"
+        ],
+        "selection.erase": [
+          "Delete"
+        ],
+        "selection.fill": [
+          "Alt+Backspace"
+        ],
+        "selection.intersect": [
+          "Alt+Shift+Left"
+        ],
+        "selection.invert": [
+          "Ctrl+Shift+I",
+          "Shift+F7"
+        ],
+        "selection.move_mask": [],
+        "selection.move_pixels": [
+          "V"
+        ],
+        "selection.paste_mask": [],
+        "selection.relocate": [
+          "Space+Left"
+        ],
+        "selection.subtract": [
+          "Alt+Left"
+        ],
+        "selection.xor": [],
+        "settings.shortcuts": [
+          "Ctrl+Alt+Shift+K"
+        ],
+        "shape.primary": [
+          "Left"
+        ],
+        "shape.secondary": [],
+        "text.place": [
+          "Left"
+        ],
+        "tool.brush": [
+          "B",
+          "Shift+B"
+        ],
+        "tool.brush_larger": [
+          "CloseBracket"
+        ],
+        "tool.brush_larger_fast": [],
+        "tool.brush_smaller": [
+          "OpenBracket"
+        ],
+        "tool.brush_smaller_fast": [],
+        "tool.bucket": [
+          "G",
+          "Shift+G"
+        ],
+        "tool.clone_stamp": [
+          "S"
+        ],
+        "tool.ellipse_select": [
+          "M",
+          "Shift+M"
+        ],
+        "tool.eraser": [
+          "E"
+        ],
+        "tool.eyedropper": [
+          "I"
+        ],
+        "tool.gradient": [
+          "G",
+          "Shift+G"
+        ],
+        "tool.lasso": [
+          "L"
+        ],
+        "tool.line_curve": [
+          "U",
+          "Shift+U"
+        ],
+        "tool.magic_wand": [
+          "W"
+        ],
+        "tool.pan": [
+          "H"
+        ],
+        "tool.pencil": [
+          "B",
+          "Shift+B"
+        ],
+        "tool.recolor": [
+          "J"
+        ],
+        "tool.rectangle_select": [
+          "M",
+          "Shift+M"
+        ],
+        "tool.shape": [
+          "U",
+          "Shift+U"
+        ],
+        "tool.temporary_pan": [
+          "Space"
+        ],
+        "tool.text": [
+          "T"
+        ],
+        "tool.zoom": [
+          "Z"
+        ],
+        "transform.move": [
+          "Left"
+        ],
+        "transform.move_copy": [
+          "Alt+Left"
+        ],
+        "transform.rotate": [
+          "Left"
+        ],
+        "transform.rotate_copy": [],
+        "transform.rotate_snap": [
+          "Shift+Left"
+        ],
+        "transform.scale": [
+          "Left"
+        ],
+        "transform.scale_centered": [
+          "Alt+Left"
+        ],
+        "transform.scale_centered_proportional": [
+          "Alt+Shift+Left"
+        ],
+        "transform.scale_proportional": [
+          "Shift+Left"
+        ],
+        "view.actual_size": [
+          "Ctrl+1"
+        ],
+        "view.fit": [
+          "Ctrl+0"
+        ],
+        "view.fit_selection": [],
+        "view.fullscreen": [
+          "F11"
+        ],
+        "view.next_document": [
+          "Ctrl+Tab",
+          "Ctrl+PageDown"
+        ],
+        "view.pixel_grid": [],
+        "view.prev_document": [
+          "Ctrl+Shift+Tab",
+          "Ctrl+PageUp"
+        ],
+        "view.rulers": [
+          "Ctrl+R"
+        ],
+        "view.zoom_in": [
+          "Ctrl+Plus",
+          "Ctrl+Equals",
+          "Ctrl+Shift+Plus"
+        ],
+        "view.zoom_out": [
+          "Ctrl+Minus"
+        ],
+        "wand.add": [
+          "Shift+Left"
+        ],
+        "wand.global": [],
+        "wand.global_add": [],
+        "wand.global_intersect": [],
+        "wand.global_subtract": [],
+        "wand.global_xor": [],
+        "wand.intersect": [
+          "Alt+Shift+Left"
+        ],
+        "wand.sample": [
+          "Left"
+        ],
+        "wand.subtract": [
+          "Alt+Left"
+        ],
+        "wand.xor": [],
+        "zoom.double_actual": [
+          "DoubleLeft"
+        ],
+        "zoom.in": [
+          "Left"
+        ],
+        "zoom.marquee": [],
+        "zoom.out": [
+          "Alt+Left"
+        ],
+        "zoom.scrubby": [
+          "Left"
+        ]
+      }
+    },
+    "Paint.NET": {
+      "base": "Paint.NET",
+      "bindings": {
+        "brush.options": [],
+        "brush.primary": [
+          "Left"
+        ],
+        "brush.sample_color": [
+          "Ctrl+Left",
+          "Ctrl+Right"
+        ],
+        "brush.secondary": [
+          "Right"
+        ],
+        "bucket.global_primary": [
+          "Shift+Left"
+        ],
+        "bucket.global_secondary": [
+          "Shift+Right"
+        ],
+        "bucket.primary": [
+          "Left"
+        ],
+        "bucket.secondary": [
+          "Right"
+        ],
+        "canvas.corner_resize": [
+          "Ctrl+DoubleLeft"
+        ],
+        "canvas.pan": [
+          "Middle",
+          "Space+Left",
+          "Space+Right"
+        ],
+        "canvas.scroll_horizontal": [
+          "Shift+Wheel",
+          "WheelX"
+        ],
+        "canvas.scroll_vertical": [
+          "Wheel"
+        ],
+        "canvas.temp_zoom_in": [],
+        "canvas.temp_zoom_out": [],
+        "canvas.wheel_stroke_size": [
+          "Ctrl+Shift+Wheel"
+        ],
+        "canvas.wheel_zoom": [
+          "Ctrl+Wheel"
+        ],
+        "clone.paint": [
+          "Left",
+          "Right"
+        ],
+        "clone.set_anchor": [
+          "Ctrl+Left"
+        ],
+        "color.reset": [],
+        "color.swap": [
+          "X"
+        ],
+        "colors.hue_only": [
+          "Ctrl+Left"
+        ],
+        "colors.primary": [
+          "Left"
+        ],
+        "colors.ribbon_primary": [
+          "Left"
+        ],
+        "colors.ribbon_secondary": [
+          "Right"
+        ],
+        "colors.saturation_only": [
+          "Alt+Left"
+        ],
+        "colors.secondary": [
+          "Right"
+        ],
+        "colors.snap_hue": [
+          "Shift+Left"
+        ],
+        "colors.snap_hue_only": [
+          "Ctrl+Shift+Left"
+        ],
+        "edit.copy": [
+          "Ctrl+C",
+          "Ctrl+Insert"
+        ],
+        "edit.copy_composite": [
+          "Ctrl+Shift+C"
+        ],
+        "edit.cut": [
+          "Ctrl+X",
+          "Shift+Delete"
+        ],
+        "edit.free_transform": [],
+        "edit.paste": [
+          "Ctrl+V",
+          "Shift+Insert"
+        ],
+        "edit.paste_image": [
+          "Ctrl+Alt+V"
+        ],
+        "edit.paste_layer": [
+          "Ctrl+Shift+V"
+        ],
+        "edit.redo": [
+          "Ctrl+Y"
+        ],
+        "edit.undo": [
+          "Ctrl+Z"
+        ],
+        "eraser.erase": [
+          "Left",
+          "Right"
+        ],
+        "eraser.options": [],
+        "eyedropper.composite": [
+          "Ctrl+Left",
+          "Ctrl+Right"
+        ],
+        "eyedropper.primary": [
+          "Left"
+        ],
+        "eyedropper.secondary": [
+          "Right"
+        ],
+        "file.close": [
+          "Ctrl+W",
+          "Ctrl+F4"
+        ],
+        "file.close_all": [
+          "Ctrl+Shift+W"
+        ],
+        "file.exit": [
+          "Ctrl+Q"
+        ],
+        "file.export_png": [],
+        "file.new": [
+          "Ctrl+N"
+        ],
+        "file.open": [
+          "Ctrl+O"
+        ],
+        "file.save": [
+          "Ctrl+S"
+        ],
+        "file.save_as": [
+          "Ctrl+Shift+S"
+        ],
+        "gradient.primary": [
+          "Left"
+        ],
+        "gradient.secondary": [
+          "Right"
+        ],
+        "hand.double_fit": [],
+        "hand.pan": [
+          "Left",
+          "Right"
+        ],
+        "help.about": [],
+        "image.canvas_size": [
+          "Ctrl+Shift+R"
+        ],
+        "image.crop": [
+          "Ctrl+Shift+X"
+        ],
+        "image.flatten": [
+          "Ctrl+Shift+F"
+        ],
+        "image.flip_horizontal": [],
+        "image.flip_vertical": [],
+        "image.resize": [
+          "Ctrl+R"
+        ],
+        "image.rotate_clockwise": [
+          "Ctrl+H"
+        ],
+        "image.rotate_counterclockwise": [
+          "Ctrl+G"
+        ],
+        "image.rotate_half": [],
+        "layer.add": [
+          "Ctrl+Shift+N"
+        ],
+        "layer.delete": [
+          "Ctrl+Shift+Delete"
+        ],
+        "layer.duplicate": [
+          "Ctrl+Shift+D"
+        ],
+        "layer.flip_horizontal": [],
+        "layer.flip_vertical": [],
+        "layer.go_bottom": [
+          "Alt+End"
+        ],
+        "layer.go_down": [
+          "Alt+PageDown"
+        ],
+        "layer.go_top": [
+          "Alt+Home"
+        ],
+        "layer.go_up": [
+          "Alt+PageUp"
+        ],
+        "layer.import_file": [],
+        "layer.merge_down": [
+          "Ctrl+M"
+        ],
+        "layer.mouse_move_bottom": [
+          "Ctrl+Left"
+        ],
+        "layer.mouse_move_down": [
+          "Left"
+        ],
+        "layer.mouse_move_top": [
+          "Ctrl+Left"
+        ],
+        "layer.mouse_move_up": [
+          "Left"
+        ],
+        "layer.mouse_properties": [
+          "DoubleLeft"
+        ],
+        "layer.move_bottom": [],
+        "layer.move_down": [],
+        "layer.move_top": [],
+        "layer.move_up": [],
+        "layer.panel_delete": [
+          "Delete"
+        ],
+        "layer.panel_insert": [
+          "Insert"
+        ],
+        "layer.properties": [
+          "F4"
+        ],
+        "layer.rotate_half": [],
+        "layer.rotate_zoom": [
+          "Ctrl+Shift+Z"
+        ],
+        "layer.toggle_visibility": [
+          "Ctrl+Comma"
+        ],
+        "line.primary": [
+          "Left"
+        ],
+        "line.secondary": [
+          "Right"
+        ],
+        "pencil.primary": [
+          "Left"
+        ],
+        "pencil.secondary": [
+          "Right"
+        ],
+        "recolor.primary": [
+          "Left"
+        ],
+        "recolor.sample": [
+          "Ctrl+Left",
+          "Ctrl+Right"
+        ],
+        "recolor.secondary": [
+          "Right"
+        ],
+        "selection.add": [
+          "Ctrl+Left"
+        ],
+        "selection.all": [
+          "Ctrl+A"
+        ],
+        "selection.clear": [
+          "Ctrl+D",
+          "Enter"
+        ],
+        "selection.constrain": [
+          "Shift+Left",
+          "Shift+Right"
+        ],
+        "selection.copy_mask": [
+          "Ctrl+Alt+Shift+C"
+        ],
+        "selection.create": [
+          "Left",
+          "Right"
+        ],
+        "selection.erase": [
+          "Delete"
+        ],
+        "selection.fill": [
+          "Backspace"
+        ],
+        "selection.intersect": [
+          "Alt+Right"
+        ],
+        "selection.invert": [
+          "Ctrl+I"
+        ],
+        "selection.move_mask": [
+          "M",
+          "Shift+M"
+        ],
+        "selection.move_pixels": [
+          "M"
+        ],
+        "selection.paste_mask": [
+          "Ctrl+Alt+Shift+V"
+        ],
+        "selection.relocate": [
+          "Right"
+        ],
+        "selection.subtract": [
+          "Alt+Left"
+        ],
+        "selection.xor": [
+          "Ctrl+Right"
+        ],
+        "settings.shortcuts": [
+          "Alt+X"
+        ],
+        "shape.primary": [
+          "Left"
+        ],
+        "shape.secondary": [
+          "Right"
+        ],
+        "text.place": [
+          "Left"
+        ],
+        "tool.brush": [
+          "B"
+        ],
+        "tool.brush_larger": [
+          "CloseBracket"
+        ],
+        "tool.brush_larger_fast": [
+          "Ctrl+CloseBracket"
+        ],
+        "tool.brush_smaller": [
+          "OpenBracket"
+        ],
+        "tool.brush_smaller_fast": [
+          "Ctrl+OpenBracket"
+        ],
+        "tool.bucket": [
+          "F"
+        ],
+        "tool.clone_stamp": [
+          "L"
+        ],
+        "tool.ellipse_select": [
+          "S",
+          "Shift+S"
+        ],
+        "tool.eraser": [
+          "E"
+        ],
+        "tool.eyedropper": [
+          "K"
+        ],
+        "tool.gradient": [
+          "G"
+        ],
+        "tool.lasso": [
+          "S",
+          "Shift+S"
+        ],
+        "tool.line_curve": [
+          "O",
+          "Shift+O"
+        ],
+        "tool.magic_wand": [
+          "S",
+          "Shift+S"
+        ],
+        "tool.pan": [
+          "H"
+        ],
+        "tool.pencil": [
+          "P"
+        ],
+        "tool.recolor": [
+          "R"
+        ],
+        "tool.rectangle_select": [
+          "S",
+          "Shift+S"
+        ],
+        "tool.shape": [
+          "O",
+          "Shift+O"
+        ],
+        "tool.temporary_pan": [
+          "Space"
+        ],
+        "tool.text": [
+          "T"
+        ],
+        "tool.zoom": [
+          "Z"
+        ],
+        "transform.move": [
+          "Left"
+        ],
+        "transform.move_copy": [
+          "Ctrl+Left"
+        ],
+        "transform.rotate": [
+          "Left",
+          "Right"
+        ],
+        "transform.rotate_copy": [
+          "Ctrl+Left",
+          "Ctrl+Right"
+        ],
+        "transform.rotate_snap": [
+          "Shift+Left",
+          "Shift+Right"
+        ],
+        "transform.scale": [
+          "Left"
+        ],
+        "transform.scale_centered": [
+          "Alt+Left"
+        ],
+        "transform.scale_centered_proportional": [
+          "Alt+Shift+Left"
+        ],
+        "transform.scale_proportional": [
+          "Shift+Left"
+        ],
+        "view.actual_size": [
+          "Ctrl+0"
+        ],
+        "view.fit": [
+          "Ctrl+B"
+        ],
+        "view.fit_selection": [
+          "Ctrl+Shift+B"
+        ],
+        "view.fullscreen": [
+          "F11"
+        ],
+        "view.next_document": [
+          "Ctrl+Tab",
+          "Ctrl+PageDown"
+        ],
+        "view.pixel_grid": [],
+        "view.prev_document": [
+          "Ctrl+Shift+Tab",
+          "Ctrl+PageUp"
+        ],
+        "view.rulers": [],
+        "view.zoom_in": [
+          "Ctrl+Plus",
+          "Ctrl+Equals",
+          "Ctrl+Shift+Plus"
+        ],
+        "view.zoom_out": [
+          "Ctrl+Minus"
+        ],
+        "wand.add": [
+          "Ctrl+Left"
+        ],
+        "wand.global": [
+          "Shift+Left"
+        ],
+        "wand.global_add": [
+          "Ctrl+Shift+Left"
+        ],
+        "wand.global_intersect": [
+          "Alt+Shift+Right"
+        ],
+        "wand.global_subtract": [
+          "Alt+Shift+Left"
+        ],
+        "wand.global_xor": [
+          "Ctrl+Shift+Right"
+        ],
+        "wand.intersect": [
+          "Alt+Right"
+        ],
+        "wand.sample": [
+          "Left"
+        ],
+        "wand.subtract": [
+          "Alt+Left"
+        ],
+        "wand.xor": [
+          "Ctrl+Right"
+        ],
+        "zoom.double_actual": [],
+        "zoom.in": [
+          "Left"
+        ],
+        "zoom.marquee": [
+          "Left"
+        ],
+        "zoom.out": [
+          "Right"
+        ],
+        "zoom.scrubby": []
+      }
+    },
+    "Custom": {
+      "base": "Paint.NET",
+      "bindings": {
+        "brush.options": [],
+        "brush.primary": [
+          "Left"
+        ],
+        "brush.sample_color": [
+          "Ctrl+Left",
+          "Ctrl+Right"
+        ],
+        "brush.secondary": [
+          "Right"
+        ],
+        "bucket.global_primary": [
+          "Shift+Left"
+        ],
+        "bucket.global_secondary": [
+          "Shift+Right"
+        ],
+        "bucket.primary": [
+          "Left"
+        ],
+        "bucket.secondary": [
+          "Right"
+        ],
+        "canvas.corner_resize": [
+          "Ctrl+DoubleLeft"
+        ],
+        "canvas.pan": [
+          "Middle",
+          "Space+Left",
+          "Space+Right"
+        ],
+        "canvas.scroll_horizontal": [
+          "Shift+Wheel",
+          "WheelX"
+        ],
+        "canvas.scroll_vertical": [
+          "Wheel"
+        ],
+        "canvas.temp_zoom_in": [],
+        "canvas.temp_zoom_out": [],
+        "canvas.wheel_stroke_size": [
+          "Ctrl+Shift+Wheel"
+        ],
+        "canvas.wheel_zoom": [
+          "Ctrl+Wheel"
+        ],
+        "clone.paint": [
+          "Left",
+          "Right"
+        ],
+        "clone.set_anchor": [
+          "Ctrl+Left"
+        ],
+        "color.reset": [],
+        "color.swap": [
+          "X"
+        ],
+        "colors.hue_only": [
+          "Ctrl+Left"
+        ],
+        "colors.primary": [
+          "Left"
+        ],
+        "colors.ribbon_primary": [
+          "Left"
+        ],
+        "colors.ribbon_secondary": [
+          "Right"
+        ],
+        "colors.saturation_only": [
+          "Alt+Left"
+        ],
+        "colors.secondary": [
+          "Right"
+        ],
+        "colors.snap_hue": [
+          "Shift+Left"
+        ],
+        "colors.snap_hue_only": [
+          "Ctrl+Shift+Left"
+        ],
+        "edit.copy": [
+          "Ctrl+C",
+          "Ctrl+Insert"
+        ],
+        "edit.copy_composite": [
+          "Ctrl+Shift+C"
+        ],
+        "edit.cut": [
+          "Ctrl+X",
+          "Shift+Delete"
+        ],
+        "edit.free_transform": [],
+        "edit.paste": [
+          "Ctrl+V",
+          "Shift+Insert"
+        ],
+        "edit.paste_image": [
+          "Ctrl+Alt+V"
+        ],
+        "edit.paste_layer": [
+          "Ctrl+Shift+V"
+        ],
+        "edit.redo": [
+          "Ctrl+Y"
+        ],
+        "edit.undo": [
+          "Ctrl+Z"
+        ],
+        "eraser.erase": [
+          "Left",
+          "Right"
+        ],
+        "eraser.options": [],
+        "eyedropper.composite": [
+          "Ctrl+Left",
+          "Ctrl+Right"
+        ],
+        "eyedropper.primary": [
+          "Left"
+        ],
+        "eyedropper.secondary": [
+          "Right"
+        ],
+        "file.close": [
+          "Ctrl+W",
+          "Ctrl+F4"
+        ],
+        "file.close_all": [
+          "Ctrl+Shift+W"
+        ],
+        "file.exit": [
+          "Ctrl+Q"
+        ],
+        "file.export_png": [
+          "Ctrl+F"
+        ],
+        "file.new": [
+          "Ctrl+N"
+        ],
+        "file.open": [
+          "Ctrl+O"
+        ],
+        "file.save": [
+          "Ctrl+S"
+        ],
+        "file.save_as": [
+          "Ctrl+Shift+S"
+        ],
+        "gradient.primary": [
+          "Left"
+        ],
+        "gradient.secondary": [
+          "Right"
+        ],
+        "hand.double_fit": [],
+        "hand.pan": [
+          "Left",
+          "Right"
+        ],
+        "help.about": [],
+        "image.canvas_size": [
+          "Ctrl+Shift+R"
+        ],
+        "image.crop": [
+          "Ctrl+Shift+X"
+        ],
+        "image.flatten": [
+          "Ctrl+Shift+F"
+        ],
+        "image.flip_horizontal": [],
+        "image.flip_vertical": [],
+        "image.resize": [
+          "Ctrl+R"
+        ],
+        "image.rotate_clockwise": [
+          "Ctrl+H"
+        ],
+        "image.rotate_counterclockwise": [
+          "Ctrl+G"
+        ],
+        "image.rotate_half": [],
+        "layer.add": [
+          "Ctrl+Shift+N"
+        ],
+        "layer.delete": [
+          "Ctrl+Shift+Delete"
+        ],
+        "layer.duplicate": [
+          "Ctrl+Shift+D"
+        ],
+        "layer.flip_horizontal": [],
+        "layer.flip_vertical": [],
+        "layer.go_bottom": [
+          "Alt+End"
+        ],
+        "layer.go_down": [
+          "Alt+PageDown"
+        ],
+        "layer.go_top": [
+          "Alt+Home"
+        ],
+        "layer.go_up": [
+          "Alt+PageUp"
+        ],
+        "layer.import_file": [],
+        "layer.merge_down": [
+          "Ctrl+M"
+        ],
+        "layer.mouse_move_bottom": [
+          "Ctrl+Left"
+        ],
+        "layer.mouse_move_down": [
+          "Left"
+        ],
+        "layer.mouse_move_top": [
+          "Ctrl+Left"
+        ],
+        "layer.mouse_move_up": [
+          "Left"
+        ],
+        "layer.mouse_properties": [
+          "DoubleLeft"
+        ],
+        "layer.move_bottom": [],
+        "layer.move_down": [],
+        "layer.move_top": [],
+        "layer.move_up": [],
+        "layer.panel_delete": [
+          "Delete"
+        ],
+        "layer.panel_insert": [
+          "Insert"
+        ],
+        "layer.properties": [
+          "F4"
+        ],
+        "layer.rotate_half": [],
+        "layer.rotate_zoom": [
+          "Ctrl+Shift+Z"
+        ],
+        "layer.toggle_visibility": [
+          "Ctrl+Comma"
+        ],
+        "line.primary": [
+          "Left"
+        ],
+        "line.secondary": [
+          "Right"
+        ],
+        "pencil.primary": [
+          "Left"
+        ],
+        "pencil.secondary": [
+          "Right"
+        ],
+        "recolor.primary": [
+          "Left"
+        ],
+        "recolor.sample": [
+          "Ctrl+Left",
+          "Ctrl+Right"
+        ],
+        "recolor.secondary": [
+          "Right"
+        ],
+        "selection.add": [
+          "Ctrl+Left"
+        ],
+        "selection.all": [
+          "Ctrl+A"
+        ],
+        "selection.clear": [
+          "Ctrl+D",
+          "Enter"
+        ],
+        "selection.constrain": [
+          "Shift+Left",
+          "Shift+Right"
+        ],
+        "selection.copy_mask": [
+          "Ctrl+Alt+Shift+C"
+        ],
+        "selection.create": [
+          "Left",
+          "Right"
+        ],
+        "selection.erase": [
+          "Delete"
+        ],
+        "selection.fill": [
+          "Backspace"
+        ],
+        "selection.intersect": [
+          "Alt+Right"
+        ],
+        "selection.invert": [
+          "Ctrl+I"
+        ],
+        "selection.move_mask": [
+          "M",
+          "Shift+M"
+        ],
+        "selection.move_pixels": [
+          "M"
+        ],
+        "selection.paste_mask": [
+          "Ctrl+Alt+Shift+V"
+        ],
+        "selection.relocate": [
+          "Right"
+        ],
+        "selection.subtract": [
+          "Alt+Left"
+        ],
+        "selection.xor": [
+          "Ctrl+Right"
+        ],
+        "settings.shortcuts": [
+          "Alt+X"
+        ],
+        "shape.primary": [
+          "Left"
+        ],
+        "shape.secondary": [
+          "Right"
+        ],
+        "text.place": [
+          "Left"
+        ],
+        "tool.brush": [
+          "Ctrl+Shift+I"
+        ],
+        "tool.brush_larger": [
+          "CloseBracket"
+        ],
+        "tool.brush_larger_fast": [
+          "Ctrl+CloseBracket"
+        ],
+        "tool.brush_smaller": [
+          "OpenBracket"
+        ],
+        "tool.brush_smaller_fast": [
+          "Ctrl+OpenBracket"
+        ],
+        "tool.bucket": [
+          "F"
+        ],
+        "tool.clone_stamp": [
+          "L"
+        ],
+        "tool.ellipse_select": [
+          "S",
+          "Shift+S"
+        ],
+        "tool.eraser": [
+          "E"
+        ],
+        "tool.eyedropper": [
+          "K"
+        ],
+        "tool.gradient": [
+          "G"
+        ],
+        "tool.lasso": [
+          "S",
+          "Shift+S"
+        ],
+        "tool.line_curve": [
+          "O",
+          "Shift+O"
+        ],
+        "tool.magic_wand": [
+          "S",
+          "Shift+S"
+        ],
+        "tool.pan": [
+          "H"
+        ],
+        "tool.pencil": [
+          "P"
+        ],
+        "tool.recolor": [
+          "R"
+        ],
+        "tool.rectangle_select": [
+          "S",
+          "Shift+S"
+        ],
+        "tool.shape": [
+          "O",
+          "Shift+O"
+        ],
+        "tool.temporary_pan": [
+          "Space"
+        ],
+        "tool.text": [
+          "T"
+        ],
+        "tool.zoom": [
+          "Z"
+        ],
+        "transform.move": [
+          "Left"
+        ],
+        "transform.move_copy": [
+          "Ctrl+Left"
+        ],
+        "transform.rotate": [
+          "Left",
+          "Right"
+        ],
+        "transform.rotate_copy": [
+          "Ctrl+Left",
+          "Ctrl+Right"
+        ],
+        "transform.rotate_snap": [
+          "Shift+Left",
+          "Shift+Right"
+        ],
+        "transform.scale": [
+          "Left"
+        ],
+        "transform.scale_centered": [
+          "Alt+Left"
+        ],
+        "transform.scale_centered_proportional": [
+          "Alt+Shift+Left"
+        ],
+        "transform.scale_proportional": [
+          "Shift+Left"
+        ],
+        "view.actual_size": [
+          "Ctrl+0"
+        ],
+        "view.fit": [
+          "Ctrl+B"
+        ],
+        "view.fit_selection": [
+          "Ctrl+Shift+B"
+        ],
+        "view.fullscreen": [
+          "F11"
+        ],
+        "view.next_document": [
+          "Ctrl+Tab",
+          "Ctrl+PageDown"
+        ],
+        "view.pixel_grid": [],
+        "view.prev_document": [
+          "Ctrl+Shift+Tab",
+          "Ctrl+PageUp"
+        ],
+        "view.rulers": [],
+        "view.zoom_in": [
+          "Ctrl+Plus",
+          "Ctrl+Equals",
+          "Ctrl+Shift+Plus"
+        ],
+        "view.zoom_out": [
+          "Ctrl+Minus"
+        ],
+        "wand.add": [
+          "Ctrl+Left"
+        ],
+        "wand.global": [
+          "Shift+Left"
+        ],
+        "wand.global_add": [
+          "Ctrl+Shift+Left"
+        ],
+        "wand.global_intersect": [
+          "Alt+Shift+Right"
+        ],
+        "wand.global_subtract": [
+          "Alt+Shift+Left"
+        ],
+        "wand.global_xor": [
+          "Ctrl+Shift+Right"
+        ],
+        "wand.intersect": [
+          "Alt+Right"
+        ],
+        "wand.sample": [
+          "Left"
+        ],
+        "wand.subtract": [
+          "Alt+Left"
+        ],
+        "wand.xor": [
+          "Ctrl+Right"
+        ],
+        "zoom.double_actual": [],
+        "zoom.in": [
+          "Left"
+        ],
+        "zoom.marquee": [
+          "Left"
+        ],
+        "zoom.out": [
+          "Right"
+        ],
+        "zoom.scrubby": []
+      }
+    }
+  }
+}

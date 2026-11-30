@@ -244,6 +244,12 @@ impl App {
         ui.menu_button(tr("edit"), |ui| self.edit_menu(ui));
         ui.menu_button(tr("view"), |ui| self.view_menu(ui));
         ui.menu_button(tr("image"), |ui| self.image_menu(ui));
+        ui.menu_button(tr("adjustments"), |ui| {
+            self.operation_menu(ui, super::operations::OperationKind::Adjustment);
+        });
+        ui.menu_button(tr("effects"), |ui| {
+            self.operation_menu(ui, super::operations::OperationKind::Effect);
+        });
     }
 
     pub fn shortcut_item(&mut self, ui: &mut egui::Ui, command: Command, enabled: bool) {

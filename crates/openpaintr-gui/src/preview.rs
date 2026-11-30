@@ -145,6 +145,16 @@ impl PreviewState {
                 };
                 (backdrop, content, region, pixels)
             }
+            // An adjustment or effect changes the selection's bounds at most.
+            ActiveSession::Operation(operation) => {
+                let content = operation.area();
+                let region = region_of(Backdrop::Layer, content);
+                let pixels = match region {
+                    Some(region) => Some(operation.region(size, region)?),
+                    None => None,
+                };
+                (Backdrop::Layer, content, region, pixels)
+            }
             // A gradient covers the whole canvas, or the whole selection.
             ActiveSession::Gradient(gradient) => {
                 let content = Some(whole(size));

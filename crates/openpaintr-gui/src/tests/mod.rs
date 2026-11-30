@@ -142,6 +142,7 @@ mod golden_tools;
 mod golden_vector;
 mod layers_card;
 mod layout;
+mod operations;
 mod perf_baseline;
 mod performance;
 mod persistence;

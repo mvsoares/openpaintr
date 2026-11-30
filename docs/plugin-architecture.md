@@ -114,9 +114,9 @@ When IDs collide, a newer SemVer package in the user directory can override an o
 
 ## 4. ABI and WIT contract (`rustpdn:plugin@1.0.0`)
 
-> **Draft** — The contract stays open until the operation registry prototype runs. [Section 7.4](#74-draft-changes-to-the-wit-contract) lists the changes it proposes.
+> **Status** — Revised from the [Invert Colors prototype](#75-invert-colors-prototype) and signed off by the project owner on November 30, 2026. The plugin engine item adds the GPU passes of [section 5.2](#52-gpu-pipeline-with-wgsl-shaders-gpupasses) to `render-plan` as a list that is empty for CPU-only entries, and freezes `rustpdn:plugin@1.0.0` when it ships.
 
-The boundary between the host and `plugin.wasm` uses value types and linear buffers for WIT and Component Model compatibility and a stable binary representation.
+The boundary between the host and `plugin.wasm` uses value types and linear buffers for WIT and Component Model compatibility and a stable binary representation. The same contract is in [`prototypes/operation-registry/wit/operation.wit`](../prototypes/operation-registry/wit/operation.wit).
 
 ```wit
 package rustpdn:plugin@1.0.0;
@@ -134,14 +134,11 @@ interface types {
         transparent,
     }
 
-    record effect-context {
+    record operation-context {
         doc-width: u32,
         doc-height: u32,
-        dpi-x: f32,
-        dpi-y: f32,
         primary-rgba: list<u8>,
         secondary-rgba: list<u8>,
-        has-selection: bool,
         sel-bounds: option<tuple<u32, u32, u32, u32>>,
         seed: u64,
     }
@@ -151,10 +148,6 @@ interface types {
         out-y: u32,
         out-w: u32,
         out-h: u32,
-        in-x: s32,
-        in-y: s32,
-        in-w: u32,
-        in-h: u32,
         halo: u32,
     }
 
@@ -163,7 +156,6 @@ interface types {
         int32(s32),
         boolean(bool),
         rgba8(list<u8>),
-        vec2(tuple<f32, f32>),
         choice(u32),
         seed(u64),
     }
@@ -173,30 +165,40 @@ interface types {
         val: param-value,
     }
 
-    record gpu-pass-desc {
-        shader-id: string,
-        workgroup-size: tuple<u32, u32, u32>,
-        uniform-bytes: list<u8>,
-        reads-previous-pass: bool,
-    }
-
-    variant render-plan {
-        cpu-tiles(tuple<u32, border-mode, pixel-format>),
-        gpu-passes(tuple<u32, border-mode, pixel-format, list<gpu-pass-desc>>),
+    record render-plan {
+        halo: u32,
+        border: border-mode,
+        format: pixel-format,
     }
 }
 
-world effect-plugin {
-    use types.{effect-context, param-entry, render-plan, tile-region};
+world operation-plugin {
+    use types.{operation-context, param-entry, render-plan, tile-region};
 
-    export describe-ui: func() -> list<u8>; // Serialized UiSchema
-    export validate-params: func(ctx: effect-context, params: list<param-entry>) -> result<list<param-entry>, string>;
-    export plan-render: func(ctx: effect-context, params: list<param-entry>) -> result<render-plan, string>;
-    export render-tile: func(
-        ctx: effect-context,
+    export describe-ui: func() -> list<u8>;
+    export validate-params: func(ctx: operation-context, params: list<param-entry>) -> result<list<param-entry>, string>;
+    export plan-render: func(ctx: operation-context, params: list<param-entry>) -> result<render-plan, string>;
+
+    // Called only when the manifest declares `capabilities.needs_reduction`;
+    // an entry without a reduction returns an error.
+    export reduce-tile: func(
+        ctx: operation-context,
         params: list<param-entry>,
         region: tile-region,
         src-pixels: list<u8>,
+    ) -> result<list<u8>, string>;
+    export finish-reduction: func(
+        ctx: operation-context,
+        params: list<param-entry>,
+        partials: list<list<u8>>,
+    ) -> result<list<u8>, string>;
+
+    export render-tile: func(
+        ctx: operation-context,
+        params: list<param-entry>,
+        region: tile-region,
+        src-pixels: list<u8>,
+        reduction: option<list<u8>>,
     ) -> result<list<u8>, string>;
 }
 ```
@@ -338,7 +340,7 @@ The host provides the same behavior to all plugins.
 
 ## 7. Operation registry
 
-> **Status** — Designed on paper together with the WIT contract, and not yet implemented. The interface is frozen only after the Invert Colors prototype ([section 7.5](#75-invert-colors-prototype)) runs through the Wasm path. [Roadmap item](roadmap.md#phase-5--plugin-engine-adjustments-effects-catalog-and-extensibility)
+> **Status** — The registry, its host, and the native Invert Colors and Invert Alpha are in `openpaintr-engine` (`operations`). The Invert Colors prototype ran through the Wasm path, and its [findings](#75-invert-colors-prototype) and the revised contract were signed off by the project owner on November 30, 2026. [Roadmap item](roadmap.md#phase-5--plugin-engine-adjustments-effects-catalog-and-extensibility)
 
 Every adjustment and effect is an entry in one registry in `openpaintr-engine`. Providers add entries; nothing else does. The native adjustments are the first provider. The Wasm provider, which turns installed `.rpdn-plugin` packages into entries, follows with the plugin engine and changes neither the menus nor the host.
 
@@ -433,6 +435,8 @@ One host in the engine runs every entry, whatever its provider. It validates par
 
 ### 7.4. Draft changes to the WIT contract
 
+> **Adopted** — The prototype confirmed these changes with the revisions in [section 7.5](#75-invert-colors-prototype); [section 4](#4-abi-and-wit-contract-rustpdnplugin100) holds the result. The draft below is kept as the record of what was tested.
+
 The prototype must confirm or revise these changes before `rustpdn:plugin@1.0.0` is frozen.
 
 ```wit
@@ -482,7 +486,29 @@ Before the registry interface is frozen, Invert Colors runs through the Wasm pat
 
 The prototype has its own Cargo `[workspace]` and is not a member of the project's workspace, so it adds no dependency to the closed lists (rules A1 and A3). Adding `wasmtime` to a workspace crate belongs to the plugin engine item and needs the project owner's approval.
 
-**Findings** — Pending. Record the answers to the open questions here and update the contract in section 4.
+The prototype is in [`prototypes/operation-registry`](../prototypes/operation-registry): the proposed contract (`wit/operation.wit`), which the guest implements in full and of which the host calls only `render-tile`, the guest (`guest`, built for `wasm32-wasip2`, which produces an 86 KB component), and the provider with its tests (`host`, on `wasmtime` 51 and `wasmtime-wasi` 51, with `wit-bindgen` 0.63 in the guest).
+
+```sh
+cd prototypes/operation-registry
+cargo build --release -p invert-colors-guest --target wasm32-wasip2
+cargo test --release -p operation-registry-host
+cargo test --release -p operation-registry-host -- --ignored --nocapture  # measurements
+```
+
+**Findings** — November 29, 2026. The contract is the prototype's `wit/operation.wit`, signed off by the project owner on November 30, 2026 and now in section 4. Findings 1, 4, 7, 8, and 10 come from running the prototype; findings 2, 3, 5, 6, 9, and 11 are design decisions it informed, and the host's calls to `describe-ui`, `validate-params`, `plan-render`, and the reduction exports remain for the plugin engine item. The measurements used the prototype's lock file of that day, which is not versioned; they are indicative.
+
+1. **Parity.** The Wasm entry registers through `Registry::add` as an ordinary adjustment and produces the same pixels as the native Invert Colors, with no selection and with an antialiased ellipse.
+2. **Names.** The world is `operation-plugin` and its context `operation-context`: adjustments use it as much as effects. Adopted.
+3. **Reductions.** The reduction exports are always present; an entry without a reduction returns an error, and the host calls them only when the manifest declares `capabilities.needs_reduction`. A guest implements two trivial functions; a second world would double the kinds of component. Adopted. Whether opaque bytes suffice is left to Auto-Level and Levels, the first entries with a reduction.
+4. **Cost of the boundary.** On one thread, a `256 × 256` tile costs about 48 µs through Wasm against 4–6 µs native (copying 256 KiB in and out, about 0.7 ns per pixel). Applied to a `4096 × 4096` layer on 24 threads, Invert Colors takes 26–28 ms native and 29–30 ms through Wasm, three runs each: the host's own reading, compositing, and allocation dominate. Larger tiles are not needed for `halo = 0`.
+5. **Smaller records.** `tile-region` keeps the output area and `halo`; the input area follows from them. `has-selection` duplicates `sel-bounds` and is removed. `render-plan` becomes a record of `halo`, `border`, and `format`; the plugin engine item adds the GPU passes to it as a list that is empty for CPU-only entries. The prototype left out `dpi-x` and `dpi-y`, which stay in the contract.
+6. **Labels.** History entries take `&'static str` labels, so a package's label, which comes from its own translations, cannot reach the history yet. The plugin engine item changes the history's label to an owned key (rule F1 applies, since history changes).
+7. **Sandbox.** A component built for `wasm32-wasip2` imports WASI through the standard library even when it uses none of it. The prototype links WASI with an empty context: no directories, environment, network, or arguments. The plugin engine item decides whether to refuse components that import more than that minimal set.
+8. **Instances.** A `Store` is not shared between threads, so the provider keeps a pool of instances, one per thread rendering at the same time.
+9. **Native entries.** A first version of the native provider called its map through a function pointer for each pixel and took about 50 µs per tile, slower than the Wasm path; the provider is now generic over the map, so that the loop is inlined (4–6 µs).
+10. **Transparent pixels.** Where selection coverage is full, the host writes the result exactly, so that the color under a transparent pixel survives; interpolating there with premultiplied alpha erased it, and Invert Alpha applied twice did not restore the layer.
+11. **Changes to section 7.1.** The descriptor carries what the menus need without calling the entry: the `dialog` (none, schema, or native), and the default bindings for each shortcut profile. Native errors are `io::Error` carrying a `Diagnostic`, as elsewhere in the engine. The prototype passes guest and runtime errors as untranslated text; the plugin engine wraps them in a `Diagnostic` with a key (rule D2).
+12. **Untrusted descriptions.** The registry refuses an entry whose schema has repeated keys, unordered or non-finite ranges, or defaults outside them, and the host refuses a halo above `MAX_HALO` (1024 px), so that a package cannot make the host panic or allocate without bound. Limits on fuel, time, and memory per call belong to the plugin engine item, as does discarding an instance after a trap, which the prototype already does.
 
 ## 8. Minimal plugin SDK (`rustpdn-plugin-sdk`)
 

@@ -6,6 +6,7 @@ use super::{
     app_settings::GlobalSettings,
     canvas::overlays::paint_dashed_line,
     gradient_tool::GradientSession,
+    operation_ui::OperationSession,
     preview::Paint,
     selection::{Point, Selection},
     text_tool::{FontCatalog, TextSession},
@@ -182,6 +183,8 @@ pub enum ActiveSession {
     Shape(ShapeSession),
     Text(TextSession),
     CanvasResize(CanvasResizeSession),
+    /// An adjustment or effect whose parameters are being adjusted.
+    Operation(Box<OperationSession>),
 }
 
 impl ActiveSession {
@@ -238,7 +241,11 @@ impl ActiveSession {
                     || (t.target != TransformTarget::Mask
                         && (!t.affine.is_identity() || t.clone_source))
             }
-            Self::Gradient(_) | Self::LineCurve(_) | Self::Shape(_) | Self::Text(_) => true,
+            Self::Gradient(_)
+            | Self::LineCurve(_)
+            | Self::Shape(_)
+            | Self::Text(_)
+            | Self::Operation(_) => true,
             Self::CanvasResize(_) => false,
         }
     }
@@ -249,6 +256,7 @@ impl ActiveSession {
             Self::LineCurve(_) => "line-curve",
             Self::Shape(_) => "shape",
             Self::Text(_) => "text",
+            Self::Operation(operation) => operation.label_key(),
             Self::Transform(_) | Self::CanvasResize(_) => "",
         }
     }
@@ -269,6 +277,7 @@ impl ActiveSession {
             Self::Text(t) => {
                 Some(t.render_preview(fonts, src, size, selection, aa_mode, settings.text_style))
             }
+            Self::Operation(operation) => operation.region(size, super::preview::whole(size)).ok(),
             Self::Transform(_) | Self::CanvasResize(_) => None,
         }
     }
@@ -286,7 +295,9 @@ impl ActiveSession {
             Self::LineCurve(line) => line.paints(size, aa_mode),
             Self::Shape(shape) => shape.paints(size, aa_mode),
             Self::Text(text) => text.paints(fonts, size, aa_mode, settings.text_style),
-            Self::Transform(_) | Self::Gradient(_) | Self::CanvasResize(_) => Vec::new(),
+            Self::Transform(_) | Self::Gradient(_) | Self::CanvasResize(_) | Self::Operation(_) => {
+                Vec::new()
+            }
         }
     }
 
@@ -307,7 +318,7 @@ impl ActiveSession {
             Self::LineCurve(lc) => lc.nudge(dx, dy),
             Self::Shape(s) => s.nudge(dx, dy),
             Self::Text(t) => t.nudge(dx, dy),
-            Self::CanvasResize(_) => return false,
+            Self::CanvasResize(_) | Self::Operation(_) => return false,
         }
         true
     }
