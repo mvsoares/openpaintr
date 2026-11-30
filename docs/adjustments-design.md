@@ -44,7 +44,7 @@ Photoshop equivalents: Levels Ctrl+L, Curves Ctrl+M, Hue/Saturation Ctrl+U, Inve
 | --- | --- | --- |
 | 1 | Registry, host, and the native Invert Colors and Invert Alpha in `openpaintr-engine` | Signed off on November 30, 2026 |
 | 2 | Invert Colors through the Wasm path, outside the workspace (`prototypes/operation-registry`), with its [findings](plugin-architecture.md#75-invert-colors-prototype) in the plugin architecture | Signed off on November 30, 2026 |
-| 3 | Interface: menus, shortcuts, Repeat, the schema dialog, and previews as a session ([details](#interface)) | Done, awaiting sign-off |
+| 3 | Interface: menus, shortcuts, Repeat, the schema dialog, and previews as a session ([details](#interface)) | Signed off on November 30, 2026 |
 | 4 | Command line: listing and running entries | Pending |
 | 5A-A | Pixel mappings: Black and White, Sepia, Posterize, Brightness / Contrast, Hue / Saturation, Exposure, Temperature / Tint | Pending |
 | 5A-B | Reductions and neighborhoods: Auto-Level, Highlights / Shadows (its Radius needs a halo) | Pending |
