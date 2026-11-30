@@ -151,7 +151,7 @@ By the project owner's decision, **Common formats** comes before **Color and met
   | PDN save | `91.55 ms` | `85.72 ms` | −6.4% |
   | Paint Bucket, global, full refresh | `9.21 ms` | `10.73 ms` | **+16.6%** |
 
-  The runs of the global refresh do not overlap (9.01–10.03 ms before, 10.37–11.01 ms after), while the contiguous one did not change; the cause is **not established**. Compositing two `2560 × 1440` layers took a median of `1.15 ms` with the upper one in Normal, `1.97 ms` in Merge, and `1.08 ms` in Multiply (21 runs, a separate measurement): Merge, which the program composites itself, is about 70% slower than the library's Normal.
+  The runs of the global refresh do not overlap (9.01–10.03 ms before, 10.37–11.01 ms after), while the contiguous one did not change; the cause is **not established**, and the project owner accepted it without further study, as too small to notice. Compositing two `2560 × 1440` layers took a median of `1.15 ms` with the upper one in Normal, `1.97 ms` in Merge, and `1.08 ms` in Multiply (21 runs, a separate measurement): Merge, which the program composites itself, is about 70% slower than the library's Normal.
 
   **Per-tool baseline (November 27, 2026).** Development moved from WSL2 to native Ubuntu 26.04, so these numbers are **not comparable with the phase 1 table**. Compare later measurements only with results from this environment.
 

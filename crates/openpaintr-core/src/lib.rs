@@ -186,6 +186,19 @@ pub struct LayerData {
     pub pixels: Pixels,
     pub(crate) pdn_background: u8,
     pub(crate) pdn_metadata: Vec<u8>,
+    pub(crate) cut_edge: CutEdge,
+}
+
+/// Whether a layer was made to keep the edges of soft cuts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CutEdge {
+    #[default]
+    No,
+    /// Hidden, and as the program left it, so that it can take more edges.
+    Intact,
+    /// Changed since: a picture like any other, which may still hold what was
+    /// cut.
+    Changed,
 }
 
 impl LayerData {
@@ -199,6 +212,14 @@ impl LayerData {
             pixels: pixels.into(),
             pdn_background: 0,
             pdn_metadata: Vec::new(),
+            cut_edge: CutEdge::No,
+        }
+    }
+
+    /// No longer as the program left it, if it keeps edges.
+    fn touch_cut_edge(&mut self) {
+        if self.cut_edge == CutEdge::Intact {
+            self.cut_edge = CutEdge::Changed;
         }
     }
 
@@ -211,6 +232,10 @@ impl LayerData {
             pixels,
             pdn_background: self.pdn_background,
             pdn_metadata: self.pdn_metadata.clone(),
+            cut_edge: match self.cut_edge {
+                CutEdge::No => CutEdge::No,
+                _ => CutEdge::Changed,
+            },
         }
     }
 }
@@ -239,6 +264,7 @@ impl std::ops::Deref for Layer {
 impl std::ops::DerefMut for Layer {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.revision = next_revision();
+        self.data.touch_cut_edge();
         &mut self.data
     }
 }
@@ -668,21 +694,33 @@ impl Document {
         .is_ok()
     }
 
-    /// Whether the layer keeps the edges of soft cuts: see
-    /// [`Self::mark_cut_edge`].
+    /// Whether the layer keeps the edges of soft cuts and can take more: it is
+    /// as [`Self::mark_cut_edge`] left it. Showing it, painting it, merging into
+    /// it, or any other change ends that, as does copying it.
     pub fn is_cut_edge(&self, layer: usize) -> bool {
-        self.layers
-            .get(layer)
-            .is_some_and(|layer| pdn_metadata::is_cut_edge(&layer.pdn_metadata))
+        self.layers.get(layer).is_some_and(|layer| {
+            layer.cut_edge == CutEdge::Intact
+                && !layer.visible
+                && layer.opacity == 255
+                && layer.blend == BlendMode::Normal
+        })
     }
 
-    /// Records, in an item that PDN files hold, that the layer keeps the edges
-    /// of cuts from the layer above it.
+    /// Whether a hidden layer made to keep edges still holds pixels, and with
+    /// them part of a picture that was cut.
+    pub fn hides_cut_edges(&self) -> bool {
+        self.layers.iter().any(|layer| {
+            layer.cut_edge != CutEdge::No
+                && !layer.visible
+                && layer.pixels.iter().any(|pixel| pixel.0[3] != 0)
+        })
+    }
+
+    /// Records that the layer, as it is now, keeps the edges of cuts from the
+    /// layer above it. PDN files hold this in an item of the layer.
     pub fn mark_cut_edge(&mut self, layer: usize) -> io::Result<()> {
-        if !self.is_cut_edge(layer) {
-            let layer = self.layer_mut(layer)?;
-            layer.pdn_metadata = pdn_metadata::with_cut_edge(&layer.pdn_metadata);
-        }
+        // Set past the guard that records changes.
+        self.layer_mut(layer)?.cut_edge = CutEdge::Intact;
         Ok(())
     }
 
@@ -722,6 +760,9 @@ impl Document {
         let mut copy = self.clone_layer_data(index)?;
         copy.name = name(&copy.name);
         copy.pdn_background = 0;
+        if copy.cut_edge == CutEdge::Intact {
+            copy.cut_edge = CutEdge::Changed;
+        }
         let target = index + 1;
         self.insert_layer_data(target, copy)?;
         Ok(target)

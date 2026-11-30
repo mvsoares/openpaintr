@@ -9,8 +9,8 @@ use img_core::{ERR_LIMIT, ERR_NOMEM, ERR_UNSUPPORTED, ImgDec, Surface};
 use img_pdn::{DocRef, LayerRef};
 
 use crate::{
-    BlendMode, CancelToken, Document, Layer, LayerData, MAX_PIXELS, Metadata, Pixel, ReadLimits,
-    Resolution, ResolutionUnit, check_layer_pixel_limit, diagnostic::msg, pdn_metadata,
+    BlendMode, CancelToken, CutEdge, Document, Layer, LayerData, MAX_PIXELS, Metadata, Pixel,
+    ReadLimits, Resolution, ResolutionUnit, check_layer_pixel_limit, diagnostic::msg, pdn_metadata,
     try_vec_with_capacity,
 };
 
@@ -112,6 +112,7 @@ impl Document {
                 }
             }
             let (layer_items, merge) = pdn_metadata::take_blend(layer.meta);
+            let (layer_items, cut_edge) = pdn_metadata::take_cut_edge(layer_items);
             let stored = BlendMode::from_pdn_id(layer.blend).unwrap_or_default();
             document.layers.push(Layer::new(LayerData {
                 name: String::from_utf8_lossy(name).into_owned(),
@@ -127,6 +128,7 @@ impl Document {
                 pixels: pixels.into(),
                 pdn_background: layer.isbg,
                 pdn_metadata: layer_items,
+                cut_edge,
             }));
         }
         if source_picture {
@@ -188,11 +190,17 @@ impl Document {
             .layers
             .iter()
             .map(|layer| {
-                if layer.blend == BlendMode::Merge {
-                    Cow::Owned(pdn_metadata::with_blend(&layer.pdn_metadata))
-                } else {
-                    Cow::Borrowed(&layer.pdn_metadata[..])
+                let merge = layer.blend == BlendMode::Merge;
+                if !merge && layer.cut_edge == CutEdge::No {
+                    return Cow::Borrowed(&layer.pdn_metadata[..]);
                 }
+                let mut items = if merge {
+                    pdn_metadata::with_blend(&layer.pdn_metadata)
+                } else {
+                    layer.pdn_metadata.clone()
+                };
+                pdn_metadata::push_cut_edge(&mut items, layer.cut_edge);
+                Cow::Owned(items)
             })
             .collect();
         let source = DocRef {

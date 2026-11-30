@@ -401,3 +401,37 @@ fn a_merge_layer_is_normal_for_other_programs() -> io::Result<()> {
     assert_eq!(write(&read)?.len(), saved.len());
     Ok(())
 }
+
+#[test]
+fn a_layer_of_edges_is_marked_while_untouched_and_known_afterwards() -> io::Result<()> {
+    let mut document = Document::new(3, 2)?;
+    document.insert_blank_layer(0, "Edge")?;
+    document.set_pixel(0, 0, 0, openpaintr_core::Pixel([1, 2, 3, 255]))?;
+    let hidden = openpaintr_core::LayerProps {
+        visible: false,
+        opacity: 255,
+    };
+    document.set_layer_properties(0, hidden)?;
+    document.mark_cut_edge(0)?;
+    for intact in [true, false] {
+        if !intact {
+            document.set_pixel(0, 1, 0, openpaintr_core::Pixel([1, 2, 3, 255]))?;
+        }
+        let read = Document::read_pdn(&write(&document)?[..])?;
+        for document in [&document, &read] {
+            assert_eq!(document.is_cut_edge(0), intact);
+            // Either way, it hides part of a picture.
+            assert!(document.hides_cut_edges());
+        }
+        assert_eq!(write(&read)?.len(), write(&document)?.len());
+    }
+    document.set_layer_properties(
+        0,
+        openpaintr_core::LayerProps {
+            visible: true,
+            opacity: 255,
+        },
+    )?;
+    assert!(!document.hides_cut_edges());
+    Ok(())
+}

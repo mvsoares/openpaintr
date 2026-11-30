@@ -7,7 +7,7 @@
 use std::{io, ops::Range};
 
 use crate::{
-    Block, BlockFormat, BlockPlace, MAX_BLOCKS, Metadata, pdn_exif, try_vec_with_capacity,
+    Block, BlockFormat, BlockPlace, CutEdge, MAX_BLOCKS, Metadata, pdn_exif, try_vec_with_capacity,
 };
 
 const PREFIX: &str = "openpaintr.metadata.";
@@ -181,14 +181,36 @@ pub(crate) fn with_blend(stored: &[u8]) -> Vec<u8> {
     all
 }
 
-pub(crate) fn is_cut_edge(stored: &[u8]) -> bool {
-    items(stored).any(|item| item.name == CUT_EDGE.as_bytes())
+/// The items of a layer without the one marking it as made to keep edges, and
+/// what that one said.
+pub(crate) fn take_cut_edge(stored: Vec<u8>) -> (Vec<u8>, CutEdge) {
+    let said = |item: &Item| match (item.name == CUT_EDGE.as_bytes(), item.value) {
+        (true, b"1") => Some(CutEdge::Intact),
+        (true, b"changed") => Some(CutEdge::Changed),
+        _ => None,
+    };
+    let Some(found) = items(&stored).find_map(|item| said(&item)) else {
+        return (stored, CutEdge::No);
+    };
+    let mut others = Vec::new();
+    let mut end = 0;
+    for item in items(&stored) {
+        end = item.whole.end;
+        if said(&item).is_none() {
+            others.extend_from_slice(&stored[item.whole]);
+        }
+    }
+    others.extend_from_slice(&stored[end..]);
+    (others, found)
 }
 
-pub(crate) fn with_cut_edge(stored: &[u8]) -> Vec<u8> {
-    let mut all = stored.to_vec();
-    push(&mut all, CUT_EDGE, b"1");
-    all
+/// Adds to the items of a layer the one saying what `cut_edge` is.
+pub(crate) fn push_cut_edge(items: &mut Vec<u8>, cut_edge: CutEdge) {
+    match cut_edge {
+        CutEdge::No => {}
+        CutEdge::Intact => push(items, CUT_EDGE, b"1"),
+        CutEdge::Changed => push(items, CUT_EDGE, b"changed"),
+    }
 }
 
 /// Moves this program's items from `stored` into `metadata`, if they are whole

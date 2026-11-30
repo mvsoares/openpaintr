@@ -291,6 +291,7 @@
   "loss.metadata-discarded": "Parte dos metadados do arquivo não pôde ser mantida.",
   "loss.stale-preview": "Prévias e outras imagens nos metadados continuarão mostrando a imagem original.",
   "loss.maker-note": "Os dados do fabricante da câmera mudarão de posição e podem deixar de ser lidos.",
+  "loss.cut-edge": "Uma camada oculta guarda as bordas dos recortes, com essa parte da imagem, mesmo que os recortes tenham sido apagados; apague a camada para removê-la.",
   "loss.merge-mode": "O Paint.NET não tem o modo Mesclar e mostrará essas camadas como Normal; para manter a imagem, torne visível lá a camada da borda do recorte ou mescle-as para baixo.",
   "merge-edge-missed": "A camada colada usa o modo Mesclar. O limite de camadas não deixou espaço para a camada oculta que guarda a borda para programas sem esse modo.",
   "merge-mode-applied": "A camada colada usa o modo Mesclar, que restaura as bordas suaves. Altere-o nas propriedades da camada. Uma camada oculta guarda a borda para programas sem esse modo.",

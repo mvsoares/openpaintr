@@ -6,6 +6,7 @@ use std::io;
 use openpaintr_core::{BlendMode, Document, LayerProps, Pixel};
 use openpaintr_engine::{
     editor::Editor,
+    floating::Image,
     geometry::{Affine, Resampling},
     selection::Selection,
 };
@@ -213,8 +214,9 @@ fn cut_out(editor: &mut Editor, selection: Selection) -> io::Result<bool> {
 fn normal_difference(document: &Document, before: &[Pixel]) -> io::Result<u8> {
     let mut other = document.snapshot()?;
     for layer in 0..other.layer_count() {
+        // Asked of the document: a change ends the mark.
         other.set_layer_blend_mode(layer, BlendMode::Normal)?;
-        if other.is_cut_edge(layer) {
+        if document.is_cut_edge(layer) {
             let shown = LayerProps {
                 visible: true,
                 opacity: 255,
@@ -353,5 +355,98 @@ fn the_edge_restores_every_opacity_and_coverage_in_normal() -> io::Result<()> {
     }
     assert_eq!(worst_opaque, 0);
     assert!(worst <= 2, "{worst}");
+    Ok(())
+}
+
+/// A soft cut of the layer at 0, and the state that names it.
+fn soft_cut(alpha: u8) -> io::Result<(Editor, Image, Option<u64>)> {
+    let mut editor = editor(alpha)?;
+    let piece = editor.copy_image(false)?;
+    editor.cut_image()?;
+    let cut = editor.document.layer_revision(0);
+    Ok((editor, piece, cut))
+}
+
+fn again(image: &Image) -> Image {
+    Image {
+        size: image.size,
+        origin: image.origin,
+        pixels: image.pixels.clone(),
+    }
+}
+
+#[test]
+fn a_cut_is_restored_by_one_paste() -> io::Result<()> {
+    let (mut editor, piece, cut) = soft_cut(100)?;
+    assert!(editor.paste_cut_into_new_layer(again(&piece), cut)?);
+    let restored = editor.document.composite()?;
+    assert!(!editor.paste_cut_into_new_layer(again(&piece), cut)?);
+    editor.undo()?;
+    assert_eq!(editor.document.composite()?, restored);
+    // Undone, the paste can be made again.
+    editor.undo()?;
+    assert!(editor.paste_cut_into_new_layer(again(&piece), cut)?);
+    assert_eq!(editor.document.composite()?, restored);
+
+    // Nor can it into an empty layer, once it was.
+    editor.selected = editor.document.layer_count() - 1;
+    editor.add_layer()?;
+    editor.restore_cut(&piece, cut);
+    assert_eq!(editor.floating_blend(&piece, identity()), None);
+    Ok(())
+}
+
+#[test]
+fn a_layer_of_edges_that_was_touched_is_left_alone() -> io::Result<()> {
+    // Shown, merged into, and duplicated.
+    let (mut editor, piece, cut) = soft_cut(200)?;
+    assert!(editor.paste_cut_into_new_layer(piece, cut)?);
+    editor.merge_layer_down(2)?;
+    assert!(editor.document.is_cut_edge(0));
+    editor.duplicate_layer(0)?;
+    assert!(!editor.document.is_cut_edge(1));
+    editor.undo()?;
+
+    let shown = LayerProps {
+        visible: true,
+        opacity: 255,
+    };
+    editor.document.set_layer_properties(0, shown)?;
+    assert!(!editor.document.is_cut_edge(0));
+    let edge = editor.document.layer_pixels(0).expect("edge").to_vec();
+    editor.selected = 1;
+    editor.selection = Some(soft()?);
+    let before = editor.document.composite()?;
+    let piece = editor.copy_image(false)?;
+    editor.cut_image()?;
+    let cut = editor.document.layer_revision(1);
+    // It shows under the hole, so Merge would not restore the picture.
+    assert!(!editor.paste_cut_into_new_layer(piece, cut)?);
+    assert_eq!(editor.document.layer_pixels(0), Some(&edge[..]));
+    assert_ne!(editor.document.composite()?, before);
+
+    // Merging the layer above onto the hidden edge makes it a picture.
+    let (mut editor, piece, cut) = soft_cut(255)?;
+    assert!(editor.paste_cut_into_new_layer(piece, cut)?);
+    editor.merge_layer_down(1)?;
+    assert!(!editor.document.is_cut_edge(0));
+    Ok(())
+}
+
+#[test]
+fn a_change_to_the_layers_during_a_paste_leaves_it_plain() -> io::Result<()> {
+    let (mut editor, piece, cut) = soft_cut(255)?;
+    editor.add_layer()?;
+    editor.restore_cut(&piece, cut);
+    assert!(editor.floating_blend(&piece, identity()).is_some());
+    let hidden = LayerProps {
+        visible: false,
+        opacity: 255,
+    };
+    editor.document.set_layer_properties(0, hidden)?;
+    assert_eq!(editor.floating_blend(&piece, identity()), None);
+    editor.commit_floating(&piece, identity(), Resampling::Bilinear)?;
+    assert_eq!(editor.document.layer_count(), 2);
+    assert_eq!(editor.document.layer_blend_mode(1), Some(BlendMode::Normal));
     Ok(())
 }

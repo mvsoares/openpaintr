@@ -29,7 +29,9 @@ pub fn keeps(codec: &dyn Codec, document: &Document, options: &Options) -> std::
     }
     let pixels = document.composite()?;
     Ok(losses.into_iter().all(|loss| match loss {
-        Loss::Lossy | Loss::StalePreview | Loss::MakerNote | Loss::MergeMode => true,
+        Loss::Lossy | Loss::StalePreview | Loss::MakerNote | Loss::MergeMode | Loss::CutEdge => {
+            true
+        }
         Loss::TransparencyRemoved => pixels.iter().all(|pixel| pixel.0[3] == 255),
         Loss::TransparencyReduced => pixels.iter().all(|pixel| matches!(pixel.0[3], 0 | 255)),
         Loss::Colors => few_colors(&pixels),

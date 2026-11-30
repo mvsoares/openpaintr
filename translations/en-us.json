@@ -291,6 +291,7 @@
   "loss.metadata-discarded": "Some of the file's metadata could not be kept.",
   "loss.stale-preview": "Previews and other pictures in the metadata will still show the original image.",
   "loss.maker-note": "Camera maker data will move and may no longer be readable.",
+  "loss.cut-edge": "A hidden layer keeps the edges of cut pieces, with that part of the picture, even if the pieces were deleted; delete the layer to remove it.",
   "loss.merge-mode": "Paint.NET has no Merge mode and will show these layers as Normal; show the cut edge layer there, or merge them down, to keep the picture.",
   "merge-edge-missed": "The pasted layer uses the Merge mode. The layer limit left no room for the hidden layer that keeps the edge for programs without this mode.",
   "merge-mode-applied": "The pasted layer uses the Merge mode, which restores the soft edges. Change it in the layer properties. A hidden layer keeps the edge for programs without this mode.",

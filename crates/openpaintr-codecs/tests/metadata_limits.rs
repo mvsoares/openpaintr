@@ -294,3 +294,22 @@ fn crc(kind: &[u8], data: &[u8]) -> u32 {
         })
     })
 }
+
+#[test]
+fn a_saved_layer_of_cut_edges_is_warned_about() -> io::Result<()> {
+    let mut document = Document::new(2, 2)?;
+    document.insert_blank_layer(0, "Edge")?;
+    document.set_pixel(0, 0, 0, Pixel([1, 2, 3, 255]))?;
+    assert!(!losses(PDN, &document).contains(&Loss::CutEdge));
+    let hidden = openpaintr_core::LayerProps {
+        visible: false,
+        opacity: 255,
+    };
+    document.set_layer_properties(0, hidden)?;
+    document.mark_cut_edge(0)?;
+    assert!(losses(PDN, &document).contains(&Loss::CutEdge));
+    assert!(Loss::CutEdge.is_warning());
+    // Other formats hold no hidden layer.
+    assert!(!losses(PNG, &document).contains(&Loss::CutEdge));
+    Ok(())
+}

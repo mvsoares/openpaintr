@@ -291,6 +291,7 @@
   "loss.metadata-discarded": "No se ha podido conservar parte de los metadatos del archivo.",
   "loss.stale-preview": "Las vistas previas y otras imágenes de los metadatos seguirán mostrando la imagen original.",
   "loss.maker-note": "Los datos del fabricante de la cámara cambiarán de posición y quizá dejen de poder leerse.",
+  "loss.cut-edge": "Una capa oculta guarda los bordes de los recortes, con esa parte de la imagen, aunque los recortes se hayan eliminado; elimine la capa para quitarla.",
   "loss.merge-mode": "Paint.NET no tiene el modo Fusionar y mostrará estas capas como Normal; para conservar la imagen, muestre allí la capa del borde del recorte o combínelas hacia abajo.",
   "merge-edge-missed": "La capa pegada usa el modo Fusionar. El límite de capas no dejó espacio para la capa oculta que guarda el borde para programas sin este modo.",
   "merge-mode-applied": "La capa pegada usa el modo Fusionar, que restaura los bordes suaves. Cámbielo en las propiedades de la capa. Una capa oculta guarda el borde para programas sin este modo.",

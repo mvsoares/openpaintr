@@ -291,6 +291,7 @@
   "loss.metadata-discarded": "Certaines métadonnées du fichier n’ont pas pu être conservées.",
   "loss.stale-preview": "Les aperçus et autres images des métadonnées montreront toujours l’image d’origine.",
   "loss.maker-note": "Les données du fabricant de l’appareil photo seront déplacées et pourraient ne plus être lisibles.",
+  "loss.cut-edge": "Un calque masqué conserve les bords des découpes, avec cette partie de l’image, même si les découpes ont été supprimées ; supprimez le calque pour l’enlever.",
   "loss.merge-mode": "Paint.NET n’a pas le mode Fusion et affichera ces calques en mode Normal ; pour conserver l’image, affichez-y le calque du bord de la découpe ou fusionnez-les vers le bas.",
   "merge-edge-missed": "Le calque collé utilise le mode Fusion. La limite de calques n’a pas laissé de place au calque masqué qui conserve le bord pour les programmes sans ce mode.",
   "merge-mode-applied": "Le calque collé utilise le mode Fusion, qui restaure les bords adoucis. Modifiez-le dans les propriétés du calque. Un calque masqué conserve le bord pour les programmes sans ce mode.",

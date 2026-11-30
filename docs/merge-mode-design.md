@@ -51,8 +51,8 @@ The clipboard keeps, for what this program cut, that it was cut with partial cov
 Paint.NET 5.2 has no such mode among its [blend modes](https://paint.net/doc/latest/BlendModes.html).
 
 - A Merge layer is written as **Normal**, with an item of OpenPaintR's own on the layer that restores Merge when OpenPaintR reads the file.
-- In Paint.NET the halo shows again. Whether Paint.NET keeps items of a layer has **not been tried**; it drops those of a document.
-- Saving a document with a Merge layer to PDN **warns** of this and offers to merge it down first, which stores plain pixels that both programs show alike. The warning does not keep the document unsaved.
+- In Paint.NET the halo shows again. Paint.NET drops items of a layer, as it does those of a document.
+- Saving a document with a Merge layer to PDN **warns** of this; merging it down stores plain pixels that both programs show alike. The warning does not keep the document unsaved.
 
 ## Limits
 
@@ -70,7 +70,7 @@ Paint.NET 5.2 has no such mode among its [blend modes](https://paint.net/doc/lat
 | 2 | The automatic cases | Your steps, with nothing to set |
 | 3 | PDN storage, the warning, and a Paint.NET 5.2 trial | The file in Paint.NET |
 
-Step 1 shows the effect in practice and can be dropped without changing any file format.
+The project owner chose to have the whole of it on a branch at once.
 
 **Crates:** `core`, `codecs`, `engine`, `gui`, `cli`. **Rules:** B1, B4, C4, C5, C6, D1, D2, D6, E2, F1, F2, F3.
 
@@ -83,8 +83,10 @@ Step 1 shows the effect in practice and can be dropped without changing any file
 - The fourteen modes composite the same bytes as before, and documents without a Merge layer are saved byte for byte as before.
 - Each action makes one history entry, which undo and redo restore exactly.
 - A PDN file with a Merge layer opens in OpenPaintR with it; Paint.NET 5.2 opens it with Normal, as the warning said.
+- A cut is restored by one paste only; undone, it can be made again.
+- A layer of edges takes more only while hidden and unchanged, and a PDN save that carries one warns of it.
 - Text has keys in every bundled catalog.
-- Compositing and drawing stay within the benchmark of today by no more than 5%, with numbers recorded.
+- Compositing and drawing stay within the benchmark of today by no more than 5%, with numbers recorded. The global fill's full refresh exceeds this (+16.6%, 1.5 ms); the project owner **accepted** it on November 29, 2026.
 
 ## Decisions to confirm
 
@@ -109,6 +111,13 @@ Changes made after the review of this proposal:
 - **Overlapping cuts** of a layer also take the Merge mode: between that layer and the new piece may lie other Merge layers whose opacities, with it, add to no more than full.
 - Where the layer limit leaves no room for the edge, the paste is done without it, with a message.
 - Pasted layers are named as new layers are.
+
+Changes made after the review of the code:
+
+- A cut is restored by one paste only: a second one of a translucent picture would double it. Undoing the paste frees the cut again, but not after a paste into the layer cut from.
+- The layer of edges is marked while hidden and as the program left it. Showing, painting, merging into, or copying it ends that, and the next cut adds another.
+- A change to any layer while a paste is in progress makes it a plain paste.
+- **Privacy:** the hidden layer holds the edge of what was cut even after the pieces are deleted. Saving to PDN warns of a hidden layer of edges that holds pixels, changed or not; deleting the layer removes them. The project owner chose the warning over removing edges with their pieces.
 
 **Not done:** the offer to merge down when saving (only the warning, also after a direct save). Benchmark numbers are in the [roadmap](roadmap.md). The Paint.NET 5.2 trials were made by the project owner.
 

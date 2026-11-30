@@ -84,6 +84,9 @@ impl Codec for PdnCodec {
         if merges {
             losses.push(Loss::MergeMode);
         }
+        if document.hides_cut_edges() {
+            losses.push(Loss::CutEdge);
+        }
         losses
     }
 

@@ -427,15 +427,21 @@ impl App {
         match result {
             Ok(format) => {
                 let keeps_document = format.codec.format().keeps_document();
-                // Saved without a dialog, what Paint.NET will not show is said here.
-                let merges = format
+                // Saved without a dialog, what the dialog would say of the file is
+                // said here: what it hides first.
+                let losses = format
                     .codec
-                    .losses(&self.tab().editor.document, &format.options)
-                    .contains(&Loss::MergeMode);
+                    .losses(&self.tab().editor.document, &format.options);
+                let said = [Loss::CutEdge, Loss::MergeMode]
+                    .into_iter()
+                    .filter(|loss| losses.contains(loss))
+                    .map(|loss| tr(loss.message().key))
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 let kept = self.document_saved(path, format);
                 self.report_save(kept, keeps_document);
-                if merges {
-                    self.report(Ok(()), tr(Loss::MergeMode.message().key));
+                if !said.is_empty() {
+                    self.report(Ok(()), &said);
                 }
                 true
             }
