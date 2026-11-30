@@ -140,6 +140,19 @@ By the project owner's decision, **Common formats** comes before **Color and met
 
   The runs of the PDN save do not overlap (79.71–80.60 ms before, 84.06–85.90 ms after); its cause is **not established**. On the typical document it changed by −1.5%.
 
+  **Merge blend mode, branch `feature/merge-mode` (November 29, 2026).** `main` at `a7bd75c` against `b9c0430`, three alternating runs of the per-tool baseline; medians of the three median times. The benchmark documents have **no Merge layer**.
+
+  | Large document | Before | After | Change |
+  | --- | ---: | ---: | ---: |
+  | Open to editable canvas | `48.07 ms` | `47.72 ms` | −0.7% |
+  | Stroke + frame | `0.175 ms` | `0.174 ms` | −0.4% |
+  | Zoom / scroll frame | `0.123 ms` | `0.123 ms` | 0.0% |
+  | PNG export | `20.45 ms` | `20.86 ms` | +2.0% |
+  | PDN save | `91.55 ms` | `85.72 ms` | −6.4% |
+  | Paint Bucket, global, full refresh | `9.21 ms` | `10.73 ms` | **+16.6%** |
+
+  The runs of the global refresh do not overlap (9.01–10.03 ms before, 10.37–11.01 ms after), while the contiguous one did not change; the cause is **not established**. Compositing two `2560 × 1440` layers took a median of `1.15 ms` with the upper one in Normal, `1.97 ms` in Merge, and `1.08 ms` in Multiply (21 runs, a separate measurement): Merge, which the program composites itself, is about 70% slower than the library's Normal.
+
   **Per-tool baseline (November 27, 2026).** Development moved from WSL2 to native Ubuntu 26.04, so these numbers are **not comparable with the phase 1 table**. Compare later measurements only with results from this environment.
 
   Environment: `Linux ptlinux 7.0.0-44-generic #44-Ubuntu SMP PREEMPT_DYNAMIC Fri Nov  6 02:38:04 UTC 2026 x86_64 GNU/Linux`; `13th Gen Intel(R) Core(TM) i7-13700K`, `powersave` governor; `rustc 1.100.0 (0ef1bc386 2026-11-09)`; commit `f03fc24`; desktop session with other applications running.

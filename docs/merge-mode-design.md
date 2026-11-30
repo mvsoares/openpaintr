@@ -110,5 +110,5 @@ Changes made after the review of this proposal:
 - Where the layer limit leaves no room for the edge, the paste is done without it, with a message.
 - Pasted layers are named as new layers are.
 
-**Not done:** the offer to merge down when saving (only the warning, also after a direct save); benchmark numbers; a Paint.NET trial; the exhaustive tests of the operation.
+**Not done:** the offer to merge down when saving (only the warning, also after a direct save). Benchmark numbers are in the [roadmap](roadmap.md). The Paint.NET 5.2 trials were made by the project owner.
 
