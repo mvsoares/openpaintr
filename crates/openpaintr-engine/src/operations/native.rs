@@ -1,16 +1,18 @@
-//! OpenPaintR's own adjustments, the first provider of the registry.
+//! OpenPaintR's own adjustments, the first provider of the registry. Their
+//! algorithms are in [`super::adjustments`].
 
 use std::{io, sync::Arc};
 
 use openpaintr_core::Pixel;
 
 use super::{
+    adjustments,
     host::{OperationContext, TileView},
     registry::{
-        DefaultShortcuts, DialogKind, Operation, OperationDescriptor, OperationId, OperationKind,
-        OperationProvider,
+        DefaultShortcuts, DialogKind, NATIVE_PREFIX, Operation, OperationDescriptor, OperationId,
+        OperationKind, OperationProvider,
     },
-    schema::{ParamBag, UiSchema},
+    schema::{ControlKind, ControlSpec, ParamBag, ParamValue, Text, UiNode, UiSchema},
 };
 
 /// The native adjustments, in Paint.NET 5.2's menu order.
@@ -19,71 +21,225 @@ pub struct Adjustments;
 impl OperationProvider for Adjustments {
     fn entries(&self) -> Vec<Arc<dyn Operation>> {
         vec![
-            Arc::new(PixelMap::new(
-                "openpaintr.invert_alpha",
-                "invert-alpha",
-                "adjustments.invert_alpha",
-                (&["Ctrl+Alt+I"], &[]),
-                invert_alpha,
+            Arc::new(Adjustment::new(
+                Info::direct(
+                    "black_and_white",
+                    "black-and-white",
+                    ["Ctrl+Shift+G"],
+                    ["Ctrl+Alt+Shift+B"],
+                ),
+                UiSchema::default(),
+                |_, src, out| map(src, out, adjustments::black_and_white),
             )),
-            Arc::new(PixelMap::new(
-                "openpaintr.invert_colors",
-                "invert-colors",
-                "adjustments.invert_colors",
-                (&["Ctrl+Shift+I"], &["Ctrl+I"]),
-                invert_colors,
+            Arc::new(Adjustment::new(
+                Info::dialog(
+                    "brightness_contrast",
+                    "brightness-contrast",
+                    ["Ctrl+Shift+T"],
+                    [],
+                ),
+                UiSchema {
+                    nodes: vec![
+                        int("brightness", "brightness", -100, 100, 0),
+                        int("contrast", "contrast", -100, 100, 0),
+                    ],
+                },
+                |params, src, out| {
+                    let brightness = params.int("brightness").unwrap_or(0);
+                    let contrast = params.int("contrast").unwrap_or(0);
+                    map(src, out, |p| {
+                        adjustments::brightness_contrast(p, brightness, contrast)
+                    });
+                },
+            )),
+            Arc::new(Adjustment::new(
+                Info::dialog("exposure", "exposure", [], []),
+                UiSchema {
+                    nodes: vec![int("exposure", "", -200, 200, 0)],
+                },
+                |params, src, out| {
+                    let stops = f64::from(params.int("exposure").unwrap_or(0)) / 100.0;
+                    let table = adjustments::exposure_table(stops);
+                    map(src, out, |p| adjustments::exposure(p, &table));
+                },
+            )),
+            Arc::new(Adjustment::new(
+                Info::direct("invert_alpha", "invert-alpha", ["Ctrl+Alt+I"], []),
+                UiSchema::default(),
+                |_, src, out| map(src, out, adjustments::invert_alpha),
+            )),
+            Arc::new(Adjustment::new(
+                Info::direct(
+                    "invert_colors",
+                    "invert-colors",
+                    ["Ctrl+Shift+I"],
+                    ["Ctrl+I"],
+                ),
+                UiSchema::default(),
+                |_, src, out| map(src, out, adjustments::invert_colors),
+            )),
+            Arc::new(Adjustment::new(
+                Info::dialog("posterize", "posterize", ["Ctrl+Shift+P"], []),
+                posterize_schema(),
+                |params, src, out| {
+                    let tables = POSTERIZE_CHANNELS.map(|channel| {
+                        let on = params.bool(&format!("{channel}_on")).unwrap_or(true);
+                        let levels = params.int(channel).unwrap_or(16);
+                        on.then(|| adjustments::posterize_table(levels as u32))
+                    });
+                    map(src, out, |Pixel(c)| {
+                        Pixel(std::array::from_fn(|i| match &tables[i] {
+                            Some(table) => table[usize::from(c[i])],
+                            None => c[i],
+                        }))
+                    });
+                },
+            )),
+            Arc::new(Adjustment::new(
+                Info::dialog("sepia", "sepia", ["Ctrl+Shift+E"], []),
+                UiSchema {
+                    nodes: vec![int("intensity", "intensity", 0, 100, 50)],
+                },
+                |params, src, out| {
+                    let intensity = f64::from(params.int("intensity").unwrap_or(50)) / 100.0;
+                    map(src, out, |p| adjustments::sepia(p, intensity));
+                },
             )),
         ]
     }
 }
 
-/// Inverts red, green, and blue, keeping alpha.
-pub fn invert_colors(Pixel([r, g, b, a]): Pixel) -> Pixel {
-    Pixel([255 - r, 255 - g, 255 - b, a])
+/// Applies `map` to every pixel of a tile; generic, so that it is inlined.
+fn map(src: &TileView<'_>, out: &mut [Pixel], map: impl Fn(Pixel) -> Pixel) {
+    for (out, &pixel) in out.iter_mut().zip(src.pixels) {
+        *out = map(pixel);
+    }
 }
 
-/// Inverts alpha, keeping the color.
-pub fn invert_alpha(Pixel([r, g, b, a]): Pixel) -> Pixel {
-    Pixel([r, g, b, 255 - a])
+const POSTERIZE_CHANNELS: [&str; 4] = ["red", "green", "blue", "alpha"];
+
+/// Each channel's checkbox and number of levels, linked by default.
+fn posterize_schema() -> UiSchema {
+    let children = POSTERIZE_CHANNELS
+        .iter()
+        .flat_map(|&channel| {
+            let on: Text = format!("{channel}_on").into();
+            [
+                UiNode::Control(ControlSpec {
+                    key: on.clone(),
+                    label_key: channel.into(),
+                    enabled_if: None,
+                    kind: ControlKind::Checkbox { default: true },
+                }),
+                UiNode::Control(ControlSpec {
+                    key: channel.into(),
+                    label_key: "".into(),
+                    enabled_if: Some((on, ParamValue::Bool(true))),
+                    kind: ControlKind::Int {
+                        min: 2,
+                        max: 64,
+                        default: 16,
+                    },
+                }),
+            ]
+        })
+        .collect();
+    UiSchema {
+        nodes: vec![UiNode::Linked {
+            toggle: ControlSpec {
+                key: "linked".into(),
+                label_key: "linked".into(),
+                enabled_if: None,
+                kind: ControlKind::Checkbox { default: true },
+            },
+            children,
+        }],
+    }
 }
 
-/// An adjustment without parameters that maps each pixel on its own. Generic,
-/// so that the map is inlined into the loop over the tile.
-struct PixelMap<M> {
-    descriptor: OperationDescriptor,
-    schema: UiSchema,
-    map: M,
+fn int(key: &'static str, label_key: &'static str, min: i32, max: i32, default: i32) -> UiNode {
+    UiNode::Control(ControlSpec {
+        key: key.into(),
+        label_key: label_key.into(),
+        enabled_if: None,
+        kind: ControlKind::Int { min, max, default },
+    })
 }
 
-impl<M: Fn(Pixel) -> Pixel + Send + Sync> PixelMap<M> {
-    fn new(
-        id: &'static str,
+/// What a native adjustment's descriptor holds: its identifier, label,
+/// dialog, and default bindings in the Paint.NET and Adobe profiles.
+struct Info {
+    name: &'static str,
+    label_key: &'static str,
+    dialog: DialogKind,
+    paint_net: Vec<&'static str>,
+    adobe: Vec<&'static str>,
+}
+
+impl Info {
+    fn direct<const P: usize, const A: usize>(
+        name: &'static str,
         label_key: &'static str,
-        action: &'static str,
-        (paint_net, adobe): (&[&'static str], &[&'static str]),
-        map: M,
+        paint_net: [&'static str; P],
+        adobe: [&'static str; A],
     ) -> Self {
         Self {
-            descriptor: OperationDescriptor {
-                id: OperationId::native(id),
-                label_key,
-                kind: OperationKind::Adjustment,
-                category_key: None,
-                shortcut_action: Some(action.into()),
-                shortcuts: DefaultShortcuts {
-                    paint_net: paint_net.iter().map(|&key| key.into()).collect(),
-                    adobe: adobe.iter().map(|&key| key.into()).collect(),
-                },
-                dialog: DialogKind::None,
-                supports_repeat: true,
+            name,
+            label_key,
+            dialog: DialogKind::None,
+            paint_net: paint_net.to_vec(),
+            adobe: adobe.to_vec(),
+        }
+    }
+
+    fn dialog<const P: usize, const A: usize>(
+        name: &'static str,
+        label_key: &'static str,
+        paint_net: [&'static str; P],
+        adobe: [&'static str; A],
+    ) -> Self {
+        Self {
+            dialog: DialogKind::Schema,
+            ..Self::direct(name, label_key, paint_net, adobe)
+        }
+    }
+
+    fn descriptor(self) -> OperationDescriptor {
+        OperationDescriptor {
+            id: OperationId::new(format!("{NATIVE_PREFIX}{}", self.name)),
+            label_key: self.label_key,
+            kind: OperationKind::Adjustment,
+            category_key: None,
+            shortcut_action: Some(format!("adjustments.{}", self.name).into()),
+            shortcuts: DefaultShortcuts {
+                paint_net: self.paint_net.into_iter().map(Text::from).collect(),
+                adobe: self.adobe.into_iter().map(Text::from).collect(),
             },
-            schema: UiSchema::default(),
-            map,
+            dialog: self.dialog,
+            supports_repeat: true,
         }
     }
 }
 
-impl<M: Fn(Pixel) -> Pixel + Send + Sync> Operation for PixelMap<M> {
+/// A native adjustment: its descriptor, schema, and the function that renders
+/// a tile from the parameters.
+struct Adjustment<F> {
+    descriptor: OperationDescriptor,
+    schema: UiSchema,
+    render: F,
+}
+
+impl<F: Fn(&ParamBag, &TileView<'_>, &mut [Pixel]) + Send + Sync> Adjustment<F> {
+    fn new(info: Info, schema: UiSchema, render: F) -> Self {
+        Self {
+            descriptor: info.descriptor(),
+            schema,
+            render,
+        }
+    }
+}
+
+impl<F: Fn(&ParamBag, &TileView<'_>, &mut [Pixel]) + Send + Sync> Operation for Adjustment<F> {
     fn descriptor(&self) -> &OperationDescriptor {
         &self.descriptor
     }
@@ -95,14 +251,12 @@ impl<M: Fn(Pixel) -> Pixel + Send + Sync> Operation for PixelMap<M> {
     fn render_tile(
         &self,
         _: &OperationContext,
-        _: &ParamBag,
+        params: &ParamBag,
         _: Option<&[u8]>,
         src: &TileView<'_>,
         out: &mut [Pixel],
     ) -> io::Result<()> {
-        for (out, &pixel) in out.iter_mut().zip(src.pixels) {
-            *out = (self.map)(pixel);
-        }
+        (self.render)(params, src, out);
         Ok(())
     }
 }
@@ -117,15 +271,6 @@ mod tests {
         operations::{host::apply_to_editor, registry::Registry},
         selection::{Selection, Shape},
     };
-
-    #[test]
-    fn inversions_change_only_their_channels_and_undo_themselves() {
-        let pixel = Pixel([10, 200, 77, 128]);
-        assert_eq!(invert_colors(pixel), Pixel([245, 55, 178, 128]));
-        assert_eq!(invert_alpha(pixel), Pixel([10, 200, 77, 127]));
-        assert_eq!(invert_colors(invert_colors(pixel)), pixel);
-        assert_eq!(invert_alpha(invert_alpha(pixel)), pixel);
-    }
 
     #[test]
     fn invert_colors_applies_inside_the_selection_as_one_undoable_entry() -> io::Result<()> {

@@ -1444,6 +1444,30 @@ mod tests {
             evolved.profiles[ADOBE].bindings["adjustments.invert_colors"],
             ["Ctrl+I"]
         );
+        // Every native adjustment keeps its Paint.NET and Adobe defaults.
+        for (action, paint_net, adobe) in [
+            (
+                "adjustments.black_and_white",
+                "Ctrl+Shift+G",
+                Some("Ctrl+Alt+Shift+B"),
+            ),
+            ("adjustments.brightness_contrast", "Ctrl+Shift+T", None),
+            ("adjustments.posterize", "Ctrl+Shift+P", None),
+            ("adjustments.sepia", "Ctrl+Shift+E", None),
+            ("adjustments.invert_alpha", "Ctrl+Alt+I", None),
+        ] {
+            assert_eq!(
+                paint_net_bindings(&evolved)[action],
+                [paint_net],
+                "{action}"
+            );
+            let adobe_bindings = &evolved.profiles[ADOBE].bindings[action];
+            assert_eq!(
+                adobe_bindings.first().map(String::as_str),
+                adobe,
+                "{action}"
+            );
+        }
         for (name, profile) in &saved.profiles {
             for (id, values) in &profile.bindings {
                 assert_eq!(&loaded.profiles[name].bindings[id], values, "{name}: {id}");
@@ -1505,11 +1529,19 @@ mod tests {
             );
             found
         };
+        let invert = operations
+            .iter()
+            .find(|action| action.id == "adjustments.invert_colors")
+            .expect("registered");
         assert_eq!(
             pressed(&shortcuts, false),
-            [operations[1].operation.clone()]
+            std::slice::from_ref(&invert.operation)
         );
         assert!(pressed(&shortcuts, true).is_empty(), "F2 renames the layer");
         Ok(())
+    }
+
+    fn paint_net_bindings(profiles: &Profiles) -> &BTreeMap<String, Vec<String>> {
+        &profiles.profiles[PAINT_NET].bindings
     }
 }

@@ -243,7 +243,7 @@ The host owns writes to `Document`. When it receives a processed tile, it applie
 
 ### 6.1. Declarative data model (`UiSchema`)
 
-The plugin describes its UI using declarative data structures without callbacks or window types.
+The plugin describes its UI using declarative data structures without callbacks or window types. The engine's implementation is `openpaintr_engine::operations::schema`, which keeps translation keys rather than text and is a subset of the model below; the plugin engine item brings the two together.
 
 ```rust
 pub struct UiSchema {
@@ -267,6 +267,14 @@ pub enum UiNode {
         muted: bool,
     },
     Control(ControlSpec),
+    /// Controls that move together while `toggle`, a checkbox, is on: the
+    /// dialog gives every number control among `children` the value just set
+    /// on one of them. Each keeps its own parameter; the numbers of one group
+    /// are all whole or all decimal (Posterize's linked channels).
+    Linked {
+        toggle: ControlSpec,
+        children: Vec<UiNode>,
+    },
 }
 
 pub struct ControlSpec {

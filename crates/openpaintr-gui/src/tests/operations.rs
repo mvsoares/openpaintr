@@ -338,3 +338,66 @@ fn shortcuts_run_entries_while_the_layers_panel_has_focus() {
     assert_eq!(first_pixel(&driver), Pixel([215, 175, 135, 255]));
     assert!(driver.app.layers_clicked, "the panel keeps the keyboard");
 }
+
+#[test]
+fn the_adjustments_menu_lists_the_native_adjustments_in_order() {
+    let mut driver = driver();
+    click_text(&mut driver, tr("adjustments"));
+    let output = driver.step();
+    let labels = [
+        tr("black-and-white").to_owned(),
+        format!("{}…", tr("brightness-contrast")),
+        format!("{}…", tr("exposure")),
+        tr("invert-alpha").to_owned(),
+        tr("invert-colors").to_owned(),
+        format!("{}…", tr("posterize")),
+        format!("{}…", tr("sepia")),
+    ];
+    let tops: Vec<f32> = labels
+        .iter()
+        .map(|label| {
+            text_rects(&output, label)
+                .first()
+                .unwrap_or_else(|| panic!("{label} is not shown"))
+                .top()
+        })
+        .collect();
+    assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{tops:?}");
+}
+
+#[test]
+fn sepia_from_its_dialog_matches_the_engine() {
+    let mut driver = driver();
+    driver.send_key(egui::Key::E, ctrl_shift());
+    wait_for_preview(&mut driver);
+    click_text(&mut driver, tr("ok"));
+    driver.step();
+    let expected = crate::operations::adjustments::sepia(Pixel([40, 80, 120, 255]), 0.5);
+    assert_eq!(first_pixel(&driver), expected);
+    assert_eq!(
+        driver.app.tab().editor.history().collect::<Vec<_>>(),
+        ["sepia"]
+    );
+}
+
+#[test]
+fn linked_controls_take_the_value_just_set() {
+    use crate::operation_ui::link;
+    let registry = Operations::builtin();
+    let posterize = registry.get("openpaintr.posterize").expect("registered");
+    let UiNode::Linked { children, .. } = &posterize.schema().nodes[0] else {
+        panic!("posterize links its channels");
+    };
+    let before = posterize.schema().defaults();
+    let mut params = before.clone();
+    params.set("green", ParamValue::Int(5));
+    link(children, &before, &mut params);
+    for channel in ["red", "green", "blue", "alpha"] {
+        assert_eq!(params.int(channel), Some(5), "{channel}");
+    }
+    assert_eq!(
+        params.bool("red_on"),
+        Some(true),
+        "checkboxes are not linked"
+    );
+}

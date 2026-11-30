@@ -309,6 +309,7 @@ export_effect!(GaussianBlurPlugin);
 | `radio(key, label, default, options)` | `u32` | Group of mutually exclusive options. |
 | `seed(key, label, default)` | `u64` | Numeric field and **Randomize** button. |
 | `section(title, ...)` / `visible_if(key, value)` | — | Collapsible `styled_card` and dynamic conditional visibility. |
+| `linked(toggle_key, toggle_label, ...)` | `bool` for the toggle | Controls that move together while the checkbox is on, as Posterize's channels: setting one number gives the others its value. Each keeps its own parameter, and the numbers in one group are all whole or all decimal. |
 
 ---
 

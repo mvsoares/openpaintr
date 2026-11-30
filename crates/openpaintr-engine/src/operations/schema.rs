@@ -97,6 +97,13 @@ pub enum UiNode {
         text_key: Text,
     },
     Control(ControlSpec),
+    /// Controls that move together while the checkbox `toggle` is on: the
+    /// dialog gives every number control among `children` the value just set
+    /// on one of them. Each keeps its own parameter.
+    Linked {
+        toggle: ControlSpec,
+        children: Vec<UiNode>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -230,24 +237,33 @@ impl UiSchema {
 
     /// Every control, in the order the dialog shows them.
     pub fn controls(&self) -> impl Iterator<Item = &ControlSpec> {
-        let mut stack: Vec<&UiNode> = self.nodes.iter().rev().collect();
-        std::iter::from_fn(move || {
-            while let Some(node) = stack.pop() {
+        fn collect<'a>(nodes: &'a [UiNode], out: &mut Vec<&'a ControlSpec>) {
+            for node in nodes {
                 match node {
-                    UiNode::Control(control) => return Some(control),
+                    UiNode::Control(control) => out.push(control),
                     UiNode::Section { children, .. } | UiNode::Row(children) => {
-                        stack.extend(children.iter().rev());
+                        collect(children, out);
+                    }
+                    // The toggle comes after the controls it links.
+                    UiNode::Linked { toggle, children } => {
+                        collect(children, out);
+                        out.push(toggle);
                     }
                     UiNode::Separator | UiNode::Info { .. } => {}
                 }
             }
-            None
-        })
+        }
+        let mut controls = Vec::new();
+        collect(&self.nodes, &mut controls);
+        controls.into_iter()
     }
 
     /// Checks the schema itself, which a package may describe wrongly: keys are
     /// unique, ranges are ordered and finite, and defaults lie within them.
     pub fn check(&self) -> io::Result<()> {
+        if !linked_groups_sound(&self.nodes) {
+            return Err(invalid_input(INVALID_OPERATION));
+        }
         let mut keys = std::collections::BTreeSet::new();
         for control in self.controls() {
             let sound = keys.insert(control.key.clone())
@@ -309,6 +325,30 @@ impl UiSchema {
         }
         Ok(valid)
     }
+}
+
+/// Every linked group has a checkbox toggle, and its number controls are all
+/// whole numbers or all decimals, so that one value fits them all.
+fn linked_groups_sound(nodes: &[UiNode]) -> bool {
+    nodes.iter().all(|node| match node {
+        UiNode::Linked { toggle, children } => {
+            let numbers: Vec<bool> = UiSchema {
+                nodes: children.clone(),
+            }
+            .controls()
+            .filter_map(|control| match control.kind {
+                ControlKind::Int { .. } => Some(true),
+                ControlKind::Float { .. } => Some(false),
+                _ => None,
+            })
+            .collect();
+            matches!(toggle.kind, ControlKind::Checkbox { .. })
+                && numbers.windows(2).all(|pair| pair[0] == pair[1])
+                && linked_groups_sound(children)
+        }
+        UiNode::Section { children, .. } | UiNode::Row(children) => linked_groups_sound(children),
+        UiNode::Control(_) | UiNode::Separator | UiNode::Info { .. } => true,
+    })
 }
 
 #[cfg(test)]
@@ -463,6 +503,54 @@ mod tests {
             ControlKind::Seed { default: 0 }.parse("42"),
             Some(ParamValue::Seed(42))
         );
+    }
+
+    #[test]
+    fn linked_groups_need_a_checkbox_and_one_kind_of_number() {
+        let number = |key: &'static str, kind| {
+            UiNode::Control(ControlSpec {
+                key: key.into(),
+                label_key: "".into(),
+                enabled_if: None,
+                kind,
+            })
+        };
+        let toggle = |kind| ControlSpec {
+            key: "linked".into(),
+            label_key: "".into(),
+            enabled_if: None,
+            kind,
+        };
+        let int = ControlKind::Int {
+            min: 0,
+            max: 9,
+            default: 1,
+        };
+        let float = ControlKind::Float {
+            min: 0.0,
+            max: 9.0,
+            default: 1.0,
+            decimals: 1,
+        };
+        let sound = UiSchema {
+            nodes: vec![UiNode::Linked {
+                toggle: toggle(ControlKind::Checkbox { default: true }),
+                children: vec![number("a", int.clone()), number("b", int.clone())],
+            }],
+        };
+        assert!(sound.check().is_ok());
+        for nodes in [
+            vec![UiNode::Linked {
+                toggle: toggle(int.clone()),
+                children: vec![number("a", int.clone())],
+            }],
+            vec![UiNode::Linked {
+                toggle: toggle(ControlKind::Checkbox { default: true }),
+                children: vec![number("a", int.clone()), number("b", float.clone())],
+            }],
+        ] {
+            assert!(UiSchema { nodes }.check().is_err());
+        }
     }
 
     #[test]

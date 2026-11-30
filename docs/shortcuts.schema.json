@@ -618,10 +618,25 @@
             "effects.repeat": {
               "$ref": "#/$defs/combinações"
             },
+            "adjustments.black_and_white": {
+              "$ref": "#/$defs/combinações"
+            },
+            "adjustments.brightness_contrast": {
+              "$ref": "#/$defs/combinações"
+            },
+            "adjustments.exposure": {
+              "$ref": "#/$defs/combinações"
+            },
             "adjustments.invert_alpha": {
               "$ref": "#/$defs/combinações"
             },
             "adjustments.invert_colors": {
+              "$ref": "#/$defs/combinações"
+            },
+            "adjustments.posterize": {
+              "$ref": "#/$defs/combinações"
+            },
+            "adjustments.sepia": {
               "$ref": "#/$defs/combinações"
             }
           },

@@ -2,6 +2,7 @@
 //! reaches the menus, the shortcuts, Repeat, and the command line through it.
 //! The design is in `docs/plugin-architecture.md`, section 7.
 
+pub mod adjustments;
 pub mod host;
 pub mod native;
 pub mod registry;

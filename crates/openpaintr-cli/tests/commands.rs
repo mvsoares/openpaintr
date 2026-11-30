@@ -588,8 +588,26 @@ fn operations_lists_each_entry_and_its_parameters() {
     assert!(entries.add(&entry, operations::Origin::External).is_empty());
     assert_eq!(
         operation_list(&entries),
-        "openpaintr.invert_alpha (adjustment)\n\
+        "openpaintr.black_and_white (adjustment)\n\
+         openpaintr.brightness_contrast (adjustment)\n\
+         \x20 --param brightness=<-100 to 100> [default: 0]\n\
+         \x20 --param contrast=<-100 to 100> [default: 0]\n\
+         openpaintr.exposure (adjustment)\n\
+         \x20 --param exposure=<-200 to 200> [default: 0]\n\
+         openpaintr.invert_alpha (adjustment)\n\
          openpaintr.invert_colors (adjustment)\n\
+         openpaintr.posterize (adjustment)\n\
+         \x20 --param red_on=true|false [default: true]\n\
+         \x20 --param red=<2 to 64> [default: 16]\n\
+         \x20 --param green_on=true|false [default: true]\n\
+         \x20 --param green=<2 to 64> [default: 16]\n\
+         \x20 --param blue_on=true|false [default: true]\n\
+         \x20 --param blue=<2 to 64> [default: 16]\n\
+         \x20 --param alpha_on=true|false [default: true]\n\
+         \x20 --param alpha=<2 to 64> [default: 16]\n\
+         \x20 --param linked=true|false [default: true]\n\
+         openpaintr.sepia (adjustment)\n\
+         \x20 --param intensity=<0 to 100> [default: 50]\n\
          org.example.every (effect)\n\
          \x20 --param radius=<0.25 to 10> [default: 1.25]\n\
          \x20 --param levels=<2 to 64> [default: 16]\n\
@@ -716,5 +734,50 @@ fn apply_runs_a_package_entry_with_its_parameters_as_the_interface_does() -> io:
         listed.ends_with("org.example.tint (effect)\n  --param amount=<0 to 1> [default: 0.5]"),
         "{listed}"
     );
+    Ok(())
+}
+
+#[test]
+fn apply_with_parameters_matches_the_interface() -> io::Result<()> {
+    let scratch = Scratch::new("apply-params")?;
+    let input = scratch.path("sample.pdn");
+    let bytes = pdn(&sample()?)?;
+    fs::write(&input, &bytes)?;
+    let output = scratch.path("out.pdn");
+    let words = [
+        "apply",
+        "openpaintr.posterize",
+        "--param",
+        "red=2",
+        "--param",
+        "blue_on=false",
+        "--param",
+        "green=5",
+        "--layer",
+        "0",
+    ];
+    let mut arguments: Vec<&dyn AsRef<std::ffi::OsStr>> =
+        words.iter().map(|word| word as _).collect();
+    arguments.push(&input);
+    arguments.push(&output);
+    invoke(&arguments).map_err(|errors| io::Error::other(errors.join("\n")))?;
+
+    let entries = operations::Registry::builtin();
+    let entry = entries.get("openpaintr.posterize").expect("registered");
+    let params = operations::ParamBag::new()
+        .with("red", operations::ParamValue::Int(2))
+        .with("blue_on", operations::ParamValue::Bool(false))
+        .with("green", operations::ParamValue::Int(5));
+    let params = entry.schema().validate(&params)?;
+    let mut editor = Editor::new(opened(&bytes)?);
+    let colors = (Pixel([0, 0, 0, 255]), Pixel([255, 255, 255, 255]), 0);
+    apply_to_editor(
+        &mut editor,
+        entry.as_ref(),
+        colors,
+        &params,
+        &openpaintr_core::CancelToken::default(),
+    )?;
+    assert!(fs::read(&output)? == pdn(&editor.document)?);
     Ok(())
 }

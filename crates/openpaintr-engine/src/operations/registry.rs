@@ -256,7 +256,18 @@ mod tests {
             .of_kind(OperationKind::Adjustment)
             .map(|entry| entry.descriptor().id.as_str().to_owned())
             .collect();
-        assert_eq!(ids, ["openpaintr.invert_alpha", "openpaintr.invert_colors"]);
+        assert_eq!(
+            ids,
+            [
+                "openpaintr.black_and_white",
+                "openpaintr.brightness_contrast",
+                "openpaintr.exposure",
+                "openpaintr.invert_alpha",
+                "openpaintr.invert_colors",
+                "openpaintr.posterize",
+                "openpaintr.sepia",
+            ]
+        );
         assert_eq!(registry.of_kind(OperationKind::Effect).count(), 0);
     }
 

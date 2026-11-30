@@ -511,6 +511,41 @@ fn nodes_ui(ui: &mut egui::Ui, nodes: &[UiNode], params: &mut ParamBag, changed:
                     *changed |= control_ui(ui, control, params);
                 });
             }
+            UiNode::Linked { toggle, children } => {
+                let before = params.clone();
+                nodes_ui(ui, children, params, changed);
+                if params.bool(&toggle.key).unwrap_or(true) {
+                    link(children, &before, params);
+                }
+                *changed |= control_ui(ui, toggle, params);
+            }
+        }
+    }
+}
+
+/// Gives every number control among `children` the value that one of them
+/// just took, as linked controls move together.
+pub(super) fn link(children: &[UiNode], before: &ParamBag, params: &mut ParamBag) {
+    let linked = UiSchema {
+        nodes: children.to_vec(),
+    };
+    let keys: Vec<_> = linked
+        .controls()
+        .filter(|control| {
+            matches!(
+                control.kind,
+                ControlKind::Int { .. } | ControlKind::Float { .. }
+            )
+        })
+        .map(|control| control.key.clone())
+        .collect();
+    let moved = keys.iter().find_map(|key| {
+        let now = params.get(key)?;
+        (before.get(key) != Some(now)).then_some(now)
+    });
+    if let Some(value) = moved {
+        for key in keys {
+            params.set(key, value);
         }
     }
 }

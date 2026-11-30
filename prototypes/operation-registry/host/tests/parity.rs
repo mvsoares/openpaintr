@@ -56,13 +56,16 @@ fn the_wasm_entry_is_an_ordinary_adjustment() -> io::Result<()> {
         .of_kind(OperationKind::Adjustment)
         .map(|entry| entry.descriptor().id.as_str().to_owned())
         .collect();
+    // Package entries come after the native ones.
     assert_eq!(
-        ids,
-        [
-            "openpaintr.invert_alpha",
-            "openpaintr.invert_colors",
-            "org.example.invert-colors"
-        ]
+        ids.last().map(String::as_str),
+        Some("org.example.invert-colors")
+    );
+    assert!(ids.iter().any(|id| id == "openpaintr.invert_colors"));
+    assert!(
+        ids[..ids.len() - 1]
+            .iter()
+            .all(|id| id.starts_with("openpaintr."))
     );
     Ok(())
 }
