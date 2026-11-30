@@ -1036,7 +1036,7 @@ impl App {
         self.color_dropdown_popup(ctx, ribbon);
         self.dialogs(ctx);
         self.geometry_dialogs(ctx);
-        self.file_dialog_modal(ctx);
+        self.file_dialog_blocker(ctx);
         if self.credits_open {
             self.credits_open = credits::show(ctx);
         }

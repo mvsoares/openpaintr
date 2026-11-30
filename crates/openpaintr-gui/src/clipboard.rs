@@ -52,6 +52,11 @@ impl Clipboard {
     }
 
     fn system(&mut self) -> Option<&mut arboard::Clipboard> {
+        // Tests run together and would paste what one another copy, over what
+        // the person running them copied: each keeps to its own clipboard.
+        if cfg!(test) {
+            return None;
+        }
         if self.system.is_none() {
             self.system = arboard::Clipboard::new().ok();
         }

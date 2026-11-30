@@ -1,11 +1,9 @@
 //! The system's file dialogs. They are awaited away from the interface's thread,
 //! so that the window keeps redrawing and answering the desktop while one is
-//! open; a modal meanwhile keeps the documents as they are.
+//! open; meanwhile an invisible layer keeps the documents as they are.
 
 use super::App;
-use super::dialogs::modal;
 use super::file_actions::SaveAim;
-use super::i18n::text as tr;
 use eframe::egui;
 use rfd::{AsyncFileDialog, FileHandle};
 use std::{
@@ -144,15 +142,13 @@ impl App {
         }
     }
 
-    /// Blocks the window's contents while a dialog is open.
-    pub(super) fn file_dialog_modal(&self, ctx: &egui::Context) {
+    /// Blocks the window's contents while a dialog is open, showing nothing.
+    pub(super) fn file_dialog_blocker(&self, ctx: &egui::Context) {
         if self.file_dialog.is_some() {
-            modal(ctx, "file-dialog").show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(tr("waiting-file-dialog"));
-                });
-            });
+            egui::Modal::new(egui::Id::new("file-dialog"))
+                .backdrop_color(egui::Color32::TRANSPARENT)
+                .frame(egui::Frame::NONE)
+                .show(ctx, |_| {});
         }
     }
 }

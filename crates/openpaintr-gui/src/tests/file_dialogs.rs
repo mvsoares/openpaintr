@@ -177,3 +177,63 @@ fn a_close_waits_for_the_dialog_and_asks_again_if_it_is_canceled() -> io::Result
     assert!(close.waiting_save_dialog);
     Ok(())
 }
+
+/// Presses on the canvas and drags across it, as painting does.
+fn stroke(driver: &mut TestDriver) {
+    let canvas = driver
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect;
+    driver.drag(
+        canvas.center(),
+        canvas.center() + vec2(canvas.width() / 4.0, canvas.height() / 4.0),
+    );
+}
+
+/// Whether a shape draws text holding `words`.
+fn says(shape: &egui::Shape, words: &str) -> bool {
+    match shape {
+        egui::Shape::Text(text) => text.galley.text().contains(words),
+        egui::Shape::Vec(shapes) => shapes.iter().any(|shape| says(shape, words)),
+        _ => false,
+    }
+}
+
+#[test]
+fn an_open_dialog_blocks_the_canvas_without_showing_anything() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(64, 48)?);
+    driver.app.show_file_dialog = Box::new(|_, _| {
+        let (sender, answer) = mpsc::channel();
+        // Never answered, and not ended.
+        std::mem::forget(sender);
+        Ok(answer)
+    });
+    driver.step();
+    driver.step();
+    stroke(&mut driver);
+    assert!(driver.app.tab_mut().editor.undo()?, "the gesture paints");
+    let painted = driver.app.tab().editor.document.composite()?;
+
+    driver.app.execute_command(&driver.ctx, Command::Open);
+    driver.step();
+    let shown = driver.step().shapes;
+    assert!(
+        !shown
+            .iter()
+            .any(|shape| says(&shape.shape, "system dialog")),
+        "no message"
+    );
+    stroke(&mut driver);
+    assert!(!driver.app.tab().editor.has_edits());
+    assert_eq!(driver.app.tab().editor.document.composite()?, painted);
+
+    // The same gesture paints once the dialog is gone.
+    driver.app.file_dialog = None;
+    // The blocking layer is forgotten after a frame without it.
+    driver.step();
+    driver.step();
+    stroke(&mut driver);
+    assert!(driver.app.tab().editor.has_edits());
+    Ok(())
+}

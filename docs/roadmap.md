@@ -495,7 +495,7 @@ Expose the editing engine to AI agents as a local [Model Context Protocol](https
   - *Recovery:* after closing the dialog, the program went on normally.
   - *Environment:* Ubuntu 26.04, GNOME on Wayland.
   - *Cause (from reading the code, not reproduced in a test):* the interface calls the synchronous `rfd::FileDialog` on its own thread, so no window event is answered until the dialog closes. Saving and exporting (`file_actions.rs`), opening and importing (`pick_image_file`), and loading and saving palettes (`panels/color_popup.rs`) all do this.
-  - *Fix, awaiting the project owner's tests:* every file dialog is awaited on a thread of its own (`openpaintr-gui/src/file_dialog.rs`). Meanwhile a modal keeps the documents as they are, a second dialog does not open, and a request to close the window is ignored.
+  - *Fix, awaiting the project owner's tests:* every file dialog is awaited on a thread of its own (`openpaintr-gui/src/file_dialog.rs`). Meanwhile an invisible layer keeps the documents as they are, with no message, as the project owner asked; a second dialog does not open, and a request to close the window is ignored.
   - *Evidence:* headless tests answer the dialogs in place of the desktop. That GNOME no longer reports the program as unresponsive has **not been checked**.
 
   Planned with **Saving: responsive file dialogs, format choice, and layer alert** in phase 4.
