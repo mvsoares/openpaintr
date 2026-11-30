@@ -1122,4 +1122,22 @@ mod tests {
         }
         Ok(())
     }
+
+    /// A file saved by the version before the operation registry, with a
+    /// profile whose custom bindings use keys that later defaults want.
+    const SAVED_V1: &str = "../../tests/fixtures/shortcuts/saved-v1.json";
+
+    #[test]
+    fn files_saved_earlier_keep_every_binding() -> io::Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(SAVED_V1);
+        let saved: Profiles = serde_json::from_slice(&fs::read(&path)?)?;
+        let loaded = Profiles::read(&path)?;
+        assert_eq!(loaded.active, "Custom");
+        for (name, profile) in &saved.profiles {
+            for (id, values) in &profile.bindings {
+                assert_eq!(&loaded.profiles[name].bindings[id], values, "{name}: {id}");
+            }
+        }
+        Ok(())
+    }
 }
