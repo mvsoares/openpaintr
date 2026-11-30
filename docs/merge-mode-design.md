@@ -1,6 +1,6 @@
 # Cut and paste with soft edges: proposal
 
-Status: **being tried on the branch `feature/merge-mode`**. On November 29, 2026 the project owner asked to see the whole proposal, with its automatic cases, in practice, to merge it or discard it afterwards. [What the branch does](#what-the-branch-does) is at the end.
+Status: **signed off by the project owner** on November 29, 2026, and merged, with the [limitations](#known-limitations) below. It was tried on the branch `feature/merge-mode`: On November 29, 2026 the project owner asked to see the whole proposal, with its automatic cases, in practice, to merge it or discard it afterwards. [What the branch does](#what-the-branch-does) is at the end.
 
 ## Problem
 
@@ -120,4 +120,13 @@ Changes made after the review of the code:
 - **Privacy:** the hidden layer holds the edge of what was cut even after the pieces are deleted. Saving to PDN warns of a hidden layer of edges that holds pixels, changed or not; deleting the layer removes them. The project owner chose the warning over removing edges with their pieces.
 
 **Not done:** the offer to merge down when saving (only the warning, also after a direct save). Benchmark numbers are in the [roadmap](roadmap.md). The Paint.NET 5.2 trials were made by the project owner.
+
+## Known limitations
+
+Found by the last review and left as they are by the project owner's decision:
+
+- **Undo does not restore the state of the layer of edges.** After showing it, or any other change to it, is undone, the layer is hidden and unchanged to the eye but no longer takes edges: the next cut adds a second hidden layer.
+- **Moving the layer of edges does not end its state.** Moved under another layer, it takes the edges of cuts from that one.
+- After Paint.NET saves a file, the layer of edges loses the item that names it: it still holds what was cut, and no warning is given.
+- The save dialog examines hidden layers of edges on every frame, part of the [known bug](roadmap.md#known-bugs) about its repeated work.
 
