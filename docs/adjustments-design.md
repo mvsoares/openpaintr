@@ -44,10 +44,24 @@ Photoshop equivalents: Levels Ctrl+L, Curves Ctrl+M, Hue/Saturation Ctrl+U, Inve
 | --- | --- | --- |
 | 1 | Registry, host, and the native Invert Colors and Invert Alpha in `openpaintr-engine` | Signed off on November 30, 2026 |
 | 2 | Invert Colors through the Wasm path, outside the workspace (`prototypes/operation-registry`), with its [findings](plugin-architecture.md#75-invert-colors-prototype) in the plugin architecture | Signed off on November 30, 2026 |
-| 3 | Interface: menus, shortcuts, Repeat, the schema dialog, and previews as a session | Pending |
+| 3 | Interface: menus, shortcuts, Repeat, the schema dialog, and previews as a session ([details](#interface)) | Done, awaiting sign-off |
 | 4 | Command line: listing and running entries | Pending |
 | 5A-A | Pixel mappings: Black and White, Sepia, Posterize, Brightness / Contrast, Hue / Saturation, Exposure, Temperature / Tint | Pending |
 | 5A-B | Reductions and neighborhoods: Auto-Level, Highlights / Shadows (its Radius needs a halo) | Pending |
 | 5A-C | Native dialogs: Levels, Curves | Pending |
+
+## Interface
+
+Step 3, in `openpaintr-gui` (`operation_ui.rs`, with the shortcut system in `shortcuts.rs`):
+
+- **Menus.** **Adjustments** and **Effects** follow **Layers**, as in Paint.NET. Each lists the registry's entries of its kind: native entries in registry order, then a separator and the entries of packages, those with a category in its submenu. An entry with a dialog ends in an ellipsis. **Effects** starts with **Repeat**, named after the last entry applied.
+- **Shortcuts.** The registry supplies an action for each entry that declares one (`OperationAction`); nothing in the interface lists adjustments or effects. Their bindings live in the same profiles and `shortcuts.json` as the commands, are checked for conflicts with them, appear in **Settings → Keyboard and Mouse Shortcuts**, and take their defaults only where a saved profile has not already used the key. **Repeat** is the command `effects.repeat` (Paint.NET `Ctrl+F`, Adobe `Ctrl+Alt+F`, Photoshop's Last Filter).
+- **Repeat** applies the last entry again with its parameters, without a dialog, as one history entry.
+- **Dialog.** An entry with parameters opens a dialog drawn from its schema: one control per parameter, each with a button that restores its default, and **Reset**, **OK**, and **Cancel**. Curves and Levels will draw their own dialogs in 5A-C.
+- **Preview.** The entry being adjusted is a session (`ActiveSession::Operation`). One render runs at a time on a worker thread: a change of a parameter cancels it, and the latest parameters render once it has stopped. Each render works on the selection's area of a copy of the whole layer; the canvas recomposites only that area. **OK** commits the finished render as one history entry, or renders then if the latest parameters have not finished. **Cancel**, `Esc`, or closing or saving the document leaves the layer and history as they were.
+- **Repeat** follows only entries whose descriptor allows it.
+- **Shortcuts** of entries do not run while a dialog is open or a transform is in progress, as with commands.
+
+Not yet done: rendering visible tiles first, showing a render tile by tile as it progresses, and rendering into the area alone rather than a copy of the layer. They matter for slow effects and large images more than for adjustments, and belong with the plugin engine's previews, with benchmark numbers (rule F2).
 
 **Crates:** `engine` (registry, host, algorithms), `gui` (menus, shortcuts, Repeat, dialogs), `cli` (listing and running), and `core` only for shared pixel helpers. **Rules:** A1–A3, B1, B2, B4, C3–C7, D1, D2, D6, E1, E2, F2, F3.

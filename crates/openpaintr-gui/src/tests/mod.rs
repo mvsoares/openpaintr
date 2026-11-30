@@ -139,6 +139,7 @@ mod golden_resample;
 mod golden_tools;
 mod golden_vector;
 mod layout;
+mod operations;
 mod perf_baseline;
 mod performance;
 mod persistence;

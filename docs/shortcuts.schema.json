@@ -360,13 +360,13 @@
             "brush.primary": {
               "$ref": "#/$defs/combinações"
             },
-          "bucket.primary": {
+            "bucket.primary": {
               "$ref": "#/$defs/combinações"
             },
             "brush.secondary": {
               "$ref": "#/$defs/combinações"
             },
-          "bucket.secondary": {
+            "bucket.secondary": {
               "$ref": "#/$defs/combinações"
             },
             "brush.options": {
@@ -562,6 +562,15 @@
               "$ref": "#/$defs/combinações"
             },
             "canvas.corner_resize": {
+              "$ref": "#/$defs/combinações"
+            },
+            "effects.repeat": {
+              "$ref": "#/$defs/combinações"
+            },
+            "adjustments.invert_alpha": {
+              "$ref": "#/$defs/combinações"
+            },
+            "adjustments.invert_colors": {
               "$ref": "#/$defs/combinações"
             }
           },

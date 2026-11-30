@@ -19,6 +19,7 @@ mod i18n;
 mod icon_atlas;
 mod menus;
 mod mouse_shortcuts;
+mod operation_ui;
 mod panels;
 mod preview;
 mod session;
@@ -53,13 +54,13 @@ use i18n::text as tr;
 use openpaintr_codecs::Registry;
 use openpaintr_core::{Document, Pixel};
 use openpaintr_engine::{
-    drag, editor, engine_messages, floating, geometry, gradient_tool, paint, render_settings,
-    scripts, selection, text_tool, tolerance, transform_state, vector_tools,
+    drag, editor, engine_messages, floating, geometry, gradient_tool, operations, paint,
+    render_settings, scripts, selection, text_tool, tolerance, transform_state, vector_tools,
 };
 use panels::layers::LayerDrag;
 use selection::{Combine, Point, Selection, Shape};
 use session::ActiveSession;
-use shortcuts::{Command, ShortcutDialog, Shortcuts};
+use shortcuts::{Command, OperationAction, ShortcutDialog, Shortcuts};
 use std::io;
 use std::sync::Arc;
 use text_tool::FontCatalog;
@@ -142,7 +143,8 @@ pub fn run() -> io::Result<()> {
             creation.egui_ctx.set_fonts(i18n::fonts(locale));
             app.font_catalog = FontCatalog::preferring(locale.prefers_simplified_chinese());
             app.locale.with(|| {
-                app.shortcuts = Shortcuts::from_user_files();
+                app.shortcuts =
+                    Shortcuts::from_user_files(OperationAction::from_registry(&app.operations));
                 if let Some(error) = &app.shortcuts.storage_error {
                     let message = i18n::format("shortcuts-error", &[error]);
                     app.show_error(message);
@@ -240,6 +242,10 @@ struct App {
     save_dialog: Option<SaveOptionsDialog>,
     /// The file formats that open and save.
     formats: Arc<Registry>,
+    /// Every adjustment and effect.
+    operations: Arc<operations::Registry>,
+    /// What Repeat applies again.
+    last_operation: Option<operations::LastOperation>,
     layer_dialog: Option<LayerPropertiesDialog>,
     palette: ColorPalette,
     colors_open: bool,
@@ -283,11 +289,12 @@ impl App {
                 ..TextureOptions::NEAREST
             },
         );
+        let operations = Arc::new(operations::Registry::builtin());
         Self {
             locale: i18n::Locale::default(),
             tabs: vec![DocumentTab::new(document, String::new(), None)],
             active_tab: 0,
-            shortcuts: Shortcuts::default(),
+            shortcuts: Shortcuts::with_operations(OperationAction::from_registry(&operations)),
             shortcut_dialog: None,
             credits_open: false,
             recent: RecentFiles::default(),
@@ -295,6 +302,8 @@ impl App {
             size_dialog: None,
             save_dialog: None,
             formats: Arc::new(Registry::builtin()),
+            operations,
+            last_operation: None,
             layer_dialog: None,
             palette: ColorPalette::new(DEFAULT_PRIMARY, DEFAULT_SECONDARY),
             colors_open: false,
@@ -444,6 +453,12 @@ impl App {
                 return;
             }
             ActiveSession::Text(ref text) if text.text.trim().is_empty() => return,
+            // Only OK applies an adjustment or effect; closing or saving the
+            // document while its dialog is open discards it.
+            ActiveSession::Operation(_) => {
+                self.tab_mut().editor.mark_full_refresh();
+                return;
+            }
             _ => {}
         }
         let size = self.tab().editor.document.dimensions();
@@ -535,6 +550,7 @@ impl App {
             || self.layer_dialog.is_some()
             || self.shortcut_dialog.is_some()
             || self.credits_open
+            || matches!(self.tab().session, Some(ActiveSession::Operation(_)))
     }
 }
 
@@ -786,6 +802,21 @@ impl App {
                     break;
                 }
             }
+            // A transform in progress ignores them, as it ignores commands.
+            let transforming = self
+                .tab()
+                .session
+                .as_ref()
+                .and_then(ActiveSession::as_transform)
+                .is_some_and(|transform| !transform.affine.is_identity());
+            if !self.has_modal_open() && !transforming {
+                for id in self.shortcuts.operations(ctx, layers_focused) {
+                    self.run_operation(ctx, &id);
+                    if self.has_modal_open() {
+                        break;
+                    }
+                }
+            }
         }
 
         let workspace_frame = egui::Frame::new().fill(self.settings.theme.workspace());
@@ -1012,6 +1043,7 @@ impl App {
             .show(ctx, |ui| {
                 self.workspace_tabs(ui);
                 ui.add_space(2.0);
+                self.poll_operation_preview(ctx);
                 self.refresh_image(ctx);
                 let zoom = self.canvas(ui);
                 if zoom != self.tab().display_zoom {
@@ -1025,6 +1057,7 @@ impl App {
         self.color_dropdown_popup(ctx, ribbon);
         self.dialogs(ctx);
         self.geometry_dialogs(ctx);
+        self.operation_dialog(ctx);
         if self.credits_open {
             self.credits_open = credits::show(ctx);
         }

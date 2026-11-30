@@ -3,6 +3,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use eframe::egui::{self, Key, Modifiers};
@@ -11,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     dialogs::modal,
     mouse_shortcuts::{self, MouseBindings},
+    operations::{OperationId, Registry},
     storage::{JsonWrite, UserFile},
 };
 
@@ -189,6 +191,7 @@ actions! {
     FreeTransform: "edit.free_transform", "free-transform", [], ["Ctrl+T"];
     SwapColors: "color.swap", "toggle-colors", ["X"], ["X"];
     ResetColors: "color.reset", "reset-colors", [], ["D"];
+    RepeatOperation: "effects.repeat", "repeat-operation", ["Ctrl+F"], ["Ctrl+Alt+F"];
     Settings: "settings.shortcuts", "configure-shortcuts", ["Alt+X"], ["Ctrl+Alt+Shift+K"];
     About: "help.about", "about", [], [];
 }
@@ -334,7 +337,7 @@ pub(super) fn binding_conflict_error<A: BindableAction>(
 pub(super) fn binding_editor_row(
     ui: &mut egui::Ui,
     label: impl Into<egui::WidgetText>,
-    id: &'static str,
+    id: &str,
     text_width: f32,
     values: &mut Vec<String>,
     defaults: &[&str],
@@ -363,6 +366,69 @@ pub(super) enum Base {
     Adobe,
 }
 
+/// A keyboard action of an entry of the operation registry. The registry
+/// supplies these at startup, so that no list of adjustments or effects is
+/// written here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OperationAction {
+    /// Stable identifier in `shortcuts.json`.
+    pub id: String,
+    pub operation: OperationId,
+    pub label_key: &'static str,
+    paint_net: Vec<String>,
+    adobe: Vec<String>,
+}
+
+impl OperationAction {
+    /// The actions of every registry entry that declares one, except those
+    /// whose identifier a command or mouse action already uses.
+    pub fn from_registry(registry: &Registry) -> Vec<Self> {
+        let mut actions: Vec<Self> = Vec::new();
+        for entry in registry.entries() {
+            let descriptor = entry.descriptor();
+            let Some(id) = &descriptor.shortcut_action else {
+                continue;
+            };
+            let taken = Command::ALL.iter().any(|command| command.id() == id)
+                || mouse_shortcuts::MouseAction::ALL
+                    .iter()
+                    .any(|action| action.id() == id)
+                || actions.iter().any(|action| action.id == *id);
+            if taken {
+                continue;
+            }
+            actions.push(Self {
+                id: id.to_string(),
+                operation: descriptor.id.clone(),
+                label_key: descriptor.label_key,
+                paint_net: descriptor
+                    .shortcuts
+                    .paint_net
+                    .iter()
+                    .map(|key| key.to_string())
+                    .collect(),
+                adobe: descriptor
+                    .shortcuts
+                    .adobe
+                    .iter()
+                    .map(|key| key.to_string())
+                    .collect(),
+            });
+        }
+        actions
+    }
+
+    fn defaults(&self, base: Base) -> &[String] {
+        match base {
+            Base::PaintNet => &self.paint_net,
+            Base::Adobe => &self.adobe,
+        }
+    }
+}
+
+/// The operations each chord runs, as indexes into the operation actions.
+type OperationBindings = HashMap<Chord, usize>;
+
 #[derive(Clone, Deserialize, Serialize)]
 struct Profile {
     base: Base,
@@ -371,31 +437,59 @@ struct Profile {
 }
 
 impl Profile {
-    fn new(base: Base) -> Self {
+    fn new(base: Base, operations: &[OperationAction]) -> Self {
         let mut profile = Self {
             base,
             bindings: BTreeMap::new(),
         };
-        profile.add_missing_actions();
+        profile.add_missing_actions(operations);
         profile
     }
 
-    fn add_missing_actions(&mut self) {
+    fn add_missing_actions(&mut self, operations: &[OperationAction]) {
         let base = self.base;
+        // A new command's default also yields to a saved operation binding.
         backfill_missing::<Command>(&mut self.bindings, base, |bindings| {
-            Self::actions_for(base, bindings).is_ok()
+            Self::actions_for(base, bindings, operations).is_ok()
         });
+        // Operations come after commands, so that their defaults yield to any
+        // binding a command or a customization already holds.
+        let mut missing = Vec::new();
+        for action in operations {
+            if let std::collections::btree_map::Entry::Vacant(entry) =
+                self.bindings.entry(action.id.clone())
+            {
+                entry.insert(Vec::new());
+                missing.push(action);
+            }
+        }
+        for action in missing {
+            for value in action.defaults(base) {
+                let values = self.bindings.get_mut(&action.id).expect("inserted action");
+                values.push(value.clone());
+                if Self::actions_for(base, &self.bindings, operations).is_err() {
+                    self.bindings
+                        .get_mut(&action.id)
+                        .expect("inserted action")
+                        .pop();
+                }
+            }
+        }
         mouse_shortcuts::add_missing(&mut self.bindings, self.base);
     }
 
-    fn actions(&self) -> Result<Bindings, String> {
-        Self::actions_for(self.base, &self.bindings)
+    fn actions(
+        &self,
+        operations: &[OperationAction],
+    ) -> Result<(Bindings, OperationBindings), String> {
+        Self::actions_for(self.base, &self.bindings, operations)
     }
 
     fn actions_for(
         base: Base,
         all_bindings: &BTreeMap<String, Vec<String>>,
-    ) -> Result<Bindings, String> {
+        operations: &[OperationAction],
+    ) -> Result<(Bindings, OperationBindings), String> {
         let mut mapped = Bindings::default();
         for &action in Command::ALL {
             for binding in all_bindings.get(action.id()).into_iter().flatten() {
@@ -431,12 +525,58 @@ impl Profile {
                 candidates.push(action);
             }
         }
-        Ok(mapped)
+        let mut operation_bindings = OperationBindings::new();
+        for (index, action) in operations.iter().enumerate() {
+            for binding in all_bindings.get(&action.id).into_iter().flatten() {
+                let chord = Chord::parse(binding).ok_or_else(|| {
+                    labeled_value_error("invalid-binding", action.label_key, binding)
+                })?;
+                let other = match operation_bindings.get(&chord) {
+                    Some(&other) if other == index => continue,
+                    Some(&other) => Some(operations[other].label_key),
+                    None => mapped
+                        .get(&(chord, false))
+                        .and_then(|commands| commands.first())
+                        .map(|command| command.label_key()),
+                };
+                if let Some(other) = other {
+                    return Err(labeled_conflict_error(
+                        &chord.label(),
+                        other,
+                        action.label_key,
+                    ));
+                }
+                operation_bindings.insert(chord, index);
+            }
+        }
+        Ok((mapped, operation_bindings))
     }
 
-    fn compile(&self) -> Result<(Bindings, MouseBindings), String> {
-        Ok((self.actions()?, MouseBindings::compile(&self.bindings)?))
+    fn compile(&self, operations: &[OperationAction]) -> Result<Compiled, String> {
+        let (bindings, operation_bindings) = self.actions(operations)?;
+        Ok((
+            bindings,
+            operation_bindings,
+            MouseBindings::compile(&self.bindings)?,
+        ))
     }
+}
+
+type Compiled = (Bindings, OperationBindings, MouseBindings);
+
+fn labeled_value_error(key: &str, label_key: &str, value: &str) -> String {
+    super::i18n::format_logical(key, &[&super::i18n::logical_text(label_key), &value])
+}
+
+fn labeled_conflict_error(binding: &str, other: &str, action: &str) -> String {
+    super::i18n::format_logical(
+        "binding-conflict",
+        &[
+            &binding,
+            &super::i18n::logical_text(other),
+            &super::i18n::logical_text(action),
+        ],
+    )
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -444,33 +584,51 @@ struct Profiles {
     version: u32,
     active: String,
     profiles: BTreeMap<String, Profile>,
+    /// The operation actions known to this run; not saved.
+    #[serde(skip)]
+    operations: Arc<[OperationAction]>,
 }
 
 impl Default for Profiles {
     fn default() -> Self {
-        Self {
-            version: VERSION,
-            active: PAINT_NET.into(),
-            profiles: BTreeMap::from([
-                (PAINT_NET.into(), Profile::new(Base::PaintNet)),
-                (ADOBE.into(), Profile::new(Base::Adobe)),
-            ]),
-        }
+        Self::new(Arc::from([]))
     }
 }
 
 impl Profiles {
+    fn new(operations: Arc<[OperationAction]>) -> Self {
+        Self {
+            version: VERSION,
+            active: PAINT_NET.into(),
+            profiles: BTreeMap::from([
+                (PAINT_NET.into(), Profile::new(Base::PaintNet, &operations)),
+                (ADOBE.into(), Profile::new(Base::Adobe, &operations)),
+            ]),
+            operations,
+        }
+    }
+
+    fn compile_active(&self) -> Result<Compiled, String> {
+        self.profiles[&self.active].compile(&self.operations)
+    }
+
     fn validate_all(&self) -> Result<(), String> {
         for (name, profile) in &self.profiles {
             profile
-                .compile()
+                .compile(&self.operations)
                 .map_err(|error| format!("{name}: {error}"))?;
         }
         Ok(())
     }
 
+    #[cfg(test)]
     fn read(path: &Path) -> io::Result<Self> {
+        Self::read_with(path, Arc::from([]))
+    }
+
+    fn read_with(path: &Path, operations: Arc<[OperationAction]>) -> io::Result<Self> {
         let mut config: Self = super::storage::read_json(path)?;
+        config.operations = operations;
         if config.version != VERSION {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -481,7 +639,7 @@ impl Profiles {
             config
                 .profiles
                 .entry(name.into())
-                .or_insert_with(|| Profile::new(base));
+                .or_insert_with(|| Profile::new(base, &config.operations));
         }
         if !config.profiles.contains_key(&config.active) {
             return Err(io::Error::new(
@@ -490,7 +648,7 @@ impl Profiles {
             ));
         }
         for profile in config.profiles.values_mut() {
-            profile.add_missing_actions();
+            profile.add_missing_actions(&config.operations);
         }
         config
             .validate_all()
@@ -570,6 +728,7 @@ pub struct Shortcuts {
     pub storage_error: Option<String>,
     config: Profiles,
     bindings: Bindings,
+    operation_bindings: OperationBindings,
     pub mouse: MouseBindings,
     last_cycle: Option<(Chord, f64, usize)>,
     adobe_group_current: HashMap<u8, Command>,
@@ -577,49 +736,62 @@ pub struct Shortcuts {
 
 impl Default for Shortcuts {
     fn default() -> Self {
-        let config = Profiles::default();
-        let (bindings, mouse) = config.profiles[&config.active]
-            .compile()
-            .expect("valid default shortcuts");
+        Self::with_operations(Vec::new())
+    }
+}
+
+impl Shortcuts {
+    /// Shortcuts with the default profiles and the actions of `operations`.
+    pub fn with_operations(operations: Vec<OperationAction>) -> Self {
+        let config = Profiles::new(operations.into());
+        let (bindings, operation_bindings, mouse) =
+            config.compile_active().expect("valid default shortcuts");
         Self {
             path: None,
             storage_error: None,
             config,
             bindings,
+            operation_bindings,
             mouse,
             last_cycle: None,
             adobe_group_current: HashMap::new(),
         }
     }
-}
 
-impl Shortcuts {
-    pub fn from_user_files() -> Self {
+    pub fn from_user_files(operations: Vec<OperationAction>) -> Self {
         match super::storage::config_file(FILE_NAME) {
-            Ok(path) => Self::load(super::storage::migrate(
-                path,
-                super::storage::exe_adjacent(LEGACY_FILE_NAME),
-                super::storage::JSON_LIMIT,
-            )),
+            Ok(path) => Self::load_with(
+                super::storage::migrate(
+                    path,
+                    super::storage::exe_adjacent(LEGACY_FILE_NAME),
+                    super::storage::JSON_LIMIT,
+                ),
+                operations,
+            ),
             Err(_) => Self {
                 storage_error: Some(tr("settings-dir-unavailable").to_owned()),
-                ..Self::default()
+                ..Self::with_operations(operations)
             },
         }
     }
 
+    #[cfg(test)]
     fn load(file: UserFile) -> Self {
+        Self::load_with(file, Vec::new())
+    }
+
+    fn load_with(file: UserFile, operations: Vec<OperationAction>) -> Self {
         let mut shortcuts = Self {
             storage_error: file.migration_error.map(|error| error.to_string()),
-            ..Self::default()
+            ..Self::with_operations(operations)
         };
         let path = file.path;
-        match Profiles::read(&file.read_from) {
+        match Profiles::read_with(&file.read_from, shortcuts.config.operations.clone()) {
             Ok(config) => {
-                let (bindings, mouse) = config.profiles[&config.active]
-                    .compile()
-                    .expect("validated configuration");
+                let (bindings, operation_bindings, mouse) =
+                    config.compile_active().expect("validated configuration");
                 shortcuts.bindings = bindings;
+                shortcuts.operation_bindings = operation_bindings;
                 shortcuts.mouse = mouse;
                 shortcuts.config = config;
             }
@@ -648,6 +820,57 @@ impl Shortcuts {
 
     pub fn mouse_hint(&self, action: mouse_shortcuts::MouseAction) -> String {
         self.hint_for(action.id())
+    }
+
+    /// The bindings of the operation `id`, for its menu item.
+    pub fn operation_hint(&self, id: &OperationId) -> String {
+        self.config
+            .operations
+            .iter()
+            .find(|action| action.operation == *id)
+            .map(|action| self.hint_for(&action.id))
+            .unwrap_or_default()
+    }
+
+    /// The operations whose bindings were pressed this frame. Like commands,
+    /// they do not run while the layers panel has the keyboard.
+    pub fn operations(&self, ctx: &egui::Context, layers_focused: bool) -> Vec<OperationId> {
+        if layers_focused {
+            return Vec::new();
+        }
+        ctx.input(|input| {
+            input
+                .events
+                .iter()
+                .filter_map(|event| {
+                    let egui::Event::Key {
+                        key,
+                        physical_key,
+                        pressed,
+                        modifiers,
+                        repeat: false,
+                    } = event
+                    else {
+                        return None;
+                    };
+                    // The same chord as `commands` reads, so that one key press
+                    // never runs a command and an operation.
+                    let logical = Chord::from_input(*key, *modifiers);
+                    let chord = if self.bindings.contains_key(&(logical, false))
+                        || self.operation_bindings.contains_key(&logical)
+                    {
+                        logical
+                    } else {
+                        Chord::from_input((*physical_key)?, *modifiers)
+                    };
+                    if *pressed == chord.clipboard_release() {
+                        return None;
+                    }
+                    let index = self.operation_bindings.get(&chord)?;
+                    Some(self.config.operations[*index].operation.clone())
+                })
+                .collect()
+        })
     }
 
     pub fn tooltip(&self, label_key: &str, action: Command) -> String {
@@ -851,6 +1074,25 @@ impl Shortcuts {
                                         action.defaults(profile.base),
                                     );
                                 }
+                                for action in dialog.draft.operations.iter() {
+                                    let values = profile
+                                        .bindings
+                                        .get_mut(&action.id)
+                                        .expect("registered operation");
+                                    let defaults: Vec<&str> = action
+                                        .defaults(profile.base)
+                                        .iter()
+                                        .map(String::as_str)
+                                        .collect();
+                                    binding_editor_row(
+                                        ui,
+                                        tr(action.label_key),
+                                        &action.id,
+                                        175.0,
+                                        values,
+                                        &defaults,
+                                    );
+                                }
                             }
                         });
                 });
@@ -878,9 +1120,14 @@ impl Shortcuts {
     }
 
     fn save_draft(&mut self, mut config: Profiles) -> Result<(), String> {
+        let operations = config.operations.clone();
         for profile in config.profiles.values_mut() {
-            for &action in Command::ALL {
-                let values = profile.bindings.get_mut(action.id()).expect("known action");
+            let ids = Command::ALL
+                .iter()
+                .map(|action| action.id())
+                .chain(operations.iter().map(|action| action.id.as_str()));
+            for id in ids {
+                let values = profile.bindings.get_mut(id).expect("known action");
                 values.retain(|value| !value.trim().is_empty());
                 for value in values {
                     if let Some(chord) = Chord::parse(value) {
@@ -891,7 +1138,7 @@ impl Shortcuts {
             mouse_shortcuts::clean_empty(&mut profile.bindings);
         }
         config.validate_all()?;
-        let (bindings, mouse) = config.profiles[&config.active].compile()?;
+        let (bindings, operation_bindings, mouse) = config.compile_active()?;
         let path = self
             .path
             .as_ref()
@@ -899,7 +1146,7 @@ impl Shortcuts {
         // A corrupt or newer file is kept for recovery rather than overwritten.
         let replace = match fs::metadata(path) {
             Ok(_) => {
-                Profiles::read(path)
+                Profiles::read_with(path, operations.clone())
                     .map_err(|error| super::i18n::format_logical("shortcuts-kept", &[&error]))?;
                 true
             }
@@ -911,6 +1158,7 @@ impl Shortcuts {
             .map_err(|error| format!("{}: {error}", path.display()))?;
         self.config = config;
         self.bindings = bindings;
+        self.operation_bindings = operation_bindings;
         self.mouse = mouse;
         self.storage_error = None;
         self.last_cycle = None;
@@ -1063,7 +1311,7 @@ mod tests {
             .insert(Command::Export.id().into(), vec!["H".into()]);
         custom.bindings.remove(Command::Pan.id());
         custom.bindings.remove(Command::Eraser.id());
-        custom.add_missing_actions();
+        custom.add_missing_actions(&[]);
         assert_eq!(custom.bindings[Command::Pan.id()], Vec::<String>::new());
         assert_eq!(custom.bindings[Command::Eraser.id()], ["E"]);
         draft.profiles.insert("Meu perfil".into(), custom);
@@ -1110,10 +1358,14 @@ mod tests {
         let properties = schema["$defs"]["profile"]["properties"]["bindings"]["properties"]
             .as_object()
             .unwrap();
+        let operations = OperationAction::from_registry(&Registry::builtin());
         assert_eq!(
             properties.len(),
-            Command::ALL.len() + MouseAction::ALL.len()
+            Command::ALL.len() + MouseAction::ALL.len() + operations.len()
         );
+        for action in &operations {
+            assert!(properties.contains_key(&action.id), "{}", action.id);
+        }
         for command in Command::ALL {
             assert!(properties.contains_key(command.id()), "{}", command.id());
         }
@@ -1133,11 +1385,46 @@ mod tests {
         let saved: Profiles = serde_json::from_slice(&fs::read(&path)?)?;
         let loaded = Profiles::read(&path)?;
         assert_eq!(loaded.active, "Custom");
+        let operations: Arc<[OperationAction]> =
+            OperationAction::from_registry(&Registry::builtin()).into();
+        let evolved = Profiles::read_with(&path, operations)?;
+        // Defaults added later yield to the custom bindings of a saved profile.
+        let custom = &evolved.profiles["Custom"].bindings;
+        assert!(custom["adjustments.invert_colors"].is_empty());
+        assert!(custom[Command::RepeatOperation.id()].is_empty());
+        assert_eq!(custom["adjustments.invert_alpha"], ["Ctrl+Alt+I"]);
+        let paint_net = &evolved.profiles[PAINT_NET].bindings;
+        assert_eq!(paint_net["adjustments.invert_colors"], ["Ctrl+Shift+I"]);
+        assert_eq!(paint_net[Command::RepeatOperation.id()], ["Ctrl+F"]);
+        assert_eq!(
+            evolved.profiles[ADOBE].bindings["adjustments.invert_colors"],
+            ["Ctrl+I"]
+        );
         for (name, profile) in &saved.profiles {
             for (id, values) in &profile.bindings {
                 assert_eq!(&loaded.profiles[name].bindings[id], values, "{name}: {id}");
+                assert_eq!(&evolved.profiles[name].bindings[id], values, "{name}: {id}");
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn new_command_defaults_yield_to_saved_operation_bindings() -> io::Result<()> {
+        let operations: Arc<[OperationAction]> =
+            OperationAction::from_registry(&Registry::builtin()).into();
+        let mut saved = Profiles::new(operations.clone());
+        let bindings = &mut saved.profiles.get_mut(PAINT_NET).unwrap().bindings;
+        // As if Repeat came after the user gave its key to Invert Colors.
+        bindings.remove(Command::RepeatOperation.id());
+        bindings.insert("adjustments.invert_colors".into(), vec!["Ctrl+F".into()]);
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join(FILE_NAME);
+        saved.write(&path, false)?;
+        let loaded = Profiles::read_with(&path, operations)?;
+        let bindings = &loaded.profiles[PAINT_NET].bindings;
+        assert_eq!(bindings["adjustments.invert_colors"], ["Ctrl+F"]);
+        assert!(bindings[Command::RepeatOperation.id()].is_empty());
         Ok(())
     }
 }

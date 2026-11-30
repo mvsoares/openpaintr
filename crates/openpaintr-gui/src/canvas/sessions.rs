@@ -101,9 +101,9 @@ impl App {
                         ActiveSession::LineCurve(lc) => lc.handles(viewport, ui),
                         ActiveSession::Shape(s) => s.handles(viewport, ui),
                         ActiveSession::Text(t) => t.handles(viewport, ui),
-                        ActiveSession::Transform(_) | ActiveSession::CanvasResize(_) => {
-                            SessionOutcome::None
-                        }
+                        ActiveSession::Transform(_)
+                        | ActiveSession::CanvasResize(_)
+                        | ActiveSession::Operation(_) => SessionOutcome::None,
                     };
                     self.tab_mut().session = Some(session);
                     outcome

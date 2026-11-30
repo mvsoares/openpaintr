@@ -210,6 +210,9 @@ impl Run {
             Some(ActiveSession::CanvasResize(resize)) => {
                 hash.text(&format!("{:?}", resize.preview_size));
             }
+            Some(ActiveSession::Operation(operation)) => {
+                hash.text(operation.operation.descriptor().id.as_str());
+            }
         }
         // What is painted over the image, in document units.
         let Some(canvas) = canvas.map(|response| response.rect) else {

@@ -212,7 +212,10 @@ impl App {
                     );
                     self.session_commit_buttons(ui);
                 }
-                None => self.tool_options(ui, compact, wrap_wand),
+                // Its parameters are in its dialog.
+                Some(ActiveSession::Operation(_)) | None => {
+                    self.tool_options(ui, compact, wrap_wand)
+                }
             }
         });
         if wrap_wand {
