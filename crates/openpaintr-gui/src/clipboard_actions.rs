@@ -53,6 +53,16 @@ impl App {
         }
     }
 
+    /// Says that a paste took the Merge mode.
+    pub(super) fn report_merge(&mut self) {
+        let key = if self.tab_mut().editor.take_edge_missed() {
+            "merge-edge-missed"
+        } else {
+            "merge-mode-applied"
+        };
+        self.report(Ok(()), tr(key));
+    }
+
     pub(super) fn paste_from_clipboard(&mut self, new_layer: bool) {
         self.finish_opacity();
         self.commit_active_session();
@@ -64,7 +74,7 @@ impl App {
             let merged = matches!(result, Ok(true));
             self.finish_geometry(result.map(drop));
             if merged {
-                self.report(Ok(()), tr("merge-mode-applied"));
+                self.report_merge();
             }
             return;
         }

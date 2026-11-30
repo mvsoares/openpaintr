@@ -656,6 +656,36 @@ impl Document {
         Ok(())
     }
 
+    /// Whether `count` more layers stay within the total pixel limit.
+    pub fn has_room_for_layers(&self, count: usize) -> bool {
+        check_layer_pixel_limit(
+            self.width,
+            self.height,
+            self.layers.len().saturating_add(count),
+            io::ErrorKind::InvalidInput,
+            msg::TOTAL_LAYER_LIMIT,
+        )
+        .is_ok()
+    }
+
+    /// Whether the layer keeps the edges of soft cuts: see
+    /// [`Self::mark_cut_edge`].
+    pub fn is_cut_edge(&self, layer: usize) -> bool {
+        self.layers
+            .get(layer)
+            .is_some_and(|layer| pdn_metadata::is_cut_edge(&layer.pdn_metadata))
+    }
+
+    /// Records, in an item that PDN files hold, that the layer keeps the edges
+    /// of cuts from the layer above it.
+    pub fn mark_cut_edge(&mut self, layer: usize) -> io::Result<()> {
+        if !self.is_cut_edge(layer) {
+            let layer = self.layer_mut(layer)?;
+            layer.pdn_metadata = pdn_metadata::with_cut_edge(&layer.pdn_metadata);
+        }
+        Ok(())
+    }
+
     /// Checks that a new layer can be inserted at `index` without exceeding
     /// the total pixel limit.
     fn check_insert_position(&self, index: usize) -> io::Result<()> {

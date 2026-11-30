@@ -3,7 +3,6 @@
 use super::editor::Editor;
 use super::geometry::{Affine, Orthogonal, Resampling};
 use super::geometry_dialogs::{SizeDialog, SizeKind};
-use super::i18n::text as tr;
 use super::session::ActiveSession;
 use super::shortcuts::Command;
 use super::transform::{Transform, TransformTarget};
@@ -41,7 +40,7 @@ impl App {
         merged &= result.is_ok();
         self.finish_geometry(result);
         if merged {
-            self.report(Ok(()), tr("merge-mode-applied"));
+            self.report_merge();
         }
     }
 

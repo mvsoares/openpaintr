@@ -19,6 +19,8 @@ const BLOCKS: &str = "openpaintr.metadata.blocks";
 /// An item of a layer: the blend mode that PDN files cannot name.
 const BLEND: &str = "openpaintr.blend";
 const MERGE: &[u8] = b"merge";
+/// An item of a layer that keeps the edges of cuts from the layer above it.
+const CUT_EDGE: &str = "openpaintr.cut-edge";
 /// Present while the picture is the one the metadata came with.
 const PICTURE: &str = "openpaintr.metadata.picture";
 const SOURCE: &[u8] = b"source";
@@ -176,6 +178,16 @@ pub(crate) fn take_blend(stored: Vec<u8>) -> (Vec<u8>, bool) {
 pub(crate) fn with_blend(stored: &[u8]) -> Vec<u8> {
     let mut all = stored.to_vec();
     push(&mut all, BLEND, MERGE);
+    all
+}
+
+pub(crate) fn is_cut_edge(stored: &[u8]) -> bool {
+    items(stored).any(|item| item.name == CUT_EDGE.as_bytes())
+}
+
+pub(crate) fn with_cut_edge(stored: &[u8]) -> Vec<u8> {
+    let mut all = stored.to_vec();
+    push(&mut all, CUT_EDGE, b"1");
     all
 }
 

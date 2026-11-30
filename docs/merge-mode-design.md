@@ -104,7 +104,10 @@ Changes made after the review of this proposal:
 - Move Selected Pixels needed no summing: its commit at the starting place already changed nothing, and its preview now shows the same.
 - `BlendMode::ALL` stays the fourteen modes of Paint.NET; the interface lists `CHOICES`.
 
-- **Cut edge** (requested by the project owner after trying the branch and seeing the halo in Paint.NET 5.2): when a piece takes the Merge mode, the same history entry adds a **hidden layer** directly under the layer cut from, holding only the partly covered pixels, with the opacity that Normal lacks (all of it where the picture was opaque). Shown in Paint.NET, it restores the picture while the piece stays in place; hidden, the hole stays soft. It is made at the paste and not at the cut, so that removing content leaves no copy of it in the file, and it does not follow later edits. A paste back into the same layer needs none.
+- **Cut edge** (requested by the project owner after trying the branch and seeing the halo in Paint.NET 5.2): when a piece takes the Merge mode, the same history entry keeps its edge in **one hidden layer** directly under the layer cut from, shared by all the cuts of that layer. It holds only partly covered pixels, with the opacity that Normal lacks (all of it where the picture was opaque), so showing it in a program without the mode restores the picture while the pieces stay in place; hidden, the holes stay soft. It is made at the paste and not at the cut, so that removing content leaves no copy of it in the file, and it does not follow later edits. An item of the layer marks it, which a save by Paint.NET drops; the next cut then adds another. A paste back into the same layer needs none.
+- **Overlapping cuts** of a layer also take the Merge mode: between that layer and the new piece may lie other Merge layers whose opacities, with it, add to no more than full.
+- Where the layer limit leaves no room for the edge, the paste is done without it, with a message.
+- Pasted layers are named as new layers are.
 
 **Not done:** the offer to merge down when saving (only the warning, also after a direct save); benchmark numbers; a Paint.NET trial; the exhaustive tests of the operation.
 

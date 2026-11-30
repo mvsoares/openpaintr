@@ -186,3 +186,133 @@ fn a_selection_without_partly_covered_pixels_is_not_soft() -> io::Result<()> {
     assert!(!editor.has_soft_selection());
     Ok(())
 }
+
+/// A feathered disc around the column `cx`.
+fn disc(cx: f64) -> io::Result<Selection> {
+    Selection::from_coverage(SIZE, move |(x, y)| {
+        let d = ((f64::from(x) - cx).powi(2) + (f64::from(y) - 6.0).powi(2)).sqrt();
+        (((5.0 - d) / 4.0).clamp(0.0, 1.0) * 255.0).round() as u8
+    })
+}
+
+/// Cuts `selection` from the layer named Background onto a new layer.
+fn cut_out(editor: &mut Editor, selection: Selection) -> io::Result<bool> {
+    let source = (0..editor.document.layer_count())
+        .find(|&layer| editor.document.layer_name(layer) == Some("Background"))
+        .expect("source");
+    editor.selected = source;
+    editor.selection = Some(selection);
+    let piece = editor.copy_image(false)?;
+    editor.cut_image()?;
+    let cut = editor.document.layer_revision(source);
+    editor.paste_cut_into_new_layer(piece, cut)
+}
+
+/// The most a channel of what a program without the Merge mode shows, with the
+/// edges visible, differs from `before`.
+fn normal_difference(document: &Document, before: &[Pixel]) -> io::Result<u8> {
+    let mut other = document.snapshot()?;
+    for layer in 0..other.layer_count() {
+        other.set_layer_blend_mode(layer, BlendMode::Normal)?;
+        if other.is_cut_edge(layer) {
+            let shown = LayerProps {
+                visible: true,
+                opacity: 255,
+            };
+            other.set_layer_properties(layer, shown)?;
+        }
+    }
+    Ok(other
+        .composite()?
+        .iter()
+        .zip(before)
+        .flat_map(|(a, b)| a.0.iter().zip(b.0).map(|(&a, b)| a.abs_diff(b)))
+        .max()
+        .unwrap_or(0))
+}
+
+#[test]
+fn many_cuts_of_a_layer_share_one_edge() -> io::Result<()> {
+    // Apart, and over one another.
+    for (columns, alpha, off) in [
+        ([2.0, 8.0, 13.0], 255, 0),
+        ([6.0, 8.0, 10.0], 255, 0),
+        ([6.0, 8.0, 10.0], 180, 3),
+    ] {
+        let mut editor = editor(alpha)?;
+        editor.selection = None;
+        let before = editor.document.composite()?;
+        let mut states = vec![before.clone()];
+        for (index, column) in columns.into_iter().enumerate() {
+            assert!(cut_out(&mut editor, disc(column)?)?, "{index} {columns:?}");
+            let document = &editor.document;
+            assert_eq!(
+                document.layer_count(),
+                index + 3,
+                "one edge, and the pieces"
+            );
+            assert!(document.is_cut_edge(0) && !document.is_cut_edge(1));
+            assert_eq!(
+                document.layer_name(index + 2),
+                Some(&*format!("Layer {}", index + 3))
+            );
+            let found = document.composite()?;
+            let worst = found
+                .iter()
+                .zip(&before)
+                .flat_map(|(a, b)| a.0.iter().zip(b.0).map(|(&a, b)| a.abs_diff(b)))
+                .max();
+            assert!(worst <= Some(off), "{worst:?} {columns:?} {alpha}");
+            let normal = normal_difference(document, &before)?;
+            assert!(normal <= off, "{normal} {columns:?} {alpha}");
+            states.push(found);
+        }
+        // Reopened, the edge is still known as such.
+        let mut file = Vec::new();
+        editor.document.write_pdn(&mut file)?;
+        let read = Document::read_pdn(&file[..])?;
+        assert!(read.is_cut_edge(0));
+        assert_eq!(read.composite()?, states[3]);
+
+        let edge = editor.document.layer_pixels(0).expect("edge").to_vec();
+        // Each paste undoes with what it added to the edge; each cut and its
+        // selection are entries of their own.
+        editor.undo()?;
+        assert_ne!(editor.document.layer_pixels(0), Some(&edge[..]));
+        editor.redo()?;
+        assert_eq!(editor.document.layer_pixels(0), Some(&edge[..]));
+        assert_eq!(editor.document.composite()?, states[3]);
+        while editor.undo().is_ok_and(|undone| undone) {}
+        assert_eq!(editor.document.layer_count(), 1);
+        assert_eq!(editor.document.composite()?, before);
+        while editor.redo().is_ok_and(|redone| redone) {}
+        assert_eq!(editor.document.layer_pixels(0), Some(&edge[..]));
+        assert_eq!(editor.document.composite()?, states[3]);
+    }
+    Ok(())
+}
+
+#[test]
+fn without_room_for_the_edge_the_piece_is_still_merged() -> io::Result<()> {
+    // Room for four layers.
+    let size = (4096, 4096);
+    let mut document = Document::new(size.0, size.1)?;
+    document.fill_layer(0, Pixel([10, 20, 30, 255]))?;
+    document.add_layer("Empty")?;
+    document.add_layer("Also empty")?;
+    let mut editor = Editor::new(document);
+    editor.selection = Some(Selection::from_coverage(size, |(x, y)| {
+        if x < 8 && y < 8 { 128 } else { 0 }
+    })?);
+    let piece = editor.copy_image(false)?;
+    editor.cut_image()?;
+    let cut = editor.document.layer_revision(0);
+    assert!(editor.paste_cut_into_new_layer(piece, cut)?);
+    assert!(editor.take_edge_missed() && !editor.take_edge_missed());
+    assert_eq!(editor.document.layer_count(), 4);
+    assert_eq!(
+        editor.document.composite_pixel(0, 0)?,
+        Pixel([10, 20, 30, 255])
+    );
+    Ok(())
+}
