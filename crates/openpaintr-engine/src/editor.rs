@@ -71,6 +71,7 @@ impl LayerChanges {
                 self.layers.insert(*layer);
             }
             Edit::Document { .. }
+            | Edit::Restored { .. }
             | Edit::LayerInserted { .. }
             | Edit::LayerRemoved { .. }
             | Edit::LayerMoved { .. }
@@ -236,6 +237,13 @@ enum Edit {
         blend: BlendMode,
         selection: SelectionSwap,
     },
+    /// A paste that restores a cut, with the hidden layer of its edge under the
+    /// layer cut from.
+    Restored {
+        paste: Box<Edit>,
+        edge_index: usize,
+        edge: Option<LayerData>,
+    },
 }
 
 /// A paste at the place of a cut: the piece restores the picture when it is
@@ -244,6 +252,8 @@ enum Edit {
 struct Restoring {
     /// The state of the layer pasted into.
     stamp: u64,
+    /// The state of the layer cut from.
+    cut: u64,
     origin: Point,
     size: Point,
     /// Into the layer cut from, whose pixels are summed; otherwise into an empty
@@ -265,6 +275,7 @@ impl Edit {
             | Self::LayerMetadata { label, .. } => label,
             Self::LayerMergedDown { .. } => "merge-layer-down",
             Self::PastedMerge { .. } => "paste",
+            Self::Restored { paste, .. } => paste.label(),
         }
     }
 
@@ -284,6 +295,9 @@ impl Edit {
                 data.as_ref().map_or(0, |d| d.pixels.len() * 4) + 128
             }
             Self::LayerMoved { .. } | Self::LayerMetadata { .. } => 128,
+            Self::Restored { paste, edge, .. } => {
+                paste.approx_bytes() + edge.as_ref().map_or(0, |d| d.pixels.len() * 4)
+            }
             Self::LayerMergedDown {
                 top, bottom_before, ..
             } => {
@@ -307,6 +321,7 @@ impl Edit {
                 other_selection, ..
             } => Some(other_selection.as_ref()),
             Self::LayerInserted { prev_selection, .. } => Some(prev_selection.as_ref()),
+            Self::Restored { paste, .. } => paste.replaced_selection(),
             Self::LayerRemoved { .. }
             | Self::LayerMoved { .. }
             | Self::LayerMergedDown { .. }
@@ -321,6 +336,27 @@ impl Edit {
     fn apply(&mut self, editor: &mut Editor, redo: bool) -> io::Result<()> {
         let document = &mut editor.document;
         match self {
+            Self::Restored {
+                paste,
+                edge_index,
+                edge,
+            } => {
+                if redo {
+                    paste.apply(editor, true)?;
+                    let layer = edge.take().expect("edge layer data");
+                    if let Err(error) = editor.document.insert_layer_data(*edge_index, layer) {
+                        paste.apply(editor, false)?;
+                        return Err(error);
+                    }
+                    // The layer pasted into is above the edge.
+                    editor.selected += 1;
+                } else {
+                    *edge = Some(editor.document.remove_layer(*edge_index)?);
+                    editor.selected -= 1;
+                    paste.apply(editor, false)?;
+                }
+                editor.mark_full_refresh();
+            }
             Self::PastedMerge {
                 layer,
                 other,
@@ -698,6 +734,8 @@ pub struct LayerNames {
     pub copy: fn(&str) -> String,
     /// The layer holding pixels while they are being pasted.
     pub paste_preview: fn() -> String,
+    /// The hidden layer that keeps the edge of a soft cut.
+    pub cut_edge: fn() -> String,
 }
 
 /// English names.
@@ -707,6 +745,7 @@ impl Default for LayerNames {
             numbered: |number| format!("Layer {number}"),
             copy: |original| format!("{original} (copy)"),
             paste_preview: || "Paste preview".to_owned(),
+            cut_edge: || "Cut edge".to_owned(),
         }
     }
 }
@@ -1497,16 +1536,18 @@ impl Editor {
     pub fn paste_cut_into_new_layer(&mut self, image: Image, cut: Option<u64>) -> io::Result<bool> {
         let size = self.document.dimensions();
         let top = self.document.layer_count();
-        let merge = cut.is_some_and(|stamp| {
-            image.clamped_origin(size) == image.origin
-                && soft_cut::merges_at(&self.document, stamp, &image, top)
-        });
-        self.insert_pasted_layer(image, merge)?;
-        Ok(merge)
+        let source = cut
+            .filter(|&stamp| {
+                image.clamped_origin(size) == image.origin
+                    && soft_cut::merges_at(&self.document, stamp, &image, top)
+            })
+            .and_then(|stamp| soft_cut::source(&self.document, stamp));
+        self.insert_pasted_layer(image, source)?;
+        Ok(source.is_some())
     }
 
     pub fn paste_into_new_layer(&mut self, image: Image) -> io::Result<()> {
-        self.insert_pasted_layer(image, false)
+        self.insert_pasted_layer(image, None)
     }
 
     /// Prepares the paste of `image`, cut in part from the layer in the state
@@ -1526,6 +1567,7 @@ impl Editor {
                 same_layer || empty() && soft_cut::merges_at(&self.document, stamp, image, layer);
             current.filter(|_| restores).map(|current| Restoring {
                 stamp: current,
+                cut: stamp,
                 origin: image.origin,
                 size: image.size,
                 same_layer,
@@ -1551,16 +1593,37 @@ impl Editor {
             .map(|_| BlendMode::Merge)
     }
 
-    fn insert_pasted_layer(&mut self, image: Image, merge: bool) -> io::Result<()> {
+    /// With `cut_from`, the layer that `image` restores, the new layer takes the
+    /// Merge mode, and a hidden layer keeps the edge of the cut under that one.
+    fn insert_pasted_layer(&mut self, image: Image, cut_from: Option<usize>) -> io::Result<()> {
         self.finish_stroke();
         let size = self.document.dimensions();
         let origin = image.clamped_origin(size);
         let mut pixels = blit_onto_blank(&image.pixels, image.size, size, origin)?.into();
+        let edge = cut_from
+            .map(|source| {
+                let name = (self.names.cut_edge)();
+                soft_cut::edge(&mut self.document, source, &image, name).map(|edge| (source, edge))
+            })
+            .transpose()?;
         let index = self.document.add_layer((self.names.paste_preview)())?;
         self.document.swap_layer_pixels(index, &mut pixels)?;
-        if merge {
+        if let Some((edge_index, edge)) = edge {
             self.document
                 .set_layer_blend_mode(index, BlendMode::Merge)?;
+            // Taken out again, for the history to add both layers together.
+            let piece = self.document.remove_layer(index)?;
+            return self.apply_and_record(Edit::Restored {
+                paste: Box::new(Edit::LayerInserted {
+                    label: "paste-new-layer",
+                    index,
+                    data: Some(piece),
+                    prev_selected: self.selected,
+                    prev_selection: None,
+                }),
+                edge_index,
+                edge: Some(edge),
+            });
         }
         let prev_selected = self.selected;
         let prev_selection = self.selection.take();
@@ -1775,20 +1838,28 @@ impl Editor {
     ) -> io::Result<()> {
         let pixels = self.preview_floating(floating, transform, method)?;
         let selection = self.transformed_mask(transform)?;
-        let blend = self.floating_blend(floating, transform);
+        let merged = self
+            .restores(floating, transform)
+            .filter(|restoring| !restoring.same_layer);
         self.restoring = None;
-        match blend {
-            Some(blend) => {
-                self.finish_stroke();
-                self.apply_and_record(Edit::PastedMerge {
-                    layer: self.selected,
-                    other: pixels.into(),
-                    blend,
-                    selection: Some(selection),
-                })
-            }
-            None => self.commit_buffer(pixels, Some(selection), "paste"),
-        }
+        let Some(source) =
+            merged.and_then(|restoring| soft_cut::source(&self.document, restoring.cut))
+        else {
+            return self.commit_buffer(pixels, Some(selection), "paste");
+        };
+        self.finish_stroke();
+        let name = (self.names.cut_edge)();
+        let edge = soft_cut::edge(&mut self.document, source, floating, name)?;
+        self.apply_and_record(Edit::Restored {
+            paste: Box::new(Edit::PastedMerge {
+                layer: self.selected,
+                other: pixels.into(),
+                blend: BlendMode::Merge,
+                selection: Some(selection),
+            }),
+            edge_index: source,
+            edge: Some(edge),
+        })
     }
 
     pub fn apply_transform(

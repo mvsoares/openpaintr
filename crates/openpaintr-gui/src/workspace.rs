@@ -542,5 +542,6 @@ fn translated_layer_names() -> LayerNames {
         numbered: |number| i18n::format_logical("layer-number", &[&number]),
         copy: |original| i18n::format_logical("layer-copy", &[&original]),
         paste_preview: || i18n::logical_text("paste-in-progress").to_owned(),
+        cut_edge: || i18n::logical_text("cut-edge-layer").to_owned(),
     }
 }

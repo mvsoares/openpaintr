@@ -3,7 +3,7 @@
 
 use std::io;
 
-use openpaintr_core::{BlendMode, Document, Pixel};
+use openpaintr_core::{BlendMode, Document, LayerProps, Pixel};
 use openpaintr_engine::{
     editor::Editor,
     geometry::{Affine, Resampling},
@@ -44,14 +44,44 @@ fn a_new_layer_restores_the_picture_in_merge_mode() -> io::Result<()> {
         assert_ne!(holed, before);
 
         assert!(editor.paste_cut_into_new_layer(piece, cut)?, "{alpha}");
-        assert_eq!(editor.document.layer_blend_mode(1), Some(BlendMode::Merge));
+        // Under the layer cut from, a hidden one keeps the edge.
+        assert_eq!(editor.document.layer_count(), 3);
+        assert_eq!(editor.selected, 2);
+        assert_eq!(editor.document.layer_blend_mode(2), Some(BlendMode::Merge));
+        assert!(!editor.document.layer_meta(0).expect("edge").visible);
         assert_eq!(editor.document.composite()?, before, "{alpha}");
+        // Almost transparent pixels round alike in both modes.
+        if alpha > 1 {
+            shown_in_normal(&editor.document, &before, if alpha == 255 { 0 } else { 2 })?;
+        }
         editor.undo()?;
         assert_eq!(editor.document.composite()?, holed);
         editor.redo()?;
         assert_eq!(editor.document.composite()?, before);
-        editor.merge_layer_down(1)?;
-        assert_eq!(editor.document.layer_pixels(0), Some(&before[..]));
+        assert_eq!(editor.document.layer_count(), 3);
+        editor.merge_layer_down(2)?;
+        assert_eq!(editor.document.layer_pixels(1), Some(&before[..]));
+    }
+    Ok(())
+}
+
+/// As a program without the Merge mode shows the document once the edge is
+/// shown: within `off` levels of `before`.
+fn shown_in_normal(document: &Document, before: &[Pixel], off: u8) -> io::Result<()> {
+    let mut other = document.snapshot()?;
+    other.set_layer_blend_mode(2, BlendMode::Normal)?;
+    assert_ne!(other.composite()?, before, "the halo, with the edge hidden");
+    other.set_layer_properties(
+        0,
+        LayerProps {
+            visible: true,
+            opacity: 255,
+        },
+    )?;
+    for (found, wanted) in other.composite()?.iter().zip(before) {
+        for (a, b) in found.0.iter().zip(wanted.0) {
+            assert!(a.abs_diff(b) <= off, "{found:?} {wanted:?}");
+        }
     }
     Ok(())
 }
@@ -75,7 +105,14 @@ fn pasting_into_an_empty_layer_or_back_into_the_same_one_restores_it() -> io::Re
         assert_eq!(blend, (!same_layer).then_some(BlendMode::Merge));
 
         editor.commit_floating(&piece, identity(), Resampling::Bilinear)?;
-        assert_eq!(editor.document.layer_pixels(layer), Some(&preview[..]));
+        // A layer pasted into moves up by the edge added under the source.
+        let committed = editor.selected;
+        assert_eq!(committed, layer + usize::from(!same_layer));
+        assert_eq!(
+            editor.document.layer_count(),
+            if same_layer { 1 } else { 3 }
+        );
+        assert_eq!(editor.document.layer_pixels(committed), Some(&preview[..]));
         assert_eq!(editor.document.composite()?, before, "{same_layer}");
         editor.undo()?;
         assert_eq!(editor.document.composite()?, holed);

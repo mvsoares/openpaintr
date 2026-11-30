@@ -101,7 +101,7 @@ impl Loss {
             ),
             Self::MergeMode => (
                 "loss.merge-mode",
-                "Paint.NET has no Merge mode and will show these layers as Normal; merge them down to keep the picture.",
+                "Paint.NET has no Merge mode and will show these layers as Normal; show the cut edge layer there, or merge them down, to keep the picture.",
             ),
             Self::Animation => ("loss.animation", "Only the first frame was opened."),
             Self::Pages => ("loss.pages", "Only the first page was opened."),

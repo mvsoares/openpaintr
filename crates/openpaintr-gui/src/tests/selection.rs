@@ -256,7 +256,7 @@ fn a_soft_cut_pasted_onto_a_new_layer_looks_as_before() -> io::Result<()> {
         let editor = &app.tab().editor;
         assert_eq!(editor.document.composite()?, before, "{into_added_layer}");
         assert_eq!(
-            editor.document.layer_blend_mode(1),
+            editor.document.layer_blend_mode(2),
             Some(openpaintr_core::BlendMode::Merge)
         );
     }
