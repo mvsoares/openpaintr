@@ -316,3 +316,42 @@ fn without_room_for_the_edge_the_piece_is_still_merged() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn the_edge_restores_every_opacity_and_coverage_in_normal() -> io::Result<()> {
+    // One row for each opacity of the picture, one column for each coverage.
+    let size = (256, 256);
+    let pixels = (0..size.0 * size.1)
+        .map(|i| Pixel([200, 90, 30, (i / size.0) as u8]))
+        .collect();
+    let mut editor = Editor::new(Document::from_pixels(size.0, size.1, pixels, None)?);
+    let before = editor.document.composite()?;
+    editor.selection = Some(Selection::from_coverage(size, |(x, _)| x as u8)?);
+    let piece = editor.copy_image(false)?;
+    editor.cut_image()?;
+    let cut = editor.document.layer_revision(0);
+    assert!(editor.paste_cut_into_new_layer(piece, cut)?);
+    assert_eq!(editor.document.composite()?, before);
+
+    let mut other = editor.document.snapshot()?;
+    other.set_layer_blend_mode(2, BlendMode::Normal)?;
+    other.set_layer_properties(
+        0,
+        LayerProps {
+            visible: true,
+            opacity: 255,
+        },
+    )?;
+    let mut worst_opaque = 0;
+    let mut worst = 0;
+    for (index, (found, wanted)) in other.composite()?.iter().zip(&before).enumerate() {
+        let off = found.0[3].abs_diff(wanted.0[3]);
+        worst = worst.max(off);
+        if index / 256 == 255 {
+            worst_opaque = worst_opaque.max(off);
+        }
+    }
+    assert_eq!(worst_opaque, 0);
+    assert!(worst <= 2, "{worst}");
+    Ok(())
+}

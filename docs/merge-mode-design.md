@@ -59,6 +59,7 @@ Paint.NET 5.2 has no such mode among its [blend modes](https://paint.net/doc/lat
 - **Layers below the source.** Merge adds to all that is below it. If layers under the source show through the hole, the result differs from the original; merging down onto the source restores it.
 - The source layer's opacity below 100% or a mode other than Normal is not reproduced exactly.
 - A piece moved over partly transparent content sums with it, which makes it more opaque than Normal would.
+- Where opacities pass 100%, the sum depends on the order: merging down two Merge layers over a third **from the top first** can change the picture, since the middle layer then gives way to the top one before the bottom one does. Parts of one picture, as cuts leave them, never pass 100% and merge in any order.
 - Rounding in 8 bits may leave a difference of one level on pixels that were already translucent.
 
 ## Delivery
