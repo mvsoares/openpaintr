@@ -31,6 +31,8 @@ pub enum Scope {
     ToolbarHand,
     ToolbarZoom,
     LayerRow,
+    /// The name on a layer row.
+    LayerName,
     LayerUpButton,
     LayerDownButton,
     ColorWheel,
@@ -62,7 +64,9 @@ impl Scope {
                     | Self::Zoom
             )
         };
+        let layer_row = |scope| matches!(scope, Self::LayerRow | Self::LayerName);
         self == other
+            || (layer_row(self) && layer_row(other))
             || (self == Self::Canvas && canvas_tool(other))
             || (other == Self::Canvas && canvas_tool(self))
     }
@@ -100,6 +104,8 @@ mouse_actions! {
     ZoomFit: "hand.double_fit", "mouse.hand.double_fit", ToolbarHand, [], ["DoubleLeft"];
     ZoomActual: "zoom.double_actual", "mouse.zoom.double_actual", ToolbarZoom, [], ["DoubleLeft"];
     LayerProperties: "layer.mouse_properties", "mouse.layer.mouse_properties", LayerRow, ["DoubleLeft"], [];
+    LayerMenu: "layer.mouse_menu", "mouse.layer.mouse_menu", LayerRow, ["Right"], ["Right"];
+    LayerRename: "layer.mouse_rename", "mouse.layer.mouse_rename", LayerName, ["Ctrl+Left"], ["Ctrl+Left"];
     LayerUp: "layer.mouse_move_up", "mouse.layer.mouse_move_up", LayerUpButton, ["Left"], ["Left"];
     LayerTop: "layer.mouse_move_top", "mouse.layer.mouse_move_top", LayerUpButton, ["Ctrl+Left"], [];
     LayerDown: "layer.mouse_move_down", "mouse.layer.mouse_move_down", LayerDownButton, ["Left"], ["Left"];
@@ -254,12 +260,16 @@ impl MouseBindings {
                     .ok_or_else(|| binding_value_error("invalid-gesture", action, value))?;
                 let scope = action.scope();
                 let supported = match scope {
-                    Scope::ToolbarHand
-                    | Scope::ToolbarZoom
-                    | Scope::LayerRow
-                    | Scope::CanvasCorner => {
+                    Scope::ToolbarHand | Scope::ToolbarZoom | Scope::CanvasCorner => {
                         matches!(gesture.trigger, Trigger::Double(_))
                     }
+                    // A plain left click selects the layer.
+                    Scope::LayerRow | Scope::LayerName => match gesture.trigger {
+                        Trigger::Button(PointerButton::Primary) => {
+                            gesture.mods.any() || gesture.held.is_some()
+                        }
+                        trigger => matches!(trigger, Trigger::Button(_) | Trigger::Double(_)),
+                    },
                     Scope::Canvas
                         if matches!(
                             action,

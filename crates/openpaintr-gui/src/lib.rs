@@ -57,7 +57,7 @@ use openpaintr_engine::{
     drag, editor, engine_messages, floating, geometry, gradient_tool, paint, render_settings,
     scripts, selection, text_tool, tolerance, transform_state, vector_tools,
 };
-use panels::layers::LayerDrag;
+use panels::layers::{LayerCard, LayerDrag};
 use selection::{Combine, Point, Selection, Shape};
 use session::ActiveSession;
 use shortcuts::{Command, ShortcutDialog, Shortcuts};
@@ -267,6 +267,7 @@ struct App {
     color_popup_rect: Option<Rect>,
     layers_clicked: bool,
     layer_drag: Option<LayerDrag>,
+    layer_card: LayerCard,
 }
 
 impl App {
@@ -324,6 +325,7 @@ impl App {
             color_popup_rect: None,
             layers_clicked: false,
             layer_drag: None,
+            layer_card: LayerCard::default(),
         }
     }
 
@@ -608,7 +610,17 @@ impl App {
             }
         }
         let mut handled_session_key = false;
+        // In the layers card, Escape is the card's own key.
+        // A session started from the card takes the keyboard back.
+        if self.layers_clicked && self.has_active_session() {
+            self.release_layers_card(ctx);
+        }
+        let card_keys = self.layer_card.rename.is_some()
+            || (self.layers_clicked
+                && !self.colors_open
+                && ctx.memory(|memory| memory.has_focus(egui::Id::new(LAYERS_ID))));
         let escape = !self.has_modal_open()
+            && !card_keys
             && !egui::Popup::is_any_open(ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if escape {

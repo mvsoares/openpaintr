@@ -255,6 +255,51 @@
             "layer.panel_delete": {
               "$ref": "#/$defs/combinações"
             },
+            "layer.panel_go_up": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.panel_go_down": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.panel_go_top": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.panel_go_bottom": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.panel_move_up": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.panel_move_down": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.panel_move_top": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.panel_move_bottom": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.panel_toggle_visibility": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.panel_properties": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.panel_rename": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.panel_menu": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.panel_release": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.focus_panel": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.rename": {
+              "$ref": "#/$defs/combinações"
+            },
             "layer.duplicate": {
               "$ref": "#/$defs/combinações"
             },
@@ -547,6 +592,12 @@
               "$ref": "#/$defs/combinações"
             },
             "layer.mouse_properties": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.mouse_menu": {
+              "$ref": "#/$defs/combinações"
+            },
+            "layer.mouse_rename": {
               "$ref": "#/$defs/combinações"
             },
             "layer.mouse_move_up": {

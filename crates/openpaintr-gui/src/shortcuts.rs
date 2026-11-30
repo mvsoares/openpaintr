@@ -169,6 +169,21 @@ actions! {
     DeleteLayer: "layer.delete", "delete-layer", ["Ctrl+Shift+Delete"], [];
     InsertLayerInPanel: "layer.panel_insert", "layer-panel-insert", ["Insert"], ["Insert"];
     DeleteLayerInPanel: "layer.panel_delete", "layer-panel-delete", ["Delete"], ["Delete"];
+    PanelGoUp: "layer.panel_go_up", "layer-panel-go-up", ["ArrowUp"], ["ArrowUp"];
+    PanelGoDown: "layer.panel_go_down", "layer-panel-go-down", ["ArrowDown"], ["ArrowDown"];
+    PanelGoTop: "layer.panel_go_top", "layer-panel-go-top", ["Home"], ["Home"];
+    PanelGoBottom: "layer.panel_go_bottom", "layer-panel-go-bottom", ["End"], ["End"];
+    PanelMoveUp: "layer.panel_move_up", "layer-panel-move-up", ["Ctrl+ArrowUp"], ["Ctrl+ArrowUp"];
+    PanelMoveDown: "layer.panel_move_down", "layer-panel-move-down", ["Ctrl+ArrowDown"], ["Ctrl+ArrowDown"];
+    PanelMoveTop: "layer.panel_move_top", "layer-panel-move-top", ["Ctrl+Shift+ArrowUp"], ["Ctrl+Shift+ArrowUp"];
+    PanelMoveBottom: "layer.panel_move_bottom", "layer-panel-move-bottom", ["Ctrl+Shift+ArrowDown"], ["Ctrl+Shift+ArrowDown"];
+    PanelToggleLayer: "layer.panel_toggle_visibility", "layer-panel-toggle-visibility", ["Space"], ["Space"];
+    PanelProperties: "layer.panel_properties", "layer-panel-properties", ["Enter"], ["Enter"];
+    PanelRename: "layer.panel_rename", "layer-panel-rename", ["F2"], ["F2"];
+    PanelMenu: "layer.panel_menu", "layer-panel-menu", ["Shift+F10"], ["Shift+F10"];
+    PanelRelease: "layer.panel_release", "layer-panel-release", ["Escape"], ["Escape"];
+    FocusLayers: "layer.focus_panel", "focus-layers-panel", ["F7"], ["F7"];
+    RenameLayer: "layer.rename", "rename-layer", [], [];
     DuplicateLayer: "layer.duplicate", "duplicate-layer", ["Ctrl+Shift+D"], ["Ctrl+J"];
     MergeLayerDown: "layer.merge_down", "merge-layer-down", ["Ctrl+M"], ["Ctrl+E"];
     ImportLayer: "layer.import_file", "import-layer-file", [], [];
@@ -195,7 +210,24 @@ actions! {
 
 impl Command {
     fn layers_only(self) -> bool {
-        matches!(self, Self::InsertLayerInPanel | Self::DeleteLayerInPanel)
+        matches!(
+            self,
+            Self::InsertLayerInPanel
+                | Self::DeleteLayerInPanel
+                | Self::PanelGoUp
+                | Self::PanelGoDown
+                | Self::PanelGoTop
+                | Self::PanelGoBottom
+                | Self::PanelMoveUp
+                | Self::PanelMoveDown
+                | Self::PanelMoveTop
+                | Self::PanelMoveBottom
+                | Self::PanelToggleLayer
+                | Self::PanelProperties
+                | Self::PanelRename
+                | Self::PanelMenu
+                | Self::PanelRelease
+        )
     }
 
     fn cycle_group(self, base: Base) -> Option<u8> {
@@ -565,6 +597,15 @@ impl Chord {
 
 type Bindings = HashMap<(Chord, bool), Vec<Command>>;
 
+/// The commands of `chord`: those of the layers panel first while it has
+/// focus, then the global ones.
+fn scoped(bindings: &Bindings, chord: Chord, layers_focused: bool) -> Option<&Vec<Command>> {
+    layers_focused
+        .then(|| bindings.get(&(chord, true)))
+        .flatten()
+        .or_else(|| bindings.get(&(chord, false)))
+}
+
 pub struct Shortcuts {
     path: Option<PathBuf>,
     pub storage_error: Option<String>,
@@ -702,7 +743,7 @@ impl Shortcuts {
                         return None;
                     };
                     let chord = Chord::from_input(*key, *modifiers);
-                    let chord = if self.bindings.contains_key(&(chord, layers_focused)) {
+                    let chord = if scoped(&self.bindings, chord, layers_focused).is_some() {
                         chord
                     } else {
                         Chord::from_input((*physical_key)?, *modifiers)
@@ -710,12 +751,14 @@ impl Shortcuts {
                     if *pressed == chord.clipboard_release() {
                         return None;
                     }
-                    let actions = self.bindings.get(&(chord, layers_focused))?;
+                    let actions = scoped(&self.bindings, chord, layers_focused)?;
                     if *repeat
                         && !matches!(
                             actions.as_slice(),
                             [Command::ZoomIn
                                 | Command::ZoomOut
+                                | Command::PanelGoUp
+                                | Command::PanelGoDown
                                 | Command::BrushSmaller
                                 | Command::BrushLarger
                                 | Command::BrushSmallerFast

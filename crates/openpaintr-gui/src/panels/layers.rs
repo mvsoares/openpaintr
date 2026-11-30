@@ -1,14 +1,47 @@
-//! The layer list, whose cards can be dragged to reorder the layers.
+//! The layers card: the layer list, whose rows can be dragged to reorder the
+//! layers, the menus with every layer command, and renaming in place.
 
 use crate::dialogs::LayerPropertiesDialog;
 use crate::i18n::text as tr;
 use crate::mouse_shortcuts::{MouseAction, Scope};
 use crate::shortcuts::Command;
+use crate::theme::CARD_CORNER_RADIUS;
 use crate::widgets::{blend_mode_combo, opacity_slider, paint_thumbnail};
 use crate::{App, LAYERS_ID, i18n, tool_icons};
 use eframe::egui;
 use eframe::egui::{Align, Color32, PointerButton, Rect, RichText, Vec2, pos2, vec2};
-use openpaintr_core::{BlendMode, LayerMeta, LayerProps};
+use openpaintr_core::{BlendMode, LayerMeta, LayerProps, is_valid_layer_name};
+
+/// The menu with every layer command, opened from a row, the header, or the
+/// keyboard.
+const LAYER_MENU_ID: &str = "layer_card_menu";
+/// The field that edits a layer's name in its row.
+pub(crate) const LAYER_RENAME_ID: &str = "layer_card_rename";
+
+/// What the layers card keeps between frames, besides a drag.
+#[derive(Default)]
+pub(crate) struct LayerCard {
+    pub(crate) rename: Option<LayerRename>,
+    /// The keyboard asked for the layer menu.
+    pub(crate) open_menu: bool,
+    /// The menu opened from the keyboard and its first item takes focus.
+    focus_menu: bool,
+    /// Where the selected layer's row was last drawn.
+    selected_row: Option<Rect>,
+    /// Where the layer menu opened.
+    menu_at: egui::Pos2,
+}
+
+/// A layer's name being edited in its row.
+pub(crate) struct LayerRename {
+    tab: usize,
+    layer: usize,
+    pub(crate) text: String,
+    /// The field has been given focus and its text selected.
+    started: bool,
+    /// Escape was pressed in the field.
+    cancelled: bool,
+}
 
 /// A layer card being dragged to another place in the list.
 #[derive(Clone, Copy)]
@@ -89,15 +122,179 @@ impl App {
         }
     }
 
+    /// Edits the selected layer's name in its row.
+    pub(crate) fn start_layer_rename(&mut self) {
+        self.finish_opacity();
+        let layer = self.tab().editor.selected;
+        if let Some(name) = self.tab().editor.document.layer_name(layer) {
+            self.layer_card.rename = Some(LayerRename {
+                tab: self.active_tab,
+                layer,
+                text: name.to_owned(),
+                started: false,
+                cancelled: false,
+            });
+        }
+    }
+
+    /// Ends renaming, keeping a valid new name as one history entry, and gives
+    /// the keyboard back to the card.
+    pub(crate) fn finish_layer_rename(&mut self, ctx: &egui::Context, confirm: bool) {
+        let Some(rename) = self.layer_card.rename.take() else {
+            return;
+        };
+        if confirm
+            && rename.tab == self.active_tab
+            && is_valid_layer_name(&rename.text)
+            && let Some(before) = self.tab().editor.document.layer_meta(rename.layer)
+            && before.name != rename.text
+        {
+            let next = LayerMeta {
+                name: rename.text,
+                ..before.clone()
+            };
+            let result = self.tab_mut().editor.set_layer_meta(rename.layer, next);
+            if result.is_ok() {
+                self.tab_mut()
+                    .editor
+                    .record_layer_meta(rename.layer, before, "rename-layer");
+            }
+            self.finish_geometry(result);
+        }
+        self.focus_layers_card(ctx);
+    }
+
+    /// Gives the keyboard to the layers card.
+    pub(crate) fn focus_layers_card(&mut self, ctx: &egui::Context) {
+        ctx.memory_mut(|memory| memory.request_focus(egui::Id::new(LAYERS_ID)));
+        self.layers_clicked = true;
+    }
+
+    /// Gives the keyboard back to the canvas.
+    pub(crate) fn release_layers_card(&mut self, ctx: &egui::Context) {
+        ctx.memory_mut(|memory| memory.surrender_focus(egui::Id::new(LAYERS_ID)));
+        self.layers_clicked = false;
+    }
+
+    /// A menu item for a layer command, with its global shortcut and the
+    /// one it has while the card has focus.
+    fn layer_item(
+        &mut self,
+        ui: &mut egui::Ui,
+        command: Command,
+        panel: Option<Command>,
+        enabled: bool,
+    ) -> egui::Response {
+        let hints: Vec<String> = [Some(command), panel]
+            .into_iter()
+            .flatten()
+            .map(|command| self.shortcuts.hint(command))
+            .filter(|hint| !hint.is_empty())
+            .collect();
+        let button = self
+            .shortcuts
+            .button(ui, command)
+            .shortcut_text(hints.join(" / "));
+        let response = ui.add_enabled(enabled, button);
+        if response.clicked() {
+            self.execute_command(ui.ctx(), command);
+            ui.close();
+        }
+        response
+    }
+
+    /// Every layer command, grouped as the former Layers menu was.
+    pub(crate) fn layer_menu_items(&mut self, ui: &mut egui::Ui) {
+        use Command::*;
+        let count = self.tab().editor.document.layer_count();
+        let selected = self.tab().editor.selected;
+        let (top, bottom) = (selected + 1 < count, selected > 0);
+        let mut items = vec![
+            self.layer_item(ui, AddLayer, Some(InsertLayerInPanel), true),
+            self.layer_item(ui, DeleteLayer, Some(DeleteLayerInPanel), count > 1),
+            self.layer_item(ui, DuplicateLayer, None, true),
+            self.layer_item(ui, MergeLayerDown, None, bottom),
+            self.layer_item(ui, ImportLayer, None, true),
+        ];
+        ui.separator();
+        let rename_hints: Vec<String> = [
+            self.shortcuts.mouse_hint(MouseAction::LayerRename),
+            self.shortcuts.hint(RenameLayer),
+            self.shortcuts.hint(PanelRename),
+        ]
+        .into_iter()
+        .filter(|hint| !hint.is_empty())
+        .collect();
+        let rename = egui::Button::new(RenameLayer.label()).shortcut_text(rename_hints.join(" / "));
+        let rename = ui.add(rename);
+        if rename.clicked() {
+            self.execute_command(ui.ctx(), RenameLayer);
+            ui.close();
+        }
+        items.push(rename);
+        items.push(self.layer_item(ui, ToggleLayer, Some(PanelToggleLayer), true));
+        items.push(self.layer_item(ui, LayerProperties, Some(PanelProperties), true));
+        ui.separator();
+        for (command, panel, enabled) in [
+            (MoveLayerTop, PanelMoveTop, top),
+            (MoveLayerUp, PanelMoveUp, top),
+            (MoveLayerDown, PanelMoveDown, bottom),
+            (MoveLayerBottom, PanelMoveBottom, bottom),
+        ] {
+            items.push(self.layer_item(ui, command, Some(panel), enabled));
+        }
+        ui.separator();
+        for (command, panel, enabled) in [
+            (GoTopLayer, PanelGoTop, top),
+            (GoUpLayer, PanelGoUp, top),
+            (GoDownLayer, PanelGoDown, bottom),
+            (GoBottomLayer, PanelGoBottom, bottom),
+        ] {
+            items.push(self.layer_item(ui, command, Some(panel), enabled));
+        }
+        ui.separator();
+        items.push(
+            ui.menu_button(tr("layer-geometry"), |ui| self.layer_geometry_items(ui))
+                .response,
+        );
+        if std::mem::take(&mut self.layer_card.focus_menu) {
+            // Opened from the keyboard: the arrows and Enter go through it.
+            items[0].request_focus();
+        }
+        menu_arrows(ui, &items);
+    }
+
+    /// Flip and rotate the selected layer, in the card and the Image menu.
+    pub(crate) fn layer_geometry_items(&mut self, ui: &mut egui::Ui) {
+        use Command::*;
+        for command in [FlipLayerX, FlipLayerY, RotateLayerHalf, RotateZoom] {
+            self.shortcut_item(ui, command, true);
+        }
+    }
+
+    /// The mouse gesture that `row` received, on its name or elsewhere.
+    fn row_gesture(&self, row: &egui::Response, name: Rect) -> Option<MouseAction> {
+        let mouse = &self.shortcuts.mouse;
+        let on_name = row
+            .interact_pointer_pos()
+            .or_else(|| row.hover_pos())
+            .is_some_and(|pos| name.contains(pos));
+        on_name
+            .then(|| mouse.click(row, Scope::LayerName, false))
+            .flatten()
+            .or_else(|| mouse.click(row, Scope::LayerRow, true))
+            .or_else(|| mouse.click(row, Scope::LayerRow, false))
+    }
+
     /// One layer of the list: a small card with its visibility button,
-    /// thumbnail, and name. It senses clicks and drags wherever its buttons
-    /// don't.
+    /// thumbnail, and name, or the field that renames it. It senses clicks
+    /// and drags wherever its buttons don't, and returns where its name is.
     pub(crate) fn layer_card(
         &mut self,
         ui: &mut egui::Ui,
         layer: usize,
         salt: &'static str,
-    ) -> egui::Response {
+    ) -> (egui::Response, Rect) {
         use tool_icons::{ActionIcon, icon_button};
         let theme = self.settings.theme;
         let selected = self.tab().editor.selected;
@@ -123,75 +320,117 @@ impl App {
             .and_then(|t| t.as_ref())
             .map(|t| (t.id(), t.size_vec2()));
         let active = layer == selected;
+        let renaming = salt == "layer_row"
+            && self
+                .layer_card
+                .rename
+                .as_ref()
+                .is_some_and(|rename| rename.tab == self.active_tab && rename.layer == layer);
+        let mut name_rect = Rect::NOTHING;
+        let mut rename_done = None;
         let pill = theme.pill_frame(active, 6, egui::Margin::symmetric(5, 3));
         let card = egui::UiBuilder::new()
             .id_salt((salt, layer))
             .sense(egui::Sense::click_and_drag());
-        ui.scope_builder(card, |ui| {
-            pill.show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 5.0;
-                    let eye_icon = if visible {
-                        ActionIcon::EyeOpen
-                    } else {
-                        ActionIcon::EyeClosed
-                    };
-                    if icon_button(
-                        ui,
-                        theme,
-                        eye_icon,
-                        true,
-                        false,
-                        vec2(20.0, 20.0),
-                        tr("layer-visibility"),
-                    )
-                    .clicked()
-                    {
-                        self.toggle_layer_visibility(layer);
-                    }
-                    if let Some((tid, tsz)) = thumb {
-                        let aspect = (tsz.x / tsz.y.max(1.0)).clamp(0.5, 1.5);
-                        let sz = vec2(22.0 * aspect, 22.0);
-                        let (rect, _) = ui.allocate_exact_size(sz, egui::Sense::hover());
-                        let p = ui.painter_at(rect);
-                        paint_thumbnail(
-                            &p,
-                            &self.checker,
-                            tid,
-                            rect,
-                            2.0,
-                            Some(egui::Stroke::new(0.8_f32, theme.border_color())),
-                            10.0,
-                        );
-                    }
-                    let display = if blend != BlendMode::Normal || opacity < 255 {
-                        format!(
-                            "{name} ({mode}, {:.0}%)",
-                            f32::from(opacity) * 100.0 / 255.0
-                        )
-                    } else {
-                        name
-                    };
-                    let label_text = RichText::new(i18n::display(&display).into_owned())
-                        .size(12.5)
-                        .color(if active {
-                            theme.pill_active_fg()
+        let response = ui
+            .scope_builder(card, |ui| {
+                pill.show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 5.0;
+                        let eye_icon = if visible {
+                            ActionIcon::EyeOpen
                         } else {
-                            theme.text_primary()
-                        });
-                    ui.add(
-                        egui::Button::new(label_text)
-                            .frame(false)
-                            .truncate()
-                            // Clicks go to the row.
-                            .sense(egui::Sense::hover()),
-                    )
-                    .on_hover_text(i18n::format("layer-drag-hint", &[&mode]));
+                            ActionIcon::EyeClosed
+                        };
+                        if icon_button(
+                            ui,
+                            theme,
+                            eye_icon,
+                            true,
+                            false,
+                            vec2(20.0, 20.0),
+                            tr("layer-visibility"),
+                        )
+                        .clicked()
+                        {
+                            self.toggle_layer_visibility(layer);
+                        }
+                        if let Some((tid, tsz)) = thumb {
+                            let aspect = (tsz.x / tsz.y.max(1.0)).clamp(0.5, 1.5);
+                            let sz = vec2(22.0 * aspect, 22.0);
+                            let (rect, _) = ui.allocate_exact_size(sz, egui::Sense::hover());
+                            let p = ui.painter_at(rect);
+                            paint_thumbnail(
+                                &p,
+                                &self.checker,
+                                tid,
+                                rect,
+                                2.0,
+                                Some(egui::Stroke::new(0.8_f32, theme.border_color())),
+                                10.0,
+                            );
+                        }
+                        if renaming && let Some(rename) = self.layer_card.rename.as_mut() {
+                            let id = egui::Id::new(LAYER_RENAME_ID);
+                            // Read before the field consumes it.
+                            let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
+                            let mut output = egui::TextEdit::singleline(&mut rename.text)
+                                .id(id)
+                                .font(egui::FontId::proportional(12.5))
+                                .desired_width(ui.available_width())
+                                .margin(egui::Margin::symmetric(3, 1))
+                                .show(ui);
+                            if !rename.started {
+                                rename.started = true;
+                                output.response.request_focus();
+                                let end = egui::text::CCursor::new(rename.text.chars().count());
+                                output.state.cursor.set_char_range(Some(
+                                    egui::text::CCursorRange::two(egui::text::CCursor::new(0), end),
+                                ));
+                                output.state.store(ui.ctx(), id);
+                            } else {
+                                rename.cancelled |= escape;
+                                if output.response.lost_focus() {
+                                    rename_done = Some(!rename.cancelled);
+                                }
+                            }
+                            name_rect = output.response.rect;
+                            return;
+                        }
+                        let display = if blend != BlendMode::Normal || opacity < 255 {
+                            format!(
+                                "{name} ({mode}, {:.0}%)",
+                                f32::from(opacity) * 100.0 / 255.0
+                            )
+                        } else {
+                            name
+                        };
+                        let label_text = RichText::new(i18n::display(&display).into_owned())
+                            .size(12.5)
+                            .color(if active {
+                                theme.pill_active_fg()
+                            } else {
+                                theme.text_primary()
+                            });
+                        name_rect = ui
+                            .add(
+                                egui::Button::new(label_text)
+                                    .frame(false)
+                                    .truncate()
+                                    // Clicks go to the row.
+                                    .sense(egui::Sense::hover()),
+                            )
+                            .on_hover_text(i18n::format("layer-drag-hint", &[&mode]))
+                            .rect;
+                    });
                 });
-            });
-        })
-        .response
+            })
+            .response;
+        if let Some(confirm) = rename_done {
+            self.finish_layer_rename(ui.ctx(), confirm);
+        }
+        (response, name_rect)
     }
 
     pub(crate) fn layers(&mut self, ui: &mut egui::Ui, height: f32) {
@@ -203,11 +442,41 @@ impl App {
         let mut double_clicked_layer = None;
         let mut action_cmd: Option<Command> = None;
         let mut open_props: Option<usize> = None;
+        let mut rename_layer = None;
+        let mut menu_at: Option<(Option<usize>, egui::Pos2)> = None;
+        let mut more_at = None;
+        let focus_id = egui::Id::new(LAYERS_ID);
+        let card_focused = self.layers_clicked && ui.memory(|memory| memory.has_focus(focus_id));
+        let count = self.tab().editor.document.layer_count();
+        if self
+            .layer_card
+            .rename
+            .as_ref()
+            .is_some_and(|rename| rename.tab != self.active_tab || rename.layer >= count)
+        {
+            self.layer_card.rename = None;
+        }
 
+        let keyboard_hint = i18n::format(
+            "layers-keyboard-hint",
+            &[&self.shortcuts.hint(Command::PanelRelease)],
+        );
         let card = self.settings.theme.styled_card(
             ui,
             tr("layers"),
             |ui| {
+                let more = icon_button(
+                    ui,
+                    theme,
+                    ActionIcon::More,
+                    true,
+                    false,
+                    vec2(20.0, 20.0),
+                    tr("layer-commands"),
+                );
+                if more.clicked() {
+                    more_at = Some(more.rect.left_bottom());
+                }
                 if icon_button(
                     ui,
                     theme,
@@ -220,6 +489,14 @@ impl App {
                 .clicked()
                 {
                     add_layer = true;
+                }
+                if card_focused {
+                    ui.label(
+                        RichText::new(tr("layers-keyboard"))
+                            .size(10.5)
+                            .color(theme.accent()),
+                    )
+                    .on_hover_text(keyboard_hint);
                 }
             },
             |ui| {
@@ -300,20 +577,32 @@ impl App {
                             places.insert(place.index, None);
                             (drag, place)
                         });
+                        let selected = self.tab().editor.selected;
                         for place in places {
                             let Some(layer) = place else {
                                 let height = drag.map_or(0.0, |drag| drag.height);
                                 ui.allocate_space(vec2(ui.available_width(), height));
                                 continue;
                             };
-                            let row = self.layer_card(ui, layer, "layer_row");
-                            if self.shortcuts.mouse.click(&row, Scope::LayerRow, true)
-                                == Some(MouseAction::LayerProperties)
-                            {
-                                double_clicked_layer = Some(layer);
-                            } else if row.clicked() {
-                                self.finish_opacity();
-                                self.tab_mut().editor.selected = layer;
+                            let (row, name) = self.layer_card(ui, layer, "layer_row");
+                            if layer == selected {
+                                self.layer_card.selected_row = Some(row.rect);
+                            }
+                            match self.row_gesture(&row, name) {
+                                Some(MouseAction::LayerProperties) => {
+                                    double_clicked_layer = Some(layer);
+                                }
+                                Some(MouseAction::LayerRename) => rename_layer = Some(layer),
+                                Some(MouseAction::LayerMenu) => {
+                                    let at =
+                                        row.interact_pointer_pos().unwrap_or(row.rect.center());
+                                    menu_at = Some((Some(layer), at));
+                                }
+                                _ if row.clicked() => {
+                                    self.finish_opacity();
+                                    self.tab_mut().editor.selected = layer;
+                                }
+                                _ => {}
                             }
                             if row.drag_started_by(PointerButton::Primary)
                                 && let Some(pressed) =
@@ -466,16 +755,46 @@ impl App {
                         {
                             open_props = Some(selected);
                         }
+                        let geometry = icon_button(
+                            ui,
+                            theme,
+                            ActionIcon::LayerGeometry,
+                            true,
+                            false,
+                            sz,
+                            tr("layer-geometry"),
+                        );
+                        egui::Popup::menu(&geometry)
+                            .align(egui::RectAlign::BOTTOM_END)
+                            .show(|ui| self.layer_geometry_items(ui));
                     });
                 });
             },
         );
 
-        let focus = ui.interact(
-            card.rect,
-            egui::Id::new(LAYERS_ID),
-            egui::Sense::focusable_noninteractive(),
-        );
+        let focus = ui.interact(card.rect, focus_id, egui::Sense::focusable_noninteractive());
+        if focus.has_focus() {
+            // Arrows and Escape are the card's shortcuts, not focus moves.
+            ui.memory_mut(|memory| {
+                memory.set_focus_lock_filter(
+                    focus_id,
+                    egui::EventFilter {
+                        tab: false,
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        escape: true,
+                    },
+                );
+            });
+        }
+        if card_focused {
+            ui.painter().rect_stroke(
+                card.rect,
+                CARD_CORNER_RADIUS,
+                egui::Stroke::new(2.0_f32, theme.accent()),
+                egui::StrokeKind::Inside,
+            );
+        }
         let click = ui.input(|input| {
             input
                 .pointer
@@ -497,7 +816,44 @@ impl App {
             self.layers_clicked = false;
         }
 
-        if add_layer {
+        let menu_id = egui::Id::new(LAYER_MENU_ID);
+        if std::mem::take(&mut self.layer_card.open_menu) {
+            let at = self
+                .layer_card
+                .selected_row
+                .map_or(card.rect.center(), |row| row.left_bottom());
+            menu_at = Some((None, at));
+            self.layer_card.focus_menu = true;
+        }
+        if let Some(at) = more_at {
+            menu_at = Some((None, at));
+        }
+        if let Some((layer, at)) = menu_at {
+            if let Some(layer) = layer {
+                self.finish_opacity();
+                self.tab_mut().editor.selected = layer;
+            }
+            self.layer_card.menu_at = at;
+            egui::Popup::open_id(ui.ctx(), menu_id);
+        }
+        egui::Popup::new(
+            menu_id,
+            ui.ctx().clone(),
+            self.layer_card.menu_at,
+            ui.layer_id(),
+        )
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(Align::Min))
+        .style(egui::containers::menu::menu_style)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .open_memory(None)
+        .show(|ui| self.layer_menu_items(ui));
+
+        if let Some(layer) = rename_layer {
+            self.finish_opacity();
+            self.tab_mut().editor.selected = layer;
+            self.start_layer_rename();
+        } else if add_layer {
             self.execute_command(ui.ctx(), Command::AddLayer);
         } else if let Some(cmd) = action_cmd {
             self.execute_command(ui.ctx(), cmd);
@@ -538,5 +894,41 @@ impl LayerDrag {
                 index: origin,
             },
         }
+    }
+}
+
+/// Moves the focus between the enabled `items` of a menu with the vertical
+/// arrows, which would otherwise leave the menu for the nearest widget.
+fn menu_arrows(ui: &egui::Ui, items: &[egui::Response]) {
+    let Some(current) = items.iter().position(egui::Response::has_focus) else {
+        return;
+    };
+    let id = items[current].id;
+    ui.memory_mut(|memory| {
+        memory.set_focus_lock_filter(
+            id,
+            egui::EventFilter {
+                vertical_arrows: true,
+                ..Default::default()
+            },
+        );
+    });
+    let step = ui.input(|input| {
+        if input.key_pressed(egui::Key::ArrowDown) {
+            1
+        } else if input.key_pressed(egui::Key::ArrowUp) {
+            items.len() - 1
+        } else {
+            0
+        }
+    });
+    if step == 0 {
+        return;
+    }
+    let next = (1..items.len())
+        .map(|offset| (current + offset * step) % items.len())
+        .find(|&index| items[index].enabled());
+    if let Some(next) = next {
+        items[next].request_focus();
     }
 }

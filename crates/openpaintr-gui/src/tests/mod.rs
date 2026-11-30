@@ -140,6 +140,7 @@ mod golden_preview;
 mod golden_resample;
 mod golden_tools;
 mod golden_vector;
+mod layers_card;
 mod layout;
 mod perf_baseline;
 mod performance;

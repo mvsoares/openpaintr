@@ -244,7 +244,6 @@ impl App {
         ui.menu_button(tr("edit"), |ui| self.edit_menu(ui));
         ui.menu_button(tr("view"), |ui| self.view_menu(ui));
         ui.menu_button(tr("image"), |ui| self.image_menu(ui));
-        ui.menu_button(tr("layers"), |ui| self.layer_menu(ui));
     }
 
     pub fn shortcut_item(&mut self, ui: &mut egui::Ui, command: Command, enabled: bool) {
@@ -314,37 +313,13 @@ impl App {
         use Command::*;
         self.shortcut_item(ui, Crop, self.tab().editor.selection.is_some());
         for command in [
-            Resize, CanvasSize, FlipImageX, FlipImageY, RotateCw, RotateCcw, RotateHalf, Flatten,
+            Resize, CanvasSize, FlipImageX, FlipImageY, RotateCw, RotateCcw, RotateHalf,
         ] {
             self.shortcut_item(ui, command, true);
         }
-    }
-
-    pub(super) fn layer_menu(&mut self, ui: &mut egui::Ui) {
-        use Command::*;
-        let count = self.tab().editor.document.layer_count();
-        let selected = self.tab().editor.selected;
-        self.shortcut_item(ui, AddLayer, true);
-        self.shortcut_item(ui, DeleteLayer, count > 1);
-        self.shortcut_item(ui, DuplicateLayer, true);
-        self.shortcut_item(ui, MergeLayerDown, selected > 0);
-        self.shortcut_item(ui, ImportLayer, true);
         ui.separator();
-        self.shortcut_item(ui, MoveLayerTop, selected + 1 < count);
-        self.shortcut_item(ui, MoveLayerUp, selected + 1 < count);
-        self.shortcut_item(ui, MoveLayerDown, selected > 0);
-        self.shortcut_item(ui, MoveLayerBottom, selected > 0);
+        ui.menu_button(tr("layer"), |ui| self.layer_geometry_items(ui));
         ui.separator();
-        self.shortcut_item(ui, GoTopLayer, selected + 1 < count);
-        self.shortcut_item(ui, GoUpLayer, selected + 1 < count);
-        self.shortcut_item(ui, GoDownLayer, selected > 0);
-        self.shortcut_item(ui, GoBottomLayer, selected > 0);
-        ui.separator();
-        self.shortcut_item(ui, ToggleLayer, true);
-        self.shortcut_item(ui, LayerProperties, true);
-        ui.separator();
-        for command in [FlipLayerX, FlipLayerY, RotateLayerHalf, RotateZoom] {
-            self.shortcut_item(ui, command, true);
-        }
+        self.shortcut_item(ui, Flatten, true);
     }
 }

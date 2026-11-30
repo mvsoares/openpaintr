@@ -24,6 +24,10 @@ pub enum ActionIcon {
     ArrowUp,
     ArrowDown,
     Gear,
+    /// Three dots: more commands.
+    More,
+    /// Flip and rotate the layer.
+    LayerGeometry,
     ChevronUp,
     ChevronDown,
     ChevronRight,
@@ -390,6 +394,26 @@ fn paint_action_icon(painter: &Painter, rect: Rect, color: Color32, icon: Action
         ActionIcon::Plus => {
             painter.line_segment([c + vec2(-4.5, 0.0), c + vec2(4.5, 0.0)], stroke);
             painter.line_segment([c + vec2(0.0, -4.5), c + vec2(0.0, 4.5)], stroke);
+        }
+        ActionIcon::More => {
+            for dx in [-5.0, 0.0, 5.0] {
+                painter.circle_filled(c + vec2(dx, 0.0), 1.6, color);
+            }
+        }
+        ActionIcon::LayerGeometry => {
+            painter.add(PaintShape::closed_line(
+                vec![
+                    c + vec2(-1.5, -6.0),
+                    c + vec2(-1.5, 6.0),
+                    c + vec2(-7.5, 6.0),
+                ],
+                thin,
+            ));
+            painter.add(PaintShape::convex_polygon(
+                vec![c + vec2(1.5, -6.0), c + vec2(7.5, 6.0), c + vec2(1.5, 6.0)],
+                color,
+                Stroke::NONE,
+            ));
         }
         ActionIcon::ChevronUp => {
             painter.line_segment([c + vec2(-4.0, 2.0), c + vec2(0.0, -2.2)], thin);

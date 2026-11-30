@@ -192,31 +192,39 @@ impl App {
             DuplicateLayer => self.run_layer_op(|ed| ed.duplicate_layer(ed.selected)),
             MergeLayerDown => self.run_layer_op(|ed| ed.merge_layer_down(ed.selected)),
             ImportLayer => self.import_layer_from_file(ctx),
-            LayerProperties => self.open_layer_properties(self.tab().editor.selected),
-            MoveLayerTop | MoveLayerUp | MoveLayerDown | MoveLayerBottom => {
+            LayerProperties | PanelProperties => {
+                self.open_layer_properties(self.tab().editor.selected)
+            }
+            RenameLayer | PanelRename => self.start_layer_rename(),
+            PanelMenu => self.layer_card.open_menu = true,
+            PanelRelease => self.release_layers_card(ctx),
+            FocusLayers => self.focus_layers_card(ctx),
+            MoveLayerTop | MoveLayerUp | MoveLayerDown | MoveLayerBottom | PanelMoveTop
+            | PanelMoveUp | PanelMoveDown | PanelMoveBottom => {
                 self.run_layer_op(|ed| {
                     let count = ed.document.layer_count();
                     let selected = ed.selected;
                     let (to, label) = match command {
-                        MoveLayerTop => (count - 1, "layer-to-top"),
-                        MoveLayerUp => ((selected + 1).min(count - 1), "layer-up"),
-                        MoveLayerDown => (selected.saturating_sub(1), "layer-down"),
+                        MoveLayerTop | PanelMoveTop => (count - 1, "layer-to-top"),
+                        MoveLayerUp | PanelMoveUp => ((selected + 1).min(count - 1), "layer-up"),
+                        MoveLayerDown | PanelMoveDown => (selected.saturating_sub(1), "layer-down"),
                         _ => (0, "layer-to-bottom"),
                     };
                     ed.move_layer(selected, to, label)
                 });
             }
-            GoTopLayer | GoUpLayer | GoDownLayer | GoBottomLayer => {
+            GoTopLayer | GoUpLayer | GoDownLayer | GoBottomLayer | PanelGoTop | PanelGoUp
+            | PanelGoDown | PanelGoBottom => {
                 self.finish_opacity();
                 let ed = &mut self.tab_mut().editor;
                 match command {
-                    GoTopLayer => ed.select_first_layer(),
-                    GoUpLayer => ed.select_prev_layer(),
-                    GoDownLayer => ed.select_next_layer(),
+                    GoTopLayer | PanelGoTop => ed.select_first_layer(),
+                    GoUpLayer | PanelGoUp => ed.select_prev_layer(),
+                    GoDownLayer | PanelGoDown => ed.select_next_layer(),
                     _ => ed.select_last_layer(),
                 }
             }
-            ToggleLayer => {
+            ToggleLayer | PanelToggleLayer => {
                 self.commit_active_session();
                 let layer = self.tab().editor.selected;
                 self.toggle_layer_visibility(layer);
