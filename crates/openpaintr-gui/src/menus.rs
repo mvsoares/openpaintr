@@ -116,15 +116,6 @@ impl App {
                 ui.add_space(8.0);
                 ui.menu_button(tr("file"), |ui| self.file_menu(ui));
                 self.phase2_menus(ui);
-                ui.menu_button(tr("selection"), |ui| {
-                    self.shortcut_item(ui, Command::SelectAll, true);
-                    let selected = self.tab().editor.selection.is_some();
-                    self.shortcut_item(ui, Command::Deselect, selected);
-                    self.shortcut_item(ui, Command::Invert, true);
-                    ui.separator();
-                    self.shortcut_item(ui, Command::Fill, selected);
-                    self.shortcut_item(ui, Command::Erase, selected);
-                });
                 ui.menu_button(tr("settings"), |ui| {
                     self.shortcut_item(ui, Command::Settings, true);
                     ui.menu_button(i18n::text("language"), |ui| {
@@ -284,6 +275,14 @@ impl App {
                 }
             });
         });
+        // The selection's commands, as in Paint.NET's Edit menu.
+        ui.separator();
+        self.shortcut_item(ui, SelectAll, true);
+        self.shortcut_item(ui, Deselect, selected);
+        self.shortcut_item(ui, Invert, true);
+        ui.separator();
+        self.shortcut_item(ui, Fill, selected);
+        self.shortcut_item(ui, Erase, selected);
         ui.separator();
         self.shortcut_item(ui, MoveMask, selected);
         self.shortcut_item(ui, MovePixels, selected);
