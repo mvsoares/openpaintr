@@ -873,12 +873,8 @@ impl Shortcuts {
             .unwrap_or_default()
     }
 
-    /// The operations whose bindings were pressed this frame. Like commands,
-    /// they do not run while the layers panel has the keyboard.
+    /// The operations whose bindings were pressed this frame.
     pub fn operations(&self, ctx: &egui::Context, layers_focused: bool) -> Vec<OperationId> {
-        if layers_focused {
-            return Vec::new();
-        }
         ctx.input(|input| {
             input
                 .events
@@ -897,7 +893,7 @@ impl Shortcuts {
                     // The same chord as `commands` reads, so that one key press
                     // never runs a command and an operation.
                     let logical = Chord::from_input(*key, *modifiers);
-                    let chord = if self.bindings.contains_key(&(logical, false))
+                    let chord = if scoped(&self.bindings, logical, layers_focused).is_some()
                         || self.operation_bindings.contains_key(&logical)
                     {
                         logical
@@ -905,6 +901,11 @@ impl Shortcuts {
                         Chord::from_input((*physical_key)?, *modifiers)
                     };
                     if *pressed == chord.clipboard_release() {
+                        return None;
+                    }
+                    // Like global commands, operations run while the layers
+                    // panel has the keyboard, unless the panel uses the key.
+                    if layers_focused && self.bindings.contains_key(&(chord, true)) {
                         return None;
                     }
                     let index = self.operation_bindings.get(&chord)?;
@@ -1468,6 +1469,47 @@ mod tests {
         let bindings = &loaded.profiles[PAINT_NET].bindings;
         assert_eq!(bindings["adjustments.invert_colors"], ["Ctrl+F"]);
         assert!(bindings[Command::RepeatOperation.id()].is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn panel_keys_win_over_operations_only_while_the_panel_has_focus() -> Result<(), String> {
+        let operations = OperationAction::from_registry(&Registry::builtin());
+        let mut shortcuts = Shortcuts::with_operations(operations.clone());
+        let mut draft = shortcuts.config.clone();
+        draft
+            .profiles
+            .get_mut(PAINT_NET)
+            .unwrap()
+            .bindings
+            .insert("adjustments.invert_colors".into(), vec!["F2".into()]);
+        let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+        shortcuts.path = Some(directory.path().join(FILE_NAME));
+        shortcuts.save_draft(draft)?;
+        let pressed = |shortcuts: &Shortcuts, focused: bool| {
+            let ctx = egui::Context::default();
+            let mut found = Vec::new();
+            let event = egui::Event::Key {
+                key: Key::F2,
+                physical_key: Some(Key::F2),
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            };
+            let _ = ctx.run(
+                egui::RawInput {
+                    events: vec![event],
+                    ..Default::default()
+                },
+                |ctx| found = shortcuts.operations(ctx, focused),
+            );
+            found
+        };
+        assert_eq!(
+            pressed(&shortcuts, false),
+            [operations[1].operation.clone()]
+        );
+        assert!(pressed(&shortcuts, true).is_empty(), "F2 renames the layer");
         Ok(())
     }
 }

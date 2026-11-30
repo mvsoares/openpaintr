@@ -328,3 +328,13 @@ fn closing_the_document_with_the_dialog_open_applies_nothing() {
     assert_eq!(first_pixel(&driver), Pixel([40, 80, 120, 255]));
     assert_eq!(driver.app.tab().editor.history().count(), 0);
 }
+
+#[test]
+fn shortcuts_run_entries_while_the_layers_panel_has_focus() {
+    let mut driver = driver();
+    driver.press_key(egui::Key::F7);
+    assert!(driver.app.layers_clicked);
+    driver.send_key(egui::Key::I, ctrl_shift());
+    assert_eq!(first_pixel(&driver), Pixel([215, 175, 135, 255]));
+    assert!(driver.app.layers_clicked, "the panel keeps the keyboard");
+}

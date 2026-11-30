@@ -60,7 +60,7 @@ Step 3, in `openpaintr-gui` (`operation_ui.rs`, with the shortcut system in `sho
 - **Dialog.** An entry with parameters opens a dialog drawn from its schema: one control per parameter, each with a button that restores its default, and **Reset**, **OK**, and **Cancel**. Curves and Levels will draw their own dialogs in 5A-C.
 - **Preview.** The entry being adjusted is a session (`ActiveSession::Operation`). One render runs at a time on a worker thread: a change of a parameter cancels it, and the latest parameters render once it has stopped. Each render works on the selection's area of a copy of the whole layer; the canvas recomposites only that area. **OK** commits the finished render as one history entry, or renders then if the latest parameters have not finished. **Cancel**, `Esc`, or closing or saving the document leaves the layer and history as they were.
 - **Repeat** follows only entries whose descriptor allows it.
-- **Shortcuts** of entries do not run while a dialog is open or a transform is in progress, as with commands.
+- **Shortcuts** of entries do not run while a dialog is open or a transform is in progress, as with commands. While the layers card has the keyboard they run like global commands, unless the card uses the key itself.
 
 Not yet done: rendering visible tiles first, showing a render tile by tile as it progresses, and rendering into the area alone rather than a copy of the layer. They matter for slow effects and large images more than for adjustments, and belong with the plugin engine's previews, with benchmark numbers (rule F2).
 
