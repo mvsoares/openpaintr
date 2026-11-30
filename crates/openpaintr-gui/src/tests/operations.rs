@@ -348,6 +348,7 @@ fn the_adjustments_menu_lists_the_native_adjustments_in_order() {
         tr("black-and-white").to_owned(),
         format!("{}…", tr("brightness-contrast")),
         format!("{}…", tr("exposure")),
+        format!("{}…", tr("hue-saturation")),
         tr("invert-alpha").to_owned(),
         tr("invert-colors").to_owned(),
         format!("{}…", tr("posterize")),

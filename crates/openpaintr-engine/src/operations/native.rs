@@ -64,6 +64,29 @@ impl OperationProvider for Adjustments {
                 },
             )),
             Arc::new(Adjustment::new(
+                Info::dialog(
+                    "hue_saturation",
+                    "hue-saturation",
+                    ["Ctrl+Shift+U"],
+                    ["Ctrl+U"],
+                ),
+                UiSchema {
+                    nodes: vec![
+                        int("hue", "hue", -180, 180, 0),
+                        int("saturation", "saturation", 0, 200, 100),
+                        int("lightness", "lightness", -100, 100, 0),
+                    ],
+                },
+                |params, src, out| {
+                    let hue = params.int("hue").unwrap_or(0);
+                    let saturation = params.int("saturation").unwrap_or(100);
+                    let lightness = params.int("lightness").unwrap_or(0);
+                    map(src, out, |p| {
+                        adjustments::hue_saturation(p, hue, saturation, lightness)
+                    });
+                },
+            )),
+            Arc::new(Adjustment::new(
                 Info::direct("invert_alpha", "invert-alpha", ["Ctrl+Alt+I"], []),
                 UiSchema::default(),
                 |_, src, out| map(src, out, adjustments::invert_alpha),

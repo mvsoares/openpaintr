@@ -594,6 +594,10 @@ fn operations_lists_each_entry_and_its_parameters() {
          \x20 --param contrast=<-100 to 100> [default: 0]\n\
          openpaintr.exposure (adjustment)\n\
          \x20 --param exposure=<-200 to 200> [default: 0]\n\
+         openpaintr.hue_saturation (adjustment)\n\
+         \x20 --param hue=<-180 to 180> [default: 0]\n\
+         \x20 --param saturation=<0 to 200> [default: 100]\n\
+         \x20 --param lightness=<-100 to 100> [default: 0]\n\
          openpaintr.invert_alpha (adjustment)\n\
          openpaintr.invert_colors (adjustment)\n\
          openpaintr.posterize (adjustment)\n\

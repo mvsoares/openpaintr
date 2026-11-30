@@ -57,8 +57,10 @@ pub fn posterize_table(levels: u32) -> [u8; 256] {
     table
 }
 
-/// Brightness and contrast, each from -100 to 100. The same shift moves the
-/// three channels, from the pixel's luma; contrast 100 leaves black or white.
+/// Brightness and contrast, each from -100 to 100. One shift moves the three
+/// channels: the pixel's luma is stretched about 127.5 by the contrast, with
+/// the brightness added before a positive contrast and after a negative one;
+/// contrast 100 leaves black or white.
 pub fn brightness_contrast(pixel: Pixel, brightness: i32, contrast: i32) -> Pixel {
     let Pixel([r, g, b, a]) = pixel;
     let l = luma(pixel);
@@ -71,18 +73,96 @@ pub fn brightness_contrast(pixel: Pixel, brightness: i32, contrast: i32) -> Pixe
         return Pixel([v, v, v, a]);
     }
     let brightness_f = f64::from(brightness);
-    let shift = if contrast > 0 {
-        let k = 100.0 / f64::from(100 - contrast);
-        ((l - 128.0 + brightness_f) * k + 128.0 - l).ceil() as i32
-    } else if contrast < 0 {
-        let k = f64::from(contrast + 100) / 100.0;
-        let i = l.round_ties_even();
-        ((i - 128.0) * k + 128.0 - 0.5).ceil() as i32 - i as i32 + brightness
+    let stretched = if contrast > 0 {
+        (l + brightness_f - 127.5) * (100.0 / f64::from(100 - contrast)) + 127.5
     } else {
-        brightness
+        (l - 127.5) * (f64::from(contrast + 100) / 100.0) + 127.5 + brightness_f
     };
+    // The shift rounds ties down.
+    let shift = (stretched - l - 0.5).ceil() as i32;
     let shifted = |channel: u8| (i32::from(channel) + shift).clamp(0, 255) as u8;
     Pixel([shifted(r), shifted(g), shifted(b), a])
+}
+
+/// Hue (degrees, -180 to 180), saturation (0 to 200, 100 unchanged), and
+/// lightness (-100 to 100): the hue turns in HSL, the color then blends toward
+/// white or black, and its distance from its HSL lightness is scaled, all in
+/// floating point. A fully transparent pixel becomes transparent black.
+pub fn hue_saturation(pixel: Pixel, hue: i32, saturation: i32, lightness: i32) -> Pixel {
+    let Pixel([r, g, b, a]) = pixel;
+    if a == 0 {
+        return Pixel::default();
+    }
+    let rgb = [f64::from(r), f64::from(g), f64::from(b)];
+    // Even without a hue change the color goes through HSL, as in Paint.NET.
+    let mut rgb = rotate_hue(rgb, f64::from(hue));
+    let l = f64::from(lightness) / 100.0;
+    for c in &mut rgb {
+        *c = if l >= 0.0 {
+            *c + (255.0 - *c) * l
+        } else {
+            *c * (1.0 + l)
+        };
+    }
+    let factor = if saturation <= 100 {
+        f64::from(saturation) / 100.0
+    } else {
+        1.0 + 3.0 * f64::from(saturation - 100) / 100.0
+    };
+    let max = rgb.iter().copied().fold(f64::MIN, f64::max);
+    let min = rgb.iter().copied().fold(f64::MAX, f64::min);
+    let middle = (max + min) / 2.0;
+    let [r, g, b] = rgb.map(|c| byte(middle + (c - middle) * factor));
+    Pixel([r, g, b, a])
+}
+
+/// `rgb`, from 0 to 255, with its HSL hue turned by `degrees`.
+fn rotate_hue(rgb: [f64; 3], degrees: f64) -> [f64; 3] {
+    let [r, g, b] = rgb.map(|c| c / 255.0);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let lightness = (max + min) / 2.0;
+    if max == min {
+        return rgb;
+    }
+    let delta = max - min;
+    let saturation = if lightness <= 0.5 {
+        delta / (max + min)
+    } else {
+        delta / (2.0 - max - min)
+    };
+    let sector = if max == r {
+        (g - b) / delta
+    } else if max == g {
+        2.0 + (b - r) / delta
+    } else {
+        4.0 + (r - g) / delta
+    };
+    let hue = (sector / 6.0 + degrees / 360.0).rem_euclid(1.0);
+    let m2 = if lightness <= 0.5 {
+        lightness * (1.0 + saturation)
+    } else {
+        lightness + saturation - lightness * saturation
+    };
+    let m1 = 2.0 * lightness - m2;
+    let channel = |h: f64| {
+        let h = h.rem_euclid(1.0);
+        255.0
+            * if h < 1.0 / 6.0 {
+                m1 + (m2 - m1) * h * 6.0
+            } else if h < 0.5 {
+                m2
+            } else if h < 2.0 / 3.0 {
+                m1 + (m2 - m1) * (2.0 / 3.0 - h) * 6.0
+            } else {
+                m1
+            }
+    };
+    [
+        channel(hue + 1.0 / 3.0),
+        channel(hue),
+        channel(hue - 1.0 / 3.0),
+    ]
 }
 
 fn to_linear(channel: u8) -> f64 {
@@ -226,12 +306,36 @@ mod tests {
             ("bc-b50-pdn52.png", 50, 0, 0, 0.0),
             ("bc-bm50-pdn52.png", -50, 0, 0, 0.0),
             ("bc-b100-c100-pdn52.png", 100, 100, 0, 0.0),
-            ("bc-c50-pdn52.png", 0, 50, 1, 0.0025),
+            ("bc-c50-pdn52.png", 0, 50, 1, 0.0015),
             ("bc-cm50-pdn52.png", 0, -50, 1, 0.004),
+            ("bc-b30-c40-pdn52.png", 30, 40, 1, 0.0017),
+            ("bc-bm30-cm40-pdn52.png", -30, -40, 1, 0.006),
         ];
         for (name, brightness, contrast, tolerance, share) in cases {
             matches_paint_net(name, tolerance, share, |p| {
                 brightness_contrast(p, brightness, contrast)
+            });
+        }
+    }
+
+    #[test]
+    fn hue_saturation_matches_paint_net() {
+        let cases = [
+            ("hs-hm180-pdn52.png", -180, 100, 0, 0, 0.0),
+            ("hs-combo-pdn52.png", 30, 150, 20, 0, 0.0),
+            ("hs-h90-pdn52.png", 90, 100, 0, 1, 0.11),
+            ("hs-s0-pdn52.png", 0, 0, 0, 1, 0.065),
+            ("hs-s50-pdn52.png", 0, 50, 0, 1, 0.145),
+            ("hs-s150-pdn52.png", 0, 150, 0, 1, 0.075),
+            ("hs-s200-pdn52.png", 0, 200, 0, 1, 0.05),
+            ("hs-l25-pdn52.png", 0, 100, 25, 1, 0.152),
+            ("hs-l50-pdn52.png", 0, 100, 50, 1, 0.267),
+            ("hs-lm25-pdn52.png", 0, 100, -25, 1, 0.43),
+            ("hs-lm50-pdn52.png", 0, 100, -50, 1, 0.345),
+        ];
+        for (name, hue, saturation, lightness, tolerance, share) in cases {
+            matches_paint_net(name, tolerance, share, |p| {
+                hue_saturation(p, hue, saturation, lightness)
             });
         }
     }

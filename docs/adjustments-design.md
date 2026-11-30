@@ -26,7 +26,7 @@ Ranges come from the extremes the project owner set in each dialog; a range whos
 
 **Repeat** applies to adjustments as well as effects (confirmed by the project owner).
 
-**Still to collect**, before the adjustment that needs it: Curves in RGB mode and its maximum number of points; the default of Radius; Brightness and Contrast together (requested in the second batch, with Hue / Saturation and Temperature / Tint); reference images for groups B and C.
+**Still to collect**, before the adjustment that needs it: Curves in RGB mode and its maximum number of points; the default of Radius; reference images for groups B and C.
 
 ### Adobe profile
 
@@ -46,24 +46,36 @@ Photoshop equivalents: Levels Ctrl+L, Curves Ctrl+M, Hue/Saturation Ctrl+U, Inve
 | 2 | Invert Colors through the Wasm path, outside the workspace (`prototypes/operation-registry`), with its [findings](plugin-architecture.md#75-invert-colors-prototype) in the plugin architecture | Signed off on November 30, 2026 |
 | 3 | Interface: menus, shortcuts, Repeat, the schema dialog, and previews as a session ([details](#interface)) | Signed off on November 30, 2026 |
 | 4 | Command line: `operations` lists the entries and their parameters, and `apply` runs one on every layer or on one, through `operations::apply_to_document` | Signed off on November 30, 2026 |
-| 5A-A | Pixel mappings: Black and White, Sepia, Posterize, Brightness / Contrast, Exposure ([algorithms](#algorithms-of-group-a)); Hue / Saturation and Temperature / Tint | Five signed off on November 30, 2026; two pending |
+| 5A-A | Pixel mappings: Black and White, Sepia, Posterize, Brightness / Contrast, Exposure, Hue / Saturation ([algorithms](#algorithms-of-group-a)); Temperature / Tint | Six, with the refined Brightness / Contrast, signed off on November 30, 2026; Temperature / Tint pending |
 | 5A-B | Reductions and neighborhoods: Auto-Level, Highlights / Shadows (its Radius needs a halo) | Pending |
 | 5A-C | Native dialogs: Levels, Curves | Pending |
 | 5A-D | Comparison on a real photograph with Paint.NET 5.2, for every implemented adjustment | Pending; requested by the project owner |
 
 ## Algorithms of group A
 
-Derived on November 30, 2026 from 27 files that Paint.NET 5.2 (5.200.9810.35277) wrote from one source image. The 17 behind the five adjustments below are in `tests/fixtures/adjustments` (the `-pdn52` files, beside `source.png`), and the tests compare every pixel with them; the 10 of Hue / Saturation and Temperature / Tint join them with those adjustments. *L* is Rec. 601 luma, 0.299 R + 0.587 G + 0.114 B, unrounded. Results round ties to even, as Paint.NET does. Paint.NET computes in floating point on its graphics pipeline, so some pixels land one level apart; the tests allow that difference on the share of pixels measured.
+Derived on November 30, 2026 from 27 files at first that Paint.NET 5.2 (5.200.9810.35277) wrote from one source image. A second batch of 18 followed. The 30 behind the six adjustments below are in `tests/fixtures/adjustments` (the `-pdn52` files, beside `source.png`), and the tests compare every pixel with them; those of Temperature / Tint join them with that adjustment. *L* is Rec. 601 luma, 0.299 R + 0.587 G + 0.114 B, unrounded. Results round ties to even, as Paint.NET does, except the Brightness / Contrast shift, whose ties round down. Paint.NET computes in floating point on its graphics pipeline, so some pixels land one level apart; the tests allow that difference on the share of pixels measured. Hue / Saturation with one setting alone is the exception: see its row.
 
 | Adjustment | Algorithm | Difference from Paint.NET 5.2 |
 | --- | --- | --- |
 | Black and White | gray *L*, alpha and the color of transparent pixels kept | ≤ 1 level on 0.2% of pixels |
 | Sepia | G = *L*; R = 255 (*L*/255)^(1 − 0.4 t), B = 255 (*L*/255)^(1 + 0.4 t), *t* = intensity / 100; intensity 0 is Black and White, 50 the classic sepia | ≤ 1 level on 0.2–0.8% |
 | Posterize | per channel, *k* = ⌊x n / 256⌋ and output ⌊255 k / (n − 1)⌋; an unchecked channel is kept; Linked only moves the dialog's controls together, so `--param linked` changes nothing on the command line | exact |
-| Brightness / Contrast | one shift for the three channels: brightness adds; positive contrast *k* = 100 / (100 − c) shifts by ⌈(*L* − 128 + b) k + 128 − *L*⌉; negative *k* = (c + 100) / 100 shifts by ⌈(i − 128) k + 127.5⌉ − i + b with i = round(*L*); contrast 100 is black or white at round(*L*) + b < 128 | brightness and contrast 100 exact; contrast ≤ 1 level on 0.2–0.4% |
+| Brightness / Contrast | one shift for the three channels: the luma *L* is stretched about 127.5, by *k* = 100 / (100 − c) after adding the brightness for a positive contrast, by *k* = (c + 100) / 100 before adding it for a negative one; the shift is the stretched luma minus *L*, ties rounded down; contrast 100 is black or white at round(*L*) + b < 128 | brightness and contrast 100 exact; otherwise ≤ 1 level on 0.1–0.52%, measured with brightness and contrast together as well |
 | Exposure | each channel times 2^(value / 100) in linear sRGB; a fully transparent pixel becomes transparent black | exact at +200; ≤ 1 level on up to 1.2% |
+| Hue / Saturation | in floating point and in this order: the hue turns in HSL; the color blends toward white (lightness > 0) or black by lightness / 100; each channel's distance from the HSL lightness (max + min) / 2 is scaled by s / 100 up to 100 and by 1 + 3 (s − 100) / 100 above; a fully transparent pixel becomes transparent black | exact at hue −180 and with all three together (hue 30, saturation 150, lightness 20); ≤ 1 level with one setting alone, on 4.7–43% of pixels: that difference is systematic, not rounding noise, so this model is not exactly what Paint.NET does for one setting; the comparison on a real photograph (5A-D) looks at it again |
 
-Hue / Saturation and Temperature / Tint do not follow the 3.36 algorithms: saturation 0 gives the HSL lightness, and saturation 200 shifts the hue. They wait for their own analysis. Brightness and contrast together were measured only at 100 / 100.
+Temperature / Tint multiplies red and blue by gains on the encoded values, green unchanged, but temperature and tint do not combine as separate gains; it waits for its own analysis.
+
+### Brightness / Contrast refined
+
+The formula signed off with the first five adjustments rounded the luma and centered the stretch on 128 for a positive contrast; with brightness and contrast together it differed from Paint.NET on 12% and 22% of pixels. The refined formula above replaced it on November 30, 2026. On the source image, brightness alone and contrast 100 are unchanged; contrast 50 changes 64 pixels and contrast −50 changes 15, each by one level. Against Paint.NET:
+
+| Reference | Signed-off formula | Refined formula |
+| --- | --- | --- |
+| contrast 50 | 0.22% | 0.12% |
+| contrast −50 | 0.37% | 0.35% |
+| brightness 30, contrast 40 | 11.96% | 0.15% |
+| brightness −30, contrast −40 | 22.14% | 0.52% |
 
 ## Interface
 

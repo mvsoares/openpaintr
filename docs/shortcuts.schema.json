@@ -627,6 +627,9 @@
             "adjustments.exposure": {
               "$ref": "#/$defs/combinações"
             },
+            "adjustments.hue_saturation": {
+              "$ref": "#/$defs/combinações"
+            },
             "adjustments.invert_alpha": {
               "$ref": "#/$defs/combinações"
             },

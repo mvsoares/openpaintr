@@ -1454,6 +1454,7 @@ mod tests {
             ("adjustments.brightness_contrast", "Ctrl+Shift+T", None),
             ("adjustments.posterize", "Ctrl+Shift+P", None),
             ("adjustments.sepia", "Ctrl+Shift+E", None),
+            ("adjustments.hue_saturation", "Ctrl+Shift+U", Some("Ctrl+U")),
             ("adjustments.invert_alpha", "Ctrl+Alt+I", None),
         ] {
             assert_eq!(

@@ -262,6 +262,7 @@ mod tests {
                 "openpaintr.black_and_white",
                 "openpaintr.brightness_contrast",
                 "openpaintr.exposure",
+                "openpaintr.hue_saturation",
                 "openpaintr.invert_alpha",
                 "openpaintr.invert_colors",
                 "openpaintr.posterize",
