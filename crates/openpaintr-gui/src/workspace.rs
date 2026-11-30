@@ -1,7 +1,8 @@
 //! Open documents: their tabs, switching, reordering, closing, and shared history budget.
 
 use super::editor::{Editor, LayerNames};
-use super::file_actions::{new_document, pick_image_file};
+use super::file_actions::{image_request, new_document};
+use super::file_dialog::Purpose;
 use super::i18n::text as tr;
 use super::preview::PreviewState;
 use super::selection::{Combine, Point};
@@ -290,9 +291,8 @@ impl App {
         match action {
             Action::New => self.new_size = Some(DEFAULT_SIZE),
             Action::Open => {
-                if let Some(path) = pick_image_file(&self.formats, tr("open")) {
-                    self.open_path(ctx, path);
-                }
+                let request = image_request(&self.formats, tr("open"));
+                self.ask_for_file(ctx, Purpose::Open, request);
             }
             Action::CloseDocument | Action::CloseAll | Action::Close => {
                 self.request(ctx, action);

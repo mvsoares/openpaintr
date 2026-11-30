@@ -2,12 +2,13 @@
 
 use crate::colors::PaletteAction;
 use crate::file_actions::filter_patterns;
+use crate::file_dialog::{Purpose, Request};
 use crate::i18n::text as tr;
 use crate::theme::CARD_CORNER_RADIUS;
 use crate::{App, Tool, colors, i18n};
 use eframe::egui;
 use eframe::egui::pos2;
-use rfd::FileDialog;
+use std::path::{Path, PathBuf};
 
 impl App {
     pub(crate) fn color_dropdown_popup(
@@ -70,30 +71,40 @@ impl App {
 
         match palette_action {
             PaletteAction::SavePalette => {
-                if let Some(mut path) = FileDialog::new()
-                    .set_title(tr("save-file"))
-                    .add_filter(tr("paint-net-palette"), &filter_patterns(&["txt"]))
-                    .set_file_name(i18n::logical_text("palette-export-name"))
-                    .save_file()
-                {
-                    if path.extension().is_none() {
-                        path.set_extension("txt");
-                    }
-                    let res = self.palette.save_to(&path);
-                    self.report(res, tr("palette-saved"));
-                }
+                let name = i18n::logical_text("palette-export-name");
+                let request = palette_request(tr("save-file"), Some(name.to_owned()));
+                self.ask_for_file(ctx, Purpose::SavePalette, request);
             }
             PaletteAction::LoadPalette => {
-                if let Some(path) = FileDialog::new()
-                    .set_title(tr("load-file"))
-                    .add_filter(tr("paint-net-palette"), &filter_patterns(&["txt"]))
-                    .pick_file()
-                {
-                    let res = self.palette.load_from(&path);
-                    self.report(res, tr("palette-loaded"));
-                }
+                let request = palette_request(tr("load-file"), None);
+                self.ask_for_file(ctx, Purpose::LoadPalette, request);
             }
             PaletteAction::None => {}
         }
+    }
+
+    /// Writes the palette to the file chosen, with its extension if it has none.
+    pub(crate) fn save_palette(&mut self, mut path: PathBuf) {
+        if path.extension().is_none() {
+            path.set_extension("txt");
+        }
+        let result = self.palette.save_to(&path);
+        self.report(result, tr("palette-saved"));
+    }
+
+    pub(crate) fn load_palette(&mut self, path: &Path) {
+        let result = self.palette.load_from(path);
+        self.report(result, tr("palette-loaded"));
+    }
+}
+
+fn palette_request(title: &str, save_name: Option<String>) -> Request {
+    Request {
+        title: title.to_owned(),
+        filters: vec![(
+            tr("paint-net-palette").to_owned(),
+            filter_patterns(&["txt"]),
+        )],
+        save_name,
     }
 }

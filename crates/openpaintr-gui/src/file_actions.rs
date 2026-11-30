@@ -1,6 +1,7 @@
 //! Opening, importing, saving, and exporting files.
 
 use super::dialogs::SaveOptionsDialog;
+use super::file_dialog::{Purpose, Request};
 use super::i18n::text as tr;
 use super::widgets::max_texture_side;
 use super::workspace::DocumentTab;
@@ -10,7 +11,6 @@ use openpaintr_codecs::{Codec, Loss, Options, Registry, keeps, unsupported_forma
 use openpaintr_core::{Document, Pixel};
 pub(super) use openpaintr_engine::files::has_extension;
 use openpaintr_engine::files::{self, Opened, SaveFormat};
-use rfd::FileDialog;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -57,14 +57,16 @@ pub(super) fn filter_patterns(extensions: &[&str]) -> Vec<String> {
     extensions.iter().map(any_case).collect()
 }
 
-pub(super) fn pick_image_file(formats: &Registry, title: &str) -> Option<PathBuf> {
-    open_filters(formats)
-        .into_iter()
-        .fold(
-            FileDialog::new().set_title(title),
-            |dialog, (label, extensions)| dialog.add_filter(label, &filter_patterns(&extensions)),
-        )
-        .pick_file()
+/// The dialog that asks for an image to open.
+pub(super) fn image_request(formats: &Registry, title: &str) -> Request {
+    Request {
+        title: title.to_owned(),
+        filters: open_filters(formats)
+            .into_iter()
+            .map(|(label, extensions)| (label.to_owned(), filter_patterns(&extensions)))
+            .collect(),
+        save_name: None,
+    }
 }
 
 /// The path to save to, from the one chosen in a dialog for files ending in one
@@ -231,7 +233,22 @@ impl App {
         self.report(Ok(()), tr(key));
     }
 
-    /// Asks where to save for `aim`, and opens the options of the chosen format.
+    /// The formats offered for `aim` in the active document, the one to propose
+    /// first.
+    fn offered_for<'a>(&self, formats: &'a Registry, aim: SaveAim) -> Vec<&'a dyn Codec> {
+        let mut offered = offered_formats(formats, aim);
+        // The format of the document's file is proposed again.
+        if aim == SaveAim::SaveAs
+            && let Some(path) = &self.tab().project_path
+            && let Some(current) = named_format(formats, path)
+        {
+            let id = current.format().id;
+            offered.sort_by_key(|codec| codec.format().id != id);
+        }
+        offered
+    }
+
+    /// Asks where to save for `aim`; the options of the chosen format follow.
     pub(super) fn prompt_save_options(&mut self, ctx: &egui::Context, aim: SaveAim) {
         let title = match aim {
             SaveAim::Export => tr("export-image"),
@@ -243,32 +260,39 @@ impl App {
             .unwrap_or_else(|| self.tab().title())
             .to_owned();
         let formats = Arc::clone(&self.formats);
-        let mut offered = offered_formats(&formats, aim);
-        // The format of the document's file is proposed again.
-        if aim == SaveAim::SaveAs
-            && let Some(path) = &self.tab().project_path
-            && let Some(current) = named_format(&formats, path)
-        {
-            let id = current.format().id;
-            offered.sort_by_key(|codec| codec.format().id != id);
-        }
+        let offered = self.offered_for(&formats, aim);
+        let Some(first) = offered
+            .iter()
+            .find_map(|codec| codec.format().extensions.first())
+        else {
+            self.report(Err(unsupported_format()), "");
+            return;
+        };
+        let filters = offered
+            .iter()
+            .map(|codec| {
+                let format = codec.format();
+                let label = tr(format.name_key).to_owned();
+                (label, filter_patterns(format.extensions))
+            })
+            .collect();
+        let request = Request {
+            title: title.to_owned(),
+            filters,
+            save_name: Some(format!("{base}.{first}")),
+        };
+        self.ask_for_file(ctx, Purpose::Save(aim), request);
+    }
+
+    /// Opens the options of the format that the name of the chosen `path` asks
+    /// for.
+    pub(super) fn save_path_chosen(&mut self, ctx: &egui::Context, aim: SaveAim, path: PathBuf) {
+        let formats = Arc::clone(&self.formats);
+        let offered = self.offered_for(&formats, aim);
         let extensions: Vec<_> = offered
             .iter()
             .flat_map(|codec| codec.format().extensions.iter().copied())
             .collect();
-        let Some(first) = extensions.first() else {
-            self.report(Err(unsupported_format()), "");
-            return;
-        };
-        let dialog = offered
-            .iter()
-            .fold(FileDialog::new().set_title(title), |dialog, codec| {
-                let format = codec.format();
-                dialog.add_filter(tr(format.name_key), &filter_patterns(format.extensions))
-            });
-        let Some(path) = dialog.set_file_name(format!("{base}.{first}")).save_file() else {
-            return;
-        };
         let chosen = chosen_save_path(path, &extensions).and_then(|(path, needs_confirm)| {
             let codec = offered.iter().find(|codec| {
                 let own = codec.format().extensions;
@@ -354,9 +378,8 @@ impl App {
     }
 
     pub(super) fn import_layer_from_file(&mut self, ctx: &egui::Context) {
-        if let Some(path) = pick_image_file(&self.formats, tr("import-layer-file")) {
-            self.import_layer(ctx, &path);
-        }
+        let request = image_request(&self.formats, tr("import-layer-file"));
+        self.ask_for_file(ctx, Purpose::ImportLayer, request);
     }
 
     pub(super) fn import_layer(&mut self, ctx: &egui::Context, path: &Path) {

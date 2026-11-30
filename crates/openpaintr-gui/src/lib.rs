@@ -12,6 +12,7 @@ mod commands;
 mod credits;
 mod dialogs;
 mod file_actions;
+mod file_dialog;
 mod flash;
 mod geometry_dialogs;
 mod history_budget;
@@ -241,6 +242,9 @@ struct App {
     /// The file formats that open and save.
     formats: Arc<Registry>,
     layer_dialog: Option<LayerPropertiesDialog>,
+    /// Shows the system's file dialogs.
+    show_file_dialog: file_dialog::Show,
+    file_dialog: Option<file_dialog::Pending>,
     palette: ColorPalette,
     colors_open: bool,
     history_open: bool,
@@ -296,6 +300,8 @@ impl App {
             save_dialog: None,
             formats: Arc::new(Registry::builtin()),
             layer_dialog: None,
+            show_file_dialog: file_dialog::system(),
+            file_dialog: None,
             palette: ColorPalette::new(DEFAULT_PRIMARY, DEFAULT_SECONDARY),
             colors_open: false,
             history_open: true,
@@ -529,6 +535,7 @@ impl App {
 
     fn has_modal_open(&self) -> bool {
         self.pending_close.is_some()
+            || self.file_dialog.is_some()
             || self.new_size.is_some()
             || self.size_dialog.is_some()
             || self.save_dialog.is_some()
@@ -576,6 +583,7 @@ impl App {
     }
 
     fn localized_frame(&mut self, ctx: &egui::Context) {
+        self.poll_file_dialog(ctx);
         if let Some(error) = self.palette.take_save_error() {
             self.show_error(i18n::format("palette-save-error", &[&error]));
         }
@@ -594,7 +602,10 @@ impl App {
         }
         if ctx.input(|input| input.viewport().close_requested()) && !self.allow_close {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.request(ctx, Action::Close);
+            // The document of an open file dialog stays.
+            if self.file_dialog.is_none() {
+                self.request(ctx, Action::Close);
+            }
         }
         let mut handled_session_key = false;
         let escape = !self.has_modal_open()
@@ -1025,6 +1036,7 @@ impl App {
         self.color_dropdown_popup(ctx, ribbon);
         self.dialogs(ctx);
         self.geometry_dialogs(ctx);
+        self.file_dialog_modal(ctx);
         if self.credits_open {
             self.credits_open = credits::show(ctx);
         }

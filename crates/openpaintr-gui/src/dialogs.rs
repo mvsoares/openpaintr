@@ -550,7 +550,7 @@ impl App {
                 if saved {
                     self.pending_close = None;
                     self.advance_close_flow(ctx, scope, tab_index);
-                } else if self.save_dialog.is_some()
+                } else if (self.save_dialog.is_some() || self.file_dialog.is_some())
                     && let Some(p) = &mut self.pending_close
                 {
                     p.waiting_save_dialog = true;
