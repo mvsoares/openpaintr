@@ -1,6 +1,6 @@
 # OpenPaintR Roadmap
 
-**Status** — Approved on November 25, 2026. Last updated on November 28, 2026.
+**Status** — Approved on November 25, 2026. Last updated on November 30, 2026.
 
 The first GitHub publication uses **OpenPaintR** as the project name and `openpaintr` as the executable. Phases 1 and 2 are complete. Phase 3 tools are implemented. Color profiles, broader format support, desktop integration, and performance are next in phase 4, followed in phase 5 by the operation registry, the adjustments, the plugin infrastructure, and the effects. [GitHub repository](https://github.com/pateixei/openpaintr)
 
@@ -113,7 +113,7 @@ By the project owner's decision, **Common formats** comes before **Color and met
 - [x] **Common formats.** Complete PNG options and the read/write matrix for JPEG, BMP/DIB/RLE, GIF, TGA, and TIFF. Test palettes, transparency, quality, compression, and metadata where supported. Define handling for animated formats, including GIF and APNG. Credit the libraries, fonts, and licenses in an **About** window ([approved design](common-formats-design.md)). Offer every format in **Save As**, protecting what a file does not keep.
 - [ ] **Color and metadata.** Add Color Profile to the Image menu with assignment and conversion for sRGB, Adobe RGB, Display P3, ProPhoto RGB, and imported ICC/ICM profiles. Preserve profiles, print resolution, and metadata in formats that support them. Cover PNG text, EXIF orientation, and CICP. Evaluate HDR-to-SDR conversion on import for relevant codecs. No information in a file is removed ([approved design](color-metadata-design.md)).
 - [ ] **Saving: responsive file dialogs, format choice, and layer alert.** Requested by the project owner and approved on November 29, 2026; starts after step 2 of **Color and metadata** is signed off.
-  - *Responsive file dialogs.* Fix the [known bug](#known-bugs): no file dialog is awaited on the interface's thread. This covers opening, importing, saving, exporting, and the palette dialogs. While a dialog is open, the document it was opened for cannot be changed or closed, and a second dialog cannot be opened. Do this first.
+  - *Responsive file dialogs.* Done and signed off by the project owner on November 30, 2026. Fix the [known bug](#known-bugs): no file dialog is awaited on the interface's thread. This covers opening, importing, saving, exporting, and the palette dialogs. While a dialog is open, the document it was opened for cannot be changed or closed, and a second dialog cannot be opened. Do this first.
   - *Format in the options dialog.* The system file dialog does not tell the program when its filter changes, so it offers a single filter of supported formats, used for the name and folder. The save options dialog gains a **Format** choice that changes the extension of the shown path at once, with the options and losses. An extension typed in the name chooses the initial format. A new name that exists asks to confirm replacing it.
   - *Layer alert.* In **Save** and **Save As**, saving a document of more than one layer in a format without layers asks first: **Save as Paint.NET file** (same name, `.pdn`, confirming a replacement), **Continue** (the document stays unsaved), or **Cancel**. **Export** shows no alert.
 
@@ -489,14 +489,14 @@ Expose the editing engine to AI agents as a local [Model Context Protocol](https
 
   **Acceptance criteria** — After a session that changes focus several times and copies and pastes images and files, closing prints no warning, and pasting works as before. *Crates:* `gui`. *Rules:* A5, B3.
 
-- [ ] **The program stops responding while a file dialog is open.** Reported by the project owner on November 29, 2026.
+- [x] **The program stops responding while a file dialog is open.** Reported by the project owner on November 29, 2026.
   - *Steps:* open the save dialog and browse folders.
   - *Observed:* the program stopped responding, and GNOME offered to wait or to force it to close.
   - *Recovery:* after closing the dialog, the program went on normally.
   - *Environment:* Ubuntu 26.04, GNOME on Wayland.
   - *Cause (from reading the code, not reproduced in a test):* the interface calls the synchronous `rfd::FileDialog` on its own thread, so no window event is answered until the dialog closes. Saving and exporting (`file_actions.rs`), opening and importing (`pick_image_file`), and loading and saving palettes (`panels/color_popup.rs`) all do this.
-  - *Fix, awaiting the project owner's tests:* every file dialog is awaited on a thread of its own (`openpaintr-gui/src/file_dialog.rs`). Meanwhile an invisible layer keeps the documents as they are, with no message, as the project owner asked; a second dialog does not open, and a request to close the window is ignored.
-  - *Evidence:* headless tests answer the dialogs in place of the desktop. That GNOME no longer reports the program as unresponsive has **not been checked**.
+  - *Fix, signed off by the project owner on November 30, 2026:* every file dialog is awaited on a thread of its own (`openpaintr-gui/src/file_dialog.rs`). Meanwhile an invisible layer keeps the documents as they are, with no message, as the project owner asked; a second dialog does not open, and a request to close the window is ignored.
+  - *Evidence:* headless tests answer the dialogs in place of the desktop. The project owner tested the build on the desktop and confirmed the program no longer stops responding.
 
   Planned with **Saving: responsive file dialogs, format choice, and layer alert** in phase 4.
 
