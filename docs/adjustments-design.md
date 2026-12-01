@@ -47,7 +47,7 @@ Photoshop equivalents: Levels Ctrl+L, Curves Ctrl+M, Hue/Saturation Ctrl+U, Inve
 | 3 | Interface: menus, shortcuts, Repeat, the schema dialog, and previews as a session ([details](#interface)) | Signed off on November 30, 2026 |
 | 4 | Command line: `operations` lists the entries and their parameters, and `apply` runs one on every layer or on one, through `operations::apply_to_document` | Signed off on November 30, 2026 |
 | 5A-A | Pixel mappings: Black and White, Sepia, Posterize, Brightness / Contrast, Exposure, Hue / Saturation ([algorithms](#algorithms-of-group-a)); Temperature / Tint | Signed off on November 30, 2026: the seven, with the refined Brightness / Contrast and the truncated blend at selection edges |
-| 5A-B | Reductions and neighborhoods: Auto-Level, Highlights / Shadows (its Radius needs a halo) | Pending |
+| 5A-B | Reductions and neighborhoods: [Auto-Level](#auto-level), Highlights / Shadows (its Radius needs a halo) | Auto-Level signed off on December 1, 2026; Highlights / Shadows pending |
 | 5A-C | Native dialogs: Levels, Curves | Pending |
 | 5A-D | Comparison on a real photograph with Paint.NET 5.2, for every implemented adjustment | Pending; requested by the project owner |
 
@@ -100,6 +100,14 @@ A first run of the roadmap's real-photograph comparison, made on November 30, 20
 
 The formula signed off with the first adjustments, *k* = ⌊x n / 256⌋, matched the references it was derived from (2, 4, 8, 16, 32, and 64 levels) but not 7 levels: on an image of all combinations of 64 levels per channel (`cube.png`), it differed from Paint.NET 5.2 on 13% of the pixels, by up to 123. The formula above, signed off by the project owner on December 1, 2026, matches every Posterize reference exactly. The 7-level reference has a 3 × 3 mark that the trial painted by mistake, which its test skips.
 
+## Auto-Level
+
+Derived on December 1, 2026 from the fourth batch. Per channel: *low* and *high* are the first values that more than 0.5% and 99.5% of the pixels reach; *mean* is their unrounded mean; gamma = ln 0.5 / ln((mean − low) / (high − low)), held to 0.1..10, or 1 when the mean is not between the limits; values below *low* become 0, from *high* up 255, and between them 255 ((x − low) / (high − low))^gamma, ties to even. Alpha is kept. The histogram is the host's reduction, over every pixel the selection covers at all.
+
+Against Paint.NET 5.2 it is exact on the images of all colors and of translucent pixels, and one level apart on about 0.2% of the photograph, with and without the elliptical selection. The test keeps the photograph's histograms and the values Paint.NET gave them (`auto-level-pdn52.txt`) instead of the picture. Not confirmed: whether translucent pixels weigh less in the histogram (the translucent reference cannot tell), and a channel with a single value between its limits, which is left as it is.
+
+The reduction now receives the selection's coverage of each tile, a change to the signed-off draft contract that the project owner approved with Auto-Level on December 1, 2026: `reduce-tile` takes `coverage: option<list<u8>>`.
+
 ## Fourth batch of references
 
 110 settings collected from Paint.NET 5.2 (5.200.9810.35277) on November 30 and December 1, 2026, on three inputs: all combinations of 64 levels per channel (`cube.png`), translucent pixels at every alpha (`alpha.png`), and the Kodak photograph. 105 were saved: Gamma 2.00 was corrected by the dialog to 2.02, and the four Curves settings could not be entered exactly. The files are kept outside the repository, in the project owner's exchange folder (`lote4`). The trial painted a 3 × 3 mark at (386–388, 264–266) into 43 of the `cube.png` results; every difference beyond one level in those files lies in it.
@@ -121,7 +129,7 @@ The 84 settings of the finished adjustments, compared with OpenPaintR (with the 
 
 By the project owner's decision of December 1, 2026, the translucent edge and the remaining one-level differences are looked at again in the comparison on a real photograph (5A-D).
 
-The references for Auto-Level, Highlights / Shadows, and Levels (22 settings, 21 saved) await those adjustments. Auto-Level and the Levels dialog's Auto button wrote identical files for the photograph.
+The references for Auto-Level, Highlights / Shadows, and Levels are 22 settings, 21 saved; those for Highlights / Shadows and Levels await those adjustments. Auto-Level and the Levels dialog's Auto button wrote identical files for the photograph.
 
 ## Interface
 

@@ -114,11 +114,14 @@ pub trait Operation: Send + Sync {
 /// A reduction runs over every tile, then once over the tiles' results. Its
 /// results are opaque bytes, so that every provider passes through the same host.
 pub trait Reduction: Send + Sync {
+    /// `coverage` holds the selection's coverage of each pixel of the tile's
+    /// output area, row by row, or is `None` without a selection.
     fn reduce_tile(
         &self,
         ctx: &OperationContext,
         params: &ParamBag,
         src: &TileView<'_>,
+        coverage: Option<&[u8]>,
     ) -> io::Result<Vec<u8>>;
 
     fn finish(
@@ -259,6 +262,7 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "openpaintr.auto_level",
                 "openpaintr.black_and_white",
                 "openpaintr.brightness_contrast",
                 "openpaintr.exposure",

@@ -67,6 +67,7 @@ world operation-plugin {
         params: list<param-entry>,
         region: tile-region,
         src-pixels: list<u8>,
+        coverage: option<list<u8>>,
     ) -> result<list<u8>, string>;
     export finish-reduction: func(
         ctx: operation-context,

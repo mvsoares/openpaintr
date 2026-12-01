@@ -114,7 +114,7 @@ When IDs collide, a newer SemVer package in the user directory can override an o
 
 ## 4. ABI and WIT contract (`rustpdn:plugin@1.0.0`)
 
-> **Status** — Revised from the [Invert Colors prototype](#75-invert-colors-prototype) and signed off by the project owner on November 30, 2026. The plugin engine item adds the GPU passes of [section 5.2](#52-gpu-pipeline-with-wgsl-shaders-gpupasses) to `render-plan` as a list that is empty for CPU-only entries, and freezes `rustpdn:plugin@1.0.0` when it ships.
+> **Status** — Revised from the [Invert Colors prototype](#75-invert-colors-prototype) and signed off by the project owner on November 30, 2026. The plugin engine item adds the GPU passes of [section 5.2](#52-gpu-pipeline-with-wgsl-shaders-gpupasses) to `render-plan` as a list that is empty for CPU-only entries, and freezes `rustpdn:plugin@1.0.0` when it ships. With Auto-Level, the owner approved on December 1, 2026 passing the selection coverage to `reduce-tile`.
 
 The boundary between the host and `plugin.wasm` uses value types and linear buffers for WIT and Component Model compatibility and a stable binary representation. The same contract is in [`prototypes/operation-registry/wit/operation.wit`](../prototypes/operation-registry/wit/operation.wit).
 
@@ -186,6 +186,7 @@ world operation-plugin {
         params: list<param-entry>,
         region: tile-region,
         src-pixels: list<u8>,
+        coverage: option<list<u8>>,
     ) -> result<list<u8>, string>;
     export finish-reduction: func(
         ctx: operation-context,
@@ -416,8 +417,10 @@ pub trait Operation: Send + Sync {
 }
 
 pub trait Reduction: Send + Sync {
-    fn reduce_tile(&self, ctx: &OperationContext, params: &ParamBag, region: TileRegion, src: TileView<'_>)
-        -> Result<PartialReduction, Diagnostic>;
+    /// `coverage`: one byte per pixel of the tile's output area, row by row,
+    /// without the halo; `None` without a selection.
+    fn reduce_tile(&self, ctx: &OperationContext, params: &ParamBag, region: TileRegion, src: TileView<'_>,
+        coverage: Option<&[u8]>) -> Result<PartialReduction, Diagnostic>;
     fn finish_reduction(&self, ctx: &OperationContext, params: &ParamBag, partials: Vec<PartialReduction>)
         -> Result<ReductionResult, Diagnostic>;
 }
@@ -428,7 +431,7 @@ pub trait OperationProvider {
 }
 ```
 
-`PartialReduction` and `ReductionResult` are opaque bytes, so a Wasm entry and a native entry pass through the same host code.
+`PartialReduction` and `ReductionResult` are opaque bytes, so a Wasm entry and a native entry pass through the same host code. A reduction receives the selection's coverage of each tile, in the WIT as `coverage`: one byte per pixel of the output area, row by row, without the halo, and absent without a selection.
 
 ### 7.2. Registration and menus
 

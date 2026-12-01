@@ -345,6 +345,7 @@ fn the_adjustments_menu_lists_the_native_adjustments_in_order() {
     click_text(&mut driver, tr("adjustments"));
     let output = driver.step();
     let labels = [
+        tr("auto-level").to_owned(),
         tr("black-and-white").to_owned(),
         format!("{}…", tr("brightness-contrast")),
         format!("{}…", tr("exposure")),

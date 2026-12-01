@@ -3,6 +3,7 @@
 //! The design is in `docs/plugin-architecture.md`, section 7.
 
 pub mod adjustments;
+pub mod auto_level;
 pub mod host;
 pub mod native;
 pub mod registry;

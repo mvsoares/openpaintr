@@ -7,6 +7,7 @@ use openpaintr_core::Pixel;
 
 use super::{
     adjustments,
+    auto_level::AutoLevel,
     host::{OperationContext, TileView},
     registry::{
         DefaultShortcuts, DialogKind, NATIVE_PREFIX, Operation, OperationDescriptor, OperationId,
@@ -21,6 +22,16 @@ pub struct Adjustments;
 impl OperationProvider for Adjustments {
     fn entries(&self) -> Vec<Arc<dyn Operation>> {
         vec![
+            Arc::new(AutoLevel {
+                descriptor: Info::direct(
+                    "auto_level",
+                    "auto-level",
+                    ["Ctrl+Shift+L"],
+                    ["Ctrl+Shift+L"],
+                )
+                .descriptor(),
+                schema: UiSchema::default(),
+            }),
             Arc::new(Adjustment::new(
                 Info::direct(
                     "black_and_white",

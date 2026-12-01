@@ -36,6 +36,7 @@ impl Guest for InvertColors {
         _: Vec<ParamEntry>,
         _: TileRegion,
         _: Vec<u8>,
+        _: Option<Vec<u8>>,
     ) -> Result<Vec<u8>, String> {
         Err("no reduction".into())
     }

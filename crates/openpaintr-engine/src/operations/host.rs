@@ -130,6 +130,7 @@ pub fn prepare<'a>(
     ctx: OperationContext,
     params: &ParamBag,
     source: &[Pixel],
+    selection: Option<&Selection>,
     cancel: &CancelToken,
 ) -> io::Result<Prepared<'a>> {
     check_size(ctx.size, source.len())?;
@@ -143,6 +144,7 @@ pub fn prepare<'a>(
         (Some(reduction), Some(area)) => {
             let mut partials = Vec::new();
             let mut input = Vec::new();
+            let mut coverage = Vec::new();
             for (origin, size) in tiles(area) {
                 cancel.check()?;
                 read_tile(source, ctx.size, origin, size, plan, &mut input)?;
@@ -152,7 +154,16 @@ pub fn prepare<'a>(
                     halo: plan.halo,
                     pixels: &input,
                 };
-                partials.push(reduction.reduce_tile(&ctx, &params, &view)?);
+                coverage.clear();
+                if let Some(selection) = selection {
+                    for y in origin.1..origin.1 + size.1 {
+                        coverage.extend(
+                            (origin.0..origin.0 + size.0).map(|x| selection.coverage_u8((x, y))),
+                        );
+                    }
+                }
+                let coverage = selection.map(|_| coverage.as_slice());
+                partials.push(reduction.reduce_tile(&ctx, &params, &view, coverage)?);
             }
             Some(reduction.finish(&ctx, &params, partials)?)
         }
@@ -280,7 +291,7 @@ pub fn apply(
     selection: Option<&Selection>,
     cancel: &CancelToken,
 ) -> io::Result<Vec<Pixel>> {
-    let prepared = prepare(operation, ctx, params, source, cancel)?;
+    let prepared = prepare(operation, ctx, params, source, selection, cancel)?;
     let mut out = try_vec_filled(source.len(), Pixel::default())?;
     out.copy_from_slice(source);
     if let Some(area) = prepared.ctx.area() {
@@ -535,6 +546,7 @@ mod tests {
             _: &OperationContext,
             _: &ParamBag,
             src: &TileView<'_>,
+            _: Option<&[u8]>,
         ) -> io::Result<Vec<u8>> {
             Ok(vec![u8::from(src.size.0 > 0)])
         }
@@ -760,7 +772,14 @@ mod tests {
         let source = gradient(size);
         let operation = Neighbors::new(BorderMode::Clamp);
         let cancel = CancelToken::default();
-        let prepared = prepare(&operation, ctx(size), &ParamBag::new(), &source, &cancel)?;
+        let prepared = prepare(
+            &operation,
+            ctx(size),
+            &ParamBag::new(),
+            &source,
+            None,
+            &cancel,
+        )?;
         let mut out = source.clone();
         prepared.render(&source, None, ((300, 10), (310, 20)), &mut out, &cancel)?;
         for (index, (after, before)) in out.iter().zip(&source).enumerate() {

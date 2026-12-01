@@ -618,6 +618,9 @@
             "effects.repeat": {
               "$ref": "#/$defs/combinações"
             },
+            "adjustments.auto_level": {
+              "$ref": "#/$defs/combinações"
+            },
             "adjustments.black_and_white": {
               "$ref": "#/$defs/combinações"
             },

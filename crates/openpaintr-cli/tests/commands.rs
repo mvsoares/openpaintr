@@ -588,7 +588,8 @@ fn operations_lists_each_entry_and_its_parameters() {
     assert!(entries.add(&entry, operations::Origin::External).is_empty());
     assert_eq!(
         operation_list(&entries),
-        "openpaintr.black_and_white (adjustment)\n\
+        "openpaintr.auto_level (adjustment)\n\
+         openpaintr.black_and_white (adjustment)\n\
          openpaintr.brightness_contrast (adjustment)\n\
          \x20 --param brightness=<-100 to 100> [default: 0]\n\
          \x20 --param contrast=<-100 to 100> [default: 0]\n\
