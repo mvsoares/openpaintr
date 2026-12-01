@@ -59,7 +59,7 @@ Derived on November 30, 2026 from 27 files at first that Paint.NET 5.2 (5.200.98
 | --- | --- | --- |
 | Black and White | gray *L*, alpha and the color of transparent pixels kept | ≤ 1 level on 0.2% of pixels |
 | Sepia | G = *L*; R = 255 (*L*/255)^(1 − 0.4 t), B = 255 (*L*/255)^(1 + 0.4 t), *t* = intensity / 100; intensity 0 is Black and White, 50 the classic sepia | ≤ 1 level on 0.2–0.8% |
-| Posterize | per channel, *k* = ⌊x n / 256⌋ and output ⌊255 k / (n − 1)⌋; an unchecked channel is kept; Linked only moves the dialog's controls together, so `--param linked` changes nothing on the command line | exact |
+| Posterize | per channel, *k* = max(0, ⌊(x n − 1) / 255⌋) and output ⌊255 k / (n − 1)⌋, so a value on the edge between two steps stays in the lower one; an unchecked channel is kept; Linked only moves the dialog's controls together, so `--param linked` changes nothing on the command line | exact at 2, 3, 4, 5, 7, 8, 16, 32, and 64 levels |
 | Brightness / Contrast | one shift for the three channels: the luma *L* is stretched about 127.5, by *k* = 100 / (100 − c) after adding the brightness for a positive contrast, by *k* = (c + 100) / 100 before adding it for a negative one; the shift is the stretched luma minus *L*, ties rounded down; contrast 100 is black or white at round(*L*) + b < 128 | brightness and contrast 100 exact; otherwise ≤ 1 level on 0.1–0.52%, measured with brightness and contrast together as well |
 | Exposure | each channel times 2^(value / 100) in linear sRGB; a fully transparent pixel becomes transparent black | exact at +200; ≤ 1 level on up to 1.2% |
 | Hue / Saturation | in floating point and in this order: the hue turns in HSL; the color blends toward white (lightness > 0) or black by lightness / 100; each channel's distance from the HSL lightness (max + min) / 2 is scaled by s / 100 up to 100 and by 1 + 3 (s − 100) / 100 above; a fully transparent pixel becomes transparent black | exact at hue −180 and with all three together (hue 30, saturation 150, lightness 20); ≤ 1 level with one setting alone, on 4.7–43% of pixels: that difference is systematic, not rounding noise, so this model is not exactly what Paint.NET does for one setting; the comparison on a real photograph (5A-D) looks at it again |
@@ -95,6 +95,33 @@ A first run of the roadmap's real-photograph comparison, made on November 30, 20
 | Temperature / Tint (40, −20) and (−70, 60) | **24.8% and 34.0%** | 16% |
 
 **Under an antialiased ellipse** (Hue / Saturation combined, Posterize mixed, Brightness / Contrast 20 and 30; 80,401 full and 916 partial pixels), pixels outside the selection are identical and pixels inside differ as without a selection (0.64%, 0%, 0.30%). The first run found 55–85% of the edge pixels one level apart, two on 0.2% of them: the host rounded the blend, and Paint.NET truncates it. After the host truncates, the edge is exact for Posterize and for Brightness / Contrast and differs on 0.4% of its pixels, by one level, for Hue / Saturation, as inside. A 160 × 120 crop of the photograph, its mask, and Paint.NET's posterized result are a test (`selection-*` in `tests/fixtures/adjustments`; Kodak released the suite for unrestricted use). These references have opaque pixels only, so the blend of translucent pixels is not confirmed.
+
+### Posterize corrected
+
+The formula signed off with the first adjustments, *k* = ⌊x n / 256⌋, matched the references it was derived from (2, 4, 8, 16, 32, and 64 levels) but not 7 levels: on an image of all combinations of 64 levels per channel (`cube.png`), it differed from Paint.NET 5.2 on 13% of the pixels, by up to 123. The formula above, signed off by the project owner on December 1, 2026, matches every Posterize reference exactly. The 7-level reference has a 3 × 3 mark that the trial painted by mistake, which its test skips.
+
+## Fourth batch of references
+
+110 settings collected from Paint.NET 5.2 (5.200.9810.35277) on November 30 and December 1, 2026, on three inputs: all combinations of 64 levels per channel (`cube.png`), translucent pixels at every alpha (`alpha.png`), and the Kodak photograph. 105 were saved: Gamma 2.00 was corrected by the dialog to 2.02, and the four Curves settings could not be entered exactly. The files are kept outside the repository, in the project owner's exchange folder (`lote4`). The trial painted a 3 × 3 mark at (386–388, 264–266) into 43 of the `cube.png` results; every difference beyond one level in those files lies in it.
+
+The 84 settings of the finished adjustments, compared with OpenPaintR (with the corrected Posterize), leaving the mark aside:
+
+| Input | Adjustment | Pixels that differ, all by one level |
+| --- | --- | --- |
+| cube | Invert Colors; Posterize | 0% |
+| cube | Black and White; Sepia (3) | 0.34%; 0.91–0.96% |
+| cube | Brightness / Contrast (10) | 0–0.53% |
+| cube | Exposure (8) | 0%, and 4.6% at −80 |
+| cube | Hue / Saturation (20) | up to 39% |
+| cube | Temperature / Tint (14) | 1.6–34% |
+| alpha | the nine adjustments | 0%, but Brightness / Contrast 0.8% and Temperature / Tint 20% |
+| photo, ellipse | Invert Colors, Invert Alpha, Exposure, Temperature / Tint | 0–5.1% |
+
+**Open: translucent pixels at a soft selection edge.** On `alpha.png` under the ellipse, pixels differ by up to 7 levels (more than one level on 0.18% of the image for Invert Colors, less for the others). They have alpha near 20–24, and Paint.NET's values are those of a blend in 8-bit premultiplied color, divided back by the alpha; no rounding of that blend tried so far reproduces them all. Opaque edges match as described above.
+
+By the project owner's decision of December 1, 2026, the translucent edge and the remaining one-level differences are looked at again in the comparison on a real photograph (5A-D).
+
+The references for Auto-Level, Highlights / Shadows, and Levels (22 settings, 21 saved) await those adjustments. Auto-Level and the Levels dialog's Auto button wrote identical files for the photograph.
 
 ## Interface
 

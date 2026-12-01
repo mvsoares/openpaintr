@@ -51,7 +51,8 @@ pub fn posterize_table(levels: u32) -> [u8; 256] {
     let levels = levels.clamp(2, 256);
     let mut table = [0; 256];
     for (value, out) in table.iter_mut().enumerate() {
-        let step = value as u32 * levels / 256;
+        // A value on the edge between two steps stays in the lower one.
+        let step = (value as u32 * levels).saturating_sub(1) / 255;
         *out = (255 * step / (levels - 1)) as u8;
     }
     table
@@ -441,6 +442,30 @@ mod tests {
                 ])
             },
         );
+    }
+
+    /// Every combination of 64 levels of the three channels, with numbers of
+    /// levels whose steps fall between those of powers of two.
+    #[test]
+    fn posterize_matches_paint_net_at_uneven_numbers_of_levels() {
+        let source = fixture("cube.png");
+        for (levels, name) in [
+            (3, "posterize-3-cube-pdn52.png"),
+            (7, "posterize-7-cube-pdn52.png"),
+        ] {
+            let table = posterize_table(levels);
+            let expected = fixture(name);
+            assert_eq!(expected.len(), source.len(), "{name}: size");
+            for (index, (pixel, want)) in source.iter().zip(&expected).enumerate() {
+                // The 7-level file has a stray mark that the trial painted.
+                let (x, y) = (index % 512, index / 512);
+                if levels == 7 && (386..=388).contains(&x) && (264..=266).contains(&y) {
+                    continue;
+                }
+                let got = Pixel(pixel.0.map(|v| table[usize::from(v)]));
+                assert_eq!(got, *want, "{name}: pixel ({x}, {y}) {pixel:?}");
+            }
+        }
     }
 
     #[test]
