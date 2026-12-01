@@ -35,7 +35,7 @@ Photoshop equivalents: Levels Ctrl+L, Curves Ctrl+M, Hue/Saturation Ctrl+U, Inve
 ## Decisions
 
 - Adjustments work on the stored 8-bit values of the active layer, whatever its color profile, as in Paint.NET. They do not depend on step 3 of [Color and metadata](color-metadata-design.md).
-- A result reaches the layer through the selection's coverage. Where coverage is full, or without a selection, the adjusted pixel is written exactly, so that the color under a transparent pixel survives (Invert Alpha twice restores the layer). Where it is partial, each pixel is interpolated between its original and adjusted values with premultiplied alpha (`tolerance::blend_covered` in Overwrite mode). Paint.NET 5.2 reference images will confirm or correct the partial case.
+- A result reaches the layer through the selection's coverage. Where coverage is full, or without a selection, the adjusted pixel is written exactly, so that the color under a transparent pixel survives (Invert Alpha twice restores the layer). Where it is partial, each pixel moves from its original toward its adjusted value with premultiplied alpha, and the result is **truncated**, as Paint.NET 5.2 does ([comparison](#comparison-on-a-photograph)). Painting tools keep rounding. Changed on November 30, 2026, at the project owner's request; the first version rounded.
 - The descriptor says whether an entry applies at once, opens the schema dialog, or opens a native dialog.
 
 ## Delivery
@@ -46,14 +46,14 @@ Photoshop equivalents: Levels Ctrl+L, Curves Ctrl+M, Hue/Saturation Ctrl+U, Inve
 | 2 | Invert Colors through the Wasm path, outside the workspace (`prototypes/operation-registry`), with its [findings](plugin-architecture.md#75-invert-colors-prototype) in the plugin architecture | Signed off on November 30, 2026 |
 | 3 | Interface: menus, shortcuts, Repeat, the schema dialog, and previews as a session ([details](#interface)) | Signed off on November 30, 2026 |
 | 4 | Command line: `operations` lists the entries and their parameters, and `apply` runs one on every layer or on one, through `operations::apply_to_document` | Signed off on November 30, 2026 |
-| 5A-A | Pixel mappings: Black and White, Sepia, Posterize, Brightness / Contrast, Exposure, Hue / Saturation ([algorithms](#algorithms-of-group-a)); Temperature / Tint | Six, with the refined Brightness / Contrast, signed off on November 30, 2026; Temperature / Tint pending |
+| 5A-A | Pixel mappings: Black and White, Sepia, Posterize, Brightness / Contrast, Exposure, Hue / Saturation ([algorithms](#algorithms-of-group-a)); Temperature / Tint | Signed off on November 30, 2026: the seven, with the refined Brightness / Contrast and the truncated blend at selection edges |
 | 5A-B | Reductions and neighborhoods: Auto-Level, Highlights / Shadows (its Radius needs a halo) | Pending |
 | 5A-C | Native dialogs: Levels, Curves | Pending |
 | 5A-D | Comparison on a real photograph with Paint.NET 5.2, for every implemented adjustment | Pending; requested by the project owner |
 
 ## Algorithms of group A
 
-Derived on November 30, 2026 from 27 files at first that Paint.NET 5.2 (5.200.9810.35277) wrote from one source image. A second batch of 18 followed. The 30 behind the six adjustments below are in `tests/fixtures/adjustments` (the `-pdn52` files, beside `source.png`), and the tests compare every pixel with them; those of Temperature / Tint join them with that adjustment. *L* is Rec. 601 luma, 0.299 R + 0.587 G + 0.114 B, unrounded. Results round ties to even, as Paint.NET does, except the Brightness / Contrast shift, whose ties round down. Paint.NET computes in floating point on its graphics pipeline, so some pixels land one level apart; the tests allow that difference on the share of pixels measured. Hue / Saturation with one setting alone is the exception: see its row.
+Derived on November 30, 2026 from 27 files at first that Paint.NET 5.2 (5.200.9810.35277) wrote from one source image. A second batch of 18 and a third of 15 followed. The 60 behind the seven adjustments below are in `tests/fixtures/adjustments` (the `-pdn52` files, beside `source.png`), and the tests compare every pixel with them. *L* is Rec. 601 luma, 0.299 R + 0.587 G + 0.114 B, unrounded. Results round ties to even, as Paint.NET does, except the Brightness / Contrast shift, whose ties round down. Paint.NET computes in floating point on its graphics pipeline, so some pixels land one level apart; the tests allow that difference on the share of pixels measured. Hue / Saturation with one setting alone is the exception: see its row.
 
 | Adjustment | Algorithm | Difference from Paint.NET 5.2 |
 | --- | --- | --- |
@@ -63,8 +63,9 @@ Derived on November 30, 2026 from 27 files at first that Paint.NET 5.2 (5.200.98
 | Brightness / Contrast | one shift for the three channels: the luma *L* is stretched about 127.5, by *k* = 100 / (100 − c) after adding the brightness for a positive contrast, by *k* = (c + 100) / 100 before adding it for a negative one; the shift is the stretched luma minus *L*, ties rounded down; contrast 100 is black or white at round(*L*) + b < 128 | brightness and contrast 100 exact; otherwise ≤ 1 level on 0.1–0.52%, measured with brightness and contrast together as well |
 | Exposure | each channel times 2^(value / 100) in linear sRGB; a fully transparent pixel becomes transparent black | exact at +200; ≤ 1 level on up to 1.2% |
 | Hue / Saturation | in floating point and in this order: the hue turns in HSL; the color blends toward white (lightness > 0) or black by lightness / 100; each channel's distance from the HSL lightness (max + min) / 2 is scaled by s / 100 up to 100 and by 1 + 3 (s − 100) / 100 above; a fully transparent pixel becomes transparent black | exact at hue −180 and with all three together (hue 30, saturation 150, lightness 20); ≤ 1 level with one setting alone, on 4.7–43% of pixels: that difference is systematic, not rounding noise, so this model is not exactly what Paint.NET does for one setting; the comparison on a real photograph (5A-D) looks at it again |
+| Temperature / Tint | red and blue times gains on the encoded values, green and the other channels kept; the natural logarithm of each gain is a polynomial in *t* = temperature / 100 and *n* = tint / 100 (terms *t*, *t*², *t*³, *n*, *n*², *n*³, *tn*, *t*²*n*, *tn*², *t*²*n*²), one for *t* < 0 and one for *t* ≥ 0, fitted to the 30 settings Paint.NET rendered: every 25 of temperature and tint alone, and the grid −100, −50, 50, 100 of both; a fully transparent pixel becomes transparent black | ≤ 1 level on 0–16% of pixels at the 30 settings; between them the polynomial interpolates, and settings are held to −100..100 |
 
-Temperature / Tint multiplies red and blue by gains on the encoded values, green unchanged, but temperature and tint do not combine as separate gains; it waits for its own analysis.
+Temperature and tint do not combine as separate gains: they probably move a white point, whose formula was not found, so the gains are fitted to a grid of settings, as the project owner chose.
 
 ### Brightness / Contrast refined
 
@@ -76,6 +77,24 @@ The formula signed off with the first five adjustments rounded the luma and cent
 | contrast −50 | 0.37% | 0.35% |
 | brightness 30, contrast 40 | 11.96% | 0.15% |
 | brightness −30, contrast −40 | 22.14% | 0.52% |
+
+## Comparison on a photograph
+
+A first run of the roadmap's real-photograph comparison, made on November 30, 2026 with the seven adjustments of group A and Invert Colors; it is repeated when 5A is complete. Input: `kodim23.png` of the Kodak Lossless True Color suite (768 × 512, opaque, SHA-256 `e3111a2f…5baf`), processed by Paint.NET 5.2 and by OpenPaintR (`openpaintr apply`; the engine for the selection).
+
+**Without a selection** (17 settings), no pixel differs by more than one level.
+
+| Settings | Pixels that differ | Allowed by the synthetic references |
+| --- | --- | --- |
+| Invert Colors; Posterize 16 and mixed | 0% | exact |
+| Black and White; Sepia 50 and 100 | 0.15%; 0.59% and 0.66% | 0.25%; 0.8% and 0.7% |
+| Brightness / Contrast (20, 30), (−40, −20), (0, 60) | 0.29%, 0.20%, 0.12% | 0.52% |
+| Exposure −80 and 120 | **2.0% and 2.4%** | 1.2% |
+| Hue 45; Saturation 160; Lightness −30 | **12.6%**; **8.7%**; 11.0% | 11%; 7.5%; 43% |
+| Hue −60, Saturation 70, Lightness 15 | **0.58%** | exact |
+| Temperature / Tint (40, −20) and (−70, 60) | **24.8% and 34.0%** | 16% |
+
+**Under an antialiased ellipse** (Hue / Saturation combined, Posterize mixed, Brightness / Contrast 20 and 30; 80,401 full and 916 partial pixels), pixels outside the selection are identical and pixels inside differ as without a selection (0.64%, 0%, 0.30%). The first run found 55–85% of the edge pixels one level apart, two on 0.2% of them: the host rounded the blend, and Paint.NET truncates it. After the host truncates, the edge is exact for Posterize and for Brightness / Contrast and differs on 0.4% of its pixels, by one level, for Hue / Saturation, as inside. A 160 × 120 crop of the photograph, its mask, and Paint.NET's posterized result are a test (`selection-*` in `tests/fixtures/adjustments`; Kodak released the suite for unrestricted use). These references have opaque pixels only, so the blend of translucent pixels is not confirmed.
 
 ## Interface
 

@@ -165,6 +165,108 @@ fn rotate_hue(rgb: [f64; 3], degrees: f64) -> [f64; 3] {
     ]
 }
 
+/// The natural logarithm of the red and blue gains of Temperature / Tint, as
+/// polynomials in t = temperature / 100 and n = tint / 100, one for cooler
+/// (t < 0) and one for warmer settings. They were fitted to 30 settings that
+/// Paint.NET 5.2 rendered (`docs/adjustments-design.md`); terms in the order
+/// of [`gain_terms`].
+const TEMPERATURE_TINT_COOL: [[f64; 10]; 2] = [
+    [
+        0.6812347901865745,
+        -0.034861930717632404,
+        -0.03444021638068024,
+        -0.22913075634774888,
+        -0.006543568322791408,
+        -0.0024303359064082384,
+        0.08015559018848843,
+        -0.014958405028591056,
+        0.01470886659005245,
+        -0.004121159527261107,
+    ],
+    [
+        -1.0962083592183638,
+        0.00884995904594325,
+        -0.014963171418806466,
+        -0.20210546274704705,
+        -0.002720737292139999,
+        -9.356944536611276e-05,
+        -0.08910362261687799,
+        -0.023006798550719444,
+        -0.008738436104993618,
+        -0.00350415389723316,
+    ],
+];
+const TEMPERATURE_TINT_WARM: [[f64; 10]; 2] = [
+    [
+        0.33855781125417916,
+        0.020695150001136878,
+        -0.013431526579983163,
+        -0.2302516197251919,
+        -0.006543568322791937,
+        -0.0010508117495554377,
+        0.10099236006773359,
+        -0.02131201717099889,
+        0.013525665856640655,
+        -0.005130391945625776,
+    ],
+    [
+        -0.5498191212502357,
+        -0.008614476562459866,
+        -0.013999312957382517,
+        -0.1990890434056657,
+        -0.002720737292140021,
+        -0.003806085557835685,
+        -0.10556426754118979,
+        -0.07624238465126389,
+        -0.002161368357472943,
+        -0.035527193857622416,
+    ],
+];
+
+fn gain_terms(t: f64, n: f64) -> [f64; 10] {
+    [
+        t,
+        t * t,
+        t * t * t,
+        n,
+        n * n,
+        n * n * n,
+        t * n,
+        t * t * n,
+        t * n * n,
+        t * t * n * n,
+    ]
+}
+
+/// The red and blue gains of a temperature and a tint, each from -100 to 100.
+pub fn temperature_tint_gains(temperature: i32, tint: i32) -> [f64; 2] {
+    // Beyond the settings it was fitted to, the polynomial would extrapolate.
+    let t = f64::from(temperature.clamp(-100, 100)) / 100.0;
+    let n = f64::from(tint.clamp(-100, 100)) / 100.0;
+    let terms = gain_terms(t, n);
+    let table = if t < 0.0 {
+        &TEMPERATURE_TINT_COOL
+    } else {
+        &TEMPERATURE_TINT_WARM
+    };
+    table.map(|row| {
+        row.iter()
+            .zip(&terms)
+            .map(|(k, x)| k * x)
+            .sum::<f64>()
+            .exp()
+    })
+}
+
+/// Multiplies red and blue by the gains, leaving green. A fully transparent
+/// pixel becomes transparent black.
+pub fn temperature_tint(Pixel([r, g, b, a]): Pixel, [red, blue]: [f64; 2]) -> Pixel {
+    if a == 0 {
+        return Pixel::default();
+    }
+    Pixel([byte(f64::from(r) * red), g, byte(f64::from(b) * blue), a])
+}
+
 fn to_linear(channel: u8) -> f64 {
     let c = f64::from(channel) / 255.0;
     if c <= 0.04045 {
@@ -213,9 +315,13 @@ pub fn exposure(Pixel([r, g, b, a]): Pixel, table: &[u8; 256]) -> Pixel {
 mod tests {
     use std::{fs::File, io::BufReader, path::Path};
 
-    use openpaintr_core::decode_png_rgba;
+    use openpaintr_core::{CancelToken, decode_png_rgba};
 
     use super::*;
+    use crate::{
+        operations::{OperationContext, ParamBag, ParamValue, Registry, apply},
+        selection::Selection,
+    };
 
     fn fixture(name: &str) -> Vec<Pixel> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -249,6 +355,43 @@ mod tests {
         }
         let measured = differing as f64 / source.len() as f64;
         assert!(measured <= share, "{name}: {differing} pixels differ");
+    }
+
+    /// A crop of a photograph under an antialiased elliptical selection, as
+    /// Paint.NET 5.2 posterized it: the host blends the edge the same way.
+    #[test]
+    fn selection_edges_match_paint_net_exactly() -> std::io::Result<()> {
+        let source = fixture("selection-source.png");
+        let mask = fixture("selection-mask.png");
+        let expected = fixture("selection-posterize-pdn52.png");
+        let size = (160, 120);
+        let selection =
+            Selection::from_coverage(size, |(x, y)| mask[(y * size.0 + x) as usize].0[3])?;
+        let registry = Registry::builtin();
+        let entry = registry.get("openpaintr.posterize").expect("registered");
+        let mut params = ParamBag::new();
+        for (channel, levels) in [("red", 4), ("green", 8), ("blue", 16), ("alpha", 64)] {
+            params.set(channel, ParamValue::Int(levels));
+        }
+        let context = OperationContext {
+            size,
+            primary: Pixel::default(),
+            secondary: Pixel::default(),
+            selection_bounds: selection.bounds(size),
+            seed: 0,
+        };
+        let ours = apply(
+            entry.as_ref(),
+            context,
+            &params,
+            &source,
+            Some(&selection),
+            &CancelToken::default(),
+        )?;
+        let partial = mask.iter().filter(|p| !matches!(p.0[3], 0 | 255)).count();
+        assert!(partial > 100, "the crop holds the selection's edge");
+        assert!(ours == expected);
+        Ok(())
     }
 
     #[test]
@@ -336,6 +479,51 @@ mod tests {
         for (name, hue, saturation, lightness, tolerance, share) in cases {
             matches_paint_net(name, tolerance, share, |p| {
                 hue_saturation(p, hue, saturation, lightness)
+            });
+        }
+    }
+
+    #[test]
+    fn temperature_tint_matches_paint_net() {
+        assert_eq!(temperature_tint_gains(0, 0), [1.0, 1.0]);
+        // Each setting Paint.NET rendered, with the share of pixels measured to
+        // differ by one level, and a little room.
+        let settings = [
+            ("t100", 100, 0, 0.025),
+            ("t75", 75, 0, 0.01),
+            ("t50", 50, 0, 0.027),
+            ("t25", 25, 0, 0.023),
+            ("tm25", -25, 0, 0.059),
+            ("tm50", -50, 0, 0.032),
+            ("tm75", -75, 0, 0.039),
+            ("tm100", -100, 0, 0.012),
+            ("tint100", 0, 100, 0.036),
+            ("tint50", 0, 50, 0.163),
+            ("tint25", 0, 25, 0.139),
+            ("tintm25", 0, -25, 0.043),
+            ("tintm50", 0, -50, 0.075),
+            ("tintm100", 0, -100, 0.05),
+            ("combo", 50, -50, 0.063),
+            ("t-100-tint-100", -100, -100, 0.057),
+            ("t-100-tint-50", -100, -50, 0.033),
+            ("t-100-tint50", -100, 50, 0.005),
+            ("t-100-tint100", -100, 100, 0.051),
+            ("t-50-tint-100", -50, -100, 0.145),
+            ("t-50-tint-50", -50, -50, 0.019),
+            ("t-50-tint50", -50, 50, 0.098),
+            ("t-50-tint100", -50, 100, 0.018),
+            ("t50-tint-100", 50, -100, 0.052),
+            ("t50-tint50", 50, 50, 0.031),
+            ("t50-tint100", 50, 100, 0.161),
+            ("t100-tint-100", 100, -100, 0.091),
+            ("t100-tint-50", 100, -50, 0.096),
+            ("t100-tint50", 100, 50, 0.061),
+            ("t100-tint100", 100, 100, 0.047),
+        ];
+        for (name, temperature, tint, share) in settings {
+            let gains = temperature_tint_gains(temperature, tint);
+            matches_paint_net(&format!("tt-{name}-pdn52.png"), 1, share, |p| {
+                temperature_tint(p, gains)
             });
         }
     }

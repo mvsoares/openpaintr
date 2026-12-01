@@ -267,6 +267,7 @@ mod tests {
                 "openpaintr.invert_colors",
                 "openpaintr.posterize",
                 "openpaintr.sepia",
+                "openpaintr.temperature_tint",
             ]
         );
         assert_eq!(registry.of_kind(OperationKind::Effect).count(), 0);

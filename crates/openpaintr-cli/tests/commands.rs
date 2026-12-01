@@ -612,6 +612,9 @@ fn operations_lists_each_entry_and_its_parameters() {
          \x20 --param linked=true|false [default: true]\n\
          openpaintr.sepia (adjustment)\n\
          \x20 --param intensity=<0 to 100> [default: 50]\n\
+         openpaintr.temperature_tint (adjustment)\n\
+         \x20 --param temperature=<-100 to 100> [default: 0]\n\
+         \x20 --param tint=<-100 to 100> [default: 0]\n\
          org.example.every (effect)\n\
          \x20 --param radius=<0.25 to 10> [default: 1.25]\n\
          \x20 --param levels=<2 to 64> [default: 16]\n\

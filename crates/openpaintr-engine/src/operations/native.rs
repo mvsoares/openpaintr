@@ -128,6 +128,22 @@ impl OperationProvider for Adjustments {
                     map(src, out, |p| adjustments::sepia(p, intensity));
                 },
             )),
+            Arc::new(Adjustment::new(
+                Info::dialog("temperature_tint", "temperature-tint", [], []),
+                UiSchema {
+                    nodes: vec![
+                        int("temperature", "temperature", -100, 100, 0),
+                        int("tint", "tint", -100, 100, 0),
+                    ],
+                },
+                |params, src, out| {
+                    let gains = adjustments::temperature_tint_gains(
+                        params.int("temperature").unwrap_or(0),
+                        params.int("tint").unwrap_or(0),
+                    );
+                    map(src, out, |p| adjustments::temperature_tint(p, gains));
+                },
+            )),
         ]
     }
 }

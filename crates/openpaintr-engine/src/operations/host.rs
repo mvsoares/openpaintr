@@ -19,7 +19,6 @@ use crate::{
         INVALID_OPERATION, INVALID_PREVIEW_SIZE, MISSING_ACTIVE_LAYER, failed, invalid_input,
     },
     selection::{Bounds, Point, Selection},
-    tolerance::{StrokeBlend, blend_covered},
 };
 
 /// Side of the square tiles. Tiles sit on a fixed grid from the canvas origin,
@@ -260,14 +259,11 @@ impl Prepared<'_> {
             let original = &source[source_start..source_start + tile_width];
             for (x, pixel) in row.iter_mut().enumerate() {
                 // Full coverage keeps the result exactly, including the color of
-                // transparent pixels; partial coverage interpolates with
-                // premultiplied alpha.
+                // transparent pixels; partial coverage interpolates.
                 *pixel = match selection.coverage_u8((origin.0 + x as u32, origin.1 + y)) {
                     0 => continue,
                     255 => adjusted[x],
-                    coverage => {
-                        blend_covered(adjusted[x], original[x], coverage, StrokeBlend::Overwrite)
-                    }
+                    coverage => interpolate(original[x], adjusted[x], coverage),
                 };
             }
         }
@@ -356,6 +352,25 @@ pub fn apply_to_document(
         document.layer_pixels_mut(index)?.copy_from_slice(&after);
     }
     Ok(())
+}
+
+/// `original` moved toward `adjusted` by `coverage` out of 255, with
+/// premultiplied alpha. Results are truncated, as Paint.NET 5.2 blends an
+/// adjustment at the edge of a selection.
+fn interpolate(original: Pixel, adjusted: Pixel, coverage: u8) -> Pixel {
+    let new = u32::from(coverage);
+    let old_alpha = u32::from(original.0[3]) * (255 - new);
+    let new_alpha = u32::from(adjusted.0[3]) * new;
+    let total = old_alpha + new_alpha;
+    // Less than one level of alpha is none.
+    if total < 255 {
+        return Pixel::default();
+    }
+    let channel = |i: usize| {
+        let sum = u32::from(original.0[i]) * old_alpha + u32::from(adjusted.0[i]) * new_alpha;
+        (sum / total) as u8
+    };
+    Pixel([channel(0), channel(1), channel(2), (total / 255) as u8])
 }
 
 fn check_size(size: Point, len: usize) -> io::Result<()> {
@@ -644,7 +659,32 @@ mod tests {
     }
 
     #[test]
-    fn partial_selection_coverage_interpolates_with_premultiplied_alpha() -> io::Result<()> {
+    fn interpolation_truncates_and_weighs_color_by_alpha() {
+        let black = Pixel([0, 0, 0, 255]);
+        // 100 x 100 / 255 = 39.2, 200 x 100 / 255 = 78.4, and 128 x 100 / 255
+        // = 50.2, all truncated; 255 x 128 / 255 is exact.
+        assert_eq!(
+            interpolate(black, Pixel([100, 200, 128, 255]), 100),
+            Pixel([39, 78, 50, 255])
+        );
+        assert_eq!(
+            interpolate(black, Pixel([255, 255, 255, 255]), 128),
+            Pixel([128, 128, 128, 255])
+        );
+        // A transparent original gives no color.
+        let clear = Pixel([9, 9, 9, 0]);
+        assert_eq!(
+            interpolate(clear, Pixel([255, 255, 255, 255]), 128),
+            Pixel([255, 255, 255, 128])
+        );
+        assert_eq!(
+            interpolate(clear, Pixel([1, 1, 1, 1]), 100),
+            Pixel::default()
+        );
+    }
+
+    #[test]
+    fn partial_selection_coverage_interpolates_and_truncates() -> io::Result<()> {
         let size = (40, 30);
         let source = gradient(size);
         let selection = Selection::new(Shape::Ellipse, (5, 4), (30, 25));
@@ -665,8 +705,7 @@ mod tests {
             for x in 0..size.0 {
                 let index = (y * size.0 + x) as usize;
                 let coverage = selection.coverage_u8((x, y));
-                let expected =
-                    blend_covered(full[index], source[index], coverage, StrokeBlend::Overwrite);
+                let expected = interpolate(source[index], full[index], coverage);
                 assert_eq!(
                     out[index],
                     if coverage == 0 {

@@ -353,6 +353,7 @@ fn the_adjustments_menu_lists_the_native_adjustments_in_order() {
         tr("invert-colors").to_owned(),
         format!("{}…", tr("posterize")),
         format!("{}…", tr("sepia")),
+        format!("{}…", tr("temperature-tint")),
     ];
     let tops: Vec<f32> = labels
         .iter()

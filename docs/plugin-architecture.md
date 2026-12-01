@@ -236,7 +236,7 @@ Use this pipeline for costly parallel effects such as large-radius blurs, distor
 
 The host owns writes to `Document`. When it receives a processed tile, it applies these rules.
 - With no active selection, write the tile to the temporary preview or commit layer.
-- With an active selection, interpolate each pixel `(x, y)` between its original and effect values using the selection's `TMask` coverage `cov = selection.coverage_u8((x, y))`.
+- With an active selection, interpolate each pixel `(x, y)` between its original and effect values using the selection's `TMask` coverage `cov = selection.coverage_u8((x, y))`. Colors are weighted by their alpha, and the result is truncated, as Paint.NET 5.2 does; full coverage writes the effect's pixel exactly.
 - On **OK**, save the consolidated changes as a single `Edit::Raster` entry in the document history.
 
 ## 6. Declarative UI (`UiSchema`) and host rendering

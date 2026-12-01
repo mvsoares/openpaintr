@@ -641,6 +641,9 @@
             },
             "adjustments.sepia": {
               "$ref": "#/$defs/combinações"
+            },
+            "adjustments.temperature_tint": {
+              "$ref": "#/$defs/combinações"
             }
           },
           "additionalProperties": {
