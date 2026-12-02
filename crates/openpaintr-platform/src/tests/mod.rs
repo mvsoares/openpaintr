@@ -50,9 +50,14 @@ fn linux_answers_match_the_recorded_ones() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let exe = temp.path().join("bin");
     fs::create_dir(&exe)?;
-    let show = |path: &Path| match path.strip_prefix(&exe) {
-        Ok(rest) => format!("<exe>/{}", rest.display()),
-        Err(_) => path.display().to_string(),
+    // The same on every system that runs the test, whose own separator joins
+    // the parts.
+    let show = |path: &Path| {
+        match path.strip_prefix(&exe) {
+            Ok(rest) => format!("<exe>/{}", rest.display()),
+            Err(_) => path.display().to_string(),
+        }
+        .replace('\\', "/")
     };
     let full = [
         ("HOME", "/home/u"),
@@ -125,7 +130,9 @@ fn linux_answers_match_the_recorded_ones() -> io::Result<()> {
         let env = Environment::new(&lookup, Some(&exe));
         text.push_str(&format!(
             "data: {}\n",
-            data_dir(&env).as_deref().map_or("none".into(), show)
+            data_dir(System::Linux, &env)
+                .as_deref()
+                .map_or("none".into(), show)
         ));
         for (label, kind) in [
             ("config", UserDirectory::Config),
@@ -156,54 +163,88 @@ fn linux_answers_match_the_recorded_ones() -> io::Result<()> {
 
 #[test]
 fn windows_keeps_settings_in_the_roaming_profile_and_state_locally() {
-    let exe = Path::new("/program");
+    let exe = Path::new(r"C:\Program Files\OpenPaintR");
     let list = [
-        ("APPDATA", "/profile/roaming"),
-        ("LOCALAPPDATA", "/profile/local"),
-        ("USERPROFILE", "/profile"),
+        ("APPDATA", r"C:\Users\u\AppData\Roaming"),
+        ("LOCALAPPDATA", r"C:\Users\u\AppData\Local"),
+        ("USERPROFILE", r"C:\Users\u"),
         ("XDG_CONFIG_HOME", "/xdg"),
         ("HOME", "/home"),
     ];
     let (config, state, translations) = answers(System::Windows, &list, Some(exe));
+    let roaming = Path::new(r"C:\Users\u\AppData\Roaming").join("OpenPaintR");
+    assert_eq!(config, roaming.display().to_string());
     assert_eq!(
-        config,
-        Path::new("/profile/roaming/OpenPaintR")
+        state,
+        Path::new(r"C:\Users\u\AppData\Local")
+            .join("OpenPaintR")
             .display()
             .to_string()
     );
     assert_eq!(
-        state,
-        Path::new("/profile/local/OpenPaintR").display().to_string()
-    );
-    assert_eq!(
         translations,
-        [
-            exe.join("translations"),
-            Path::new("/profile/roaming/OpenPaintR/translations").to_path_buf()
-        ]
+        [exe.join("translations"), roaming.join("translations")]
     );
 
     // Without the two variables, the profile; without it, the executable's
     // directory; without that, nothing.
-    let (config, state, _) = answers(System::Windows, &[("USERPROFILE", "/p")], Some(exe));
+    let (config, state, _) = answers(
+        System::Windows,
+        &[("USERPROFILE", r"\\server\u")],
+        Some(exe),
+    );
+    let profile = Path::new(r"\\server\u");
     assert_eq!(
         config,
-        Path::new("/p/AppData/Roaming/OpenPaintR")
+        profile
+            .join("AppData")
+            .join("Roaming")
+            .join("OpenPaintR")
             .display()
             .to_string()
     );
     assert_eq!(
         state,
-        Path::new("/p/AppData/Local/OpenPaintR")
+        profile
+            .join("AppData")
+            .join("Local")
+            .join("OpenPaintR")
             .display()
             .to_string()
     );
-    let (config, _, translations) = answers(System::Windows, &[("APPDATA", "relative")], Some(exe));
-    assert_eq!(config, exe.display().to_string());
-    assert_eq!(translations, [exe.join("translations")]);
+    for relative in ["relative", "/unix/style", r"C:relative"] {
+        let (config, _, translations) =
+            answers(System::Windows, &[("APPDATA", relative)], Some(exe));
+        assert_eq!(config, exe.display().to_string(), "{relative}");
+        assert_eq!(translations, [exe.join("translations")]);
+    }
     let (config, _, translations) = answers(System::Windows, &[], None);
     assert_eq!(config, "NotFound");
     assert!(translations.is_empty());
+}
+
+#[test]
+fn each_system_reads_paths_by_its_own_rules() {
+    let absolute = |system: System, path: &str| system.is_absolute(OsStr::new(path));
+    for system in [System::Linux, System::MacOs] {
+        assert!(absolute(system, "/home/u"));
+        assert!(!absolute(system, r"C:\Users"));
+        assert!(!absolute(system, "home"));
+        assert_eq!(
+            system.split_paths(OsStr::new("/a::/b:")),
+            [PathBuf::from("/a"), PathBuf::from("/b")]
+        );
+    }
+    for path in [r"C:\Users", "C:/Users", r"\\server\share", "//server/share"] {
+        assert!(absolute(System::Windows, path), "{path}");
+    }
+    for path in ["/home/u", r"C:Users", "Users", r"\Users", ""] {
+        assert!(!absolute(System::Windows, path), "{path}");
+    }
+    assert_eq!(
+        System::Windows.split_paths(OsStr::new(r"C:\a;;D:\b")),
+        [PathBuf::from(r"C:\a"), PathBuf::from(r"D:\b")]
+    );
 }
 
 #[test]
@@ -223,6 +264,12 @@ fn macos_keeps_user_files_in_application_support() {
     );
     let (config, _, _) = answers(System::MacOs, &[], None);
     assert_eq!(config, "NotFound");
+    // Outside a bundle, only the executable's own directory.
+    let (_, _, translations) = answers(System::MacOs, &[], Some(Path::new("/usr/local/bin")));
+    assert_eq!(
+        translations,
+        [Path::new("/usr/local/bin").join("translations")]
+    );
 }
 
 #[test]

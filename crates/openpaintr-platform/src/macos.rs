@@ -2,13 +2,13 @@
 
 use std::path::PathBuf;
 
-use crate::{Environment, UserDirectory};
+use crate::{Environment, System, UserDirectory};
 
 /// The name of the program's directories.
 const NAME: &str = "OpenPaintR";
 
 fn application_support(env: &Environment<'_>) -> Option<PathBuf> {
-    env.absolute("HOME")
+    env.absolute(System::MacOs, "HOME")
         .map(|home| home.join("Library").join("Application Support"))
 }
 
@@ -22,7 +22,9 @@ pub(crate) fn translation_dirs(env: &Environment<'_>, data: Option<PathBuf>) -> 
     let mut directories = Vec::new();
     if let Some(exe) = env.exe_dir() {
         // In `OpenPaintR.app`, the executable is in `Contents/MacOS`.
-        if let Some(contents) = exe.parent() {
+        if exe.ends_with("Contents/MacOS")
+            && let Some(contents) = exe.parent()
+        {
             directories.push(contents.join("Resources").join("translations"));
         }
         directories.push(exe.join("translations"));

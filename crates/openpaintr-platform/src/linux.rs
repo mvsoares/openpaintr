@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::{Environment, UserDirectory};
+use crate::{Environment, System, UserDirectory};
 
 /// The name of the program's directories.
 const NAME: &str = "openpaintr";
@@ -12,8 +12,11 @@ pub(crate) fn user_dir(env: &Environment<'_>, kind: UserDirectory) -> Option<Pat
         UserDirectory::Config => ("XDG_CONFIG_HOME", ".config"),
         UserDirectory::State => ("XDG_STATE_HOME", ".local/state"),
     };
-    env.absolute(variable)
-        .or_else(|| env.absolute("HOME").map(|home| home.join(below_home)))
+    env.absolute(System::Linux, variable)
+        .or_else(|| {
+            env.absolute(System::Linux, "HOME")
+                .map(|home| home.join(below_home))
+        })
         .map(|root| root.join(NAME))
 }
 
@@ -22,8 +25,10 @@ pub(crate) fn user_dir(env: &Environment<'_>, kind: UserDirectory) -> Option<Pat
 pub(crate) fn translation_dirs(env: &Environment<'_>, data: Option<PathBuf>) -> Vec<PathBuf> {
     let translations = |base: PathBuf| base.join(NAME).join("translations");
     let mut system: Vec<PathBuf> = env.variable("XDG_DATA_DIRS").map_or_else(Vec::new, |list| {
-        std::env::split_paths(&list)
-            .filter(|path| path.is_absolute())
+        System::Linux
+            .split_paths(&list)
+            .into_iter()
+            .filter(|path| System::Linux.is_absolute(path.as_os_str()))
             .collect()
     });
     if system.is_empty() {
@@ -36,8 +41,8 @@ pub(crate) fn translation_dirs(env: &Environment<'_>, data: Option<PathBuf>) -> 
         directories.push(data.join("translations"));
         return directories;
     }
-    let user = env.absolute("XDG_DATA_HOME").or_else(|| {
-        env.absolute("HOME")
+    let user = env.absolute(System::Linux, "XDG_DATA_HOME").or_else(|| {
+        env.absolute(System::Linux, "HOME")
             .map(|home| home.join(".local").join("share"))
     });
     directories.extend(user.map(translations));

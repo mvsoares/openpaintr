@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::{Environment, UserDirectory};
+use crate::{Environment, System, UserDirectory};
 
 /// The name of the program's directories.
 const NAME: &str = "OpenPaintR";
@@ -12,9 +12,9 @@ pub(crate) fn user_dir(env: &Environment<'_>, kind: UserDirectory) -> Option<Pat
         UserDirectory::Config => ("APPDATA", ["AppData", "Roaming"]),
         UserDirectory::State => ("LOCALAPPDATA", ["AppData", "Local"]),
     };
-    env.absolute(variable)
+    env.absolute(System::Windows, variable)
         .or_else(|| {
-            env.absolute("USERPROFILE").map(|profile| {
+            env.absolute(System::Windows, "USERPROFILE").map(|profile| {
                 below_profile
                     .iter()
                     .fold(profile, |path, part| path.join(part))

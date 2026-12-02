@@ -31,3 +31,60 @@ pub(crate) fn open_without_blocking(options: &mut OpenOptions) -> &mut OpenOptio
     // `O_NONBLOCK` on x86-64 and AArch64.
     options.custom_flags(0o4000)
 }
+
+#[cfg(any(test, feature = "testing"))]
+pub(crate) mod testing {
+    use std::{
+        fs,
+        io::{self, Read as _},
+        os::unix::fs::PermissionsExt as _,
+        path::Path,
+    };
+
+    pub(crate) fn make_fifo(path: &Path) -> io::Result<bool> {
+        let status = std::process::Command::new("mkfifo").arg(path).status()?;
+        Ok(status.success())
+    }
+
+    pub(crate) fn set_mode(path: &Path, mode: u32) -> io::Result<bool> {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
+        Ok(true)
+    }
+
+    pub(crate) fn endless_file() -> Option<&'static Path> {
+        Some(Path::new("/dev/zero"))
+    }
+
+    pub(crate) fn peak_resident_kib() -> Option<u64> {
+        let status = read_small("/proc/self/status")?;
+        let line = status.lines().find(|line| line.starts_with("VmHWM:"))?;
+        line.split_whitespace().nth(1)?.parse().ok()
+    }
+
+    pub(crate) fn cpu_name() -> Option<String> {
+        read_small("/proc/cpuinfo")?
+            .lines()
+            .find_map(|line| line.strip_prefix("model name"))
+            .map(|value| value.trim_start_matches([' ', '\t', ':']).to_owned())
+    }
+
+    pub(crate) fn cpu_governor() -> Option<String> {
+        read_small("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+            .map(|text| text.trim().to_owned())
+    }
+
+    pub(crate) fn metadata_platform() -> Option<String> {
+        Some(format!("{}-unknown-linux-gnu", std::env::consts::ARCH))
+    }
+
+    /// A system file of at most 1 MiB, as text.
+    fn read_small(path: &str) -> Option<String> {
+        let mut text = String::new();
+        fs::File::open(path)
+            .ok()?
+            .take(1024 * 1024)
+            .read_to_string(&mut text)
+            .ok()?;
+        Some(text)
+    }
+}

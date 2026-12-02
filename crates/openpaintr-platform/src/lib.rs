@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::{self, OpenOptions},
     io,
     path::{Path, PathBuf},
@@ -41,6 +41,39 @@ pub enum System {
 impl System {
     /// The system the program was built for.
     pub const CURRENT: Self = sys::SYSTEM;
+
+    /// Whether `path` is absolute by this system's rules, whichever system
+    /// asks: `/home` on Linux and macOS, `C:\\Users` or `\\\\server` on Windows.
+    pub fn is_absolute(self, path: &OsStr) -> bool {
+        let text = path.to_string_lossy();
+        let bytes = text.as_bytes();
+        match self {
+            Self::Linux | Self::MacOs => bytes.first() == Some(&b'/'),
+            Self::Windows => {
+                let separator = |byte: Option<&u8>| matches!(byte, Some(b'\\' | b'/'));
+                let drive = bytes.len() >= 3
+                    && bytes[0].is_ascii_alphabetic()
+                    && bytes[1] == b':'
+                    && separator(bytes.get(2));
+                let share = separator(bytes.first()) && separator(bytes.get(1));
+                drive || share
+            }
+        }
+    }
+
+    /// The paths of a list such as `PATH`, split by this system's separator
+    /// (`:`, or `;` on Windows); empty entries are dropped.
+    pub fn split_paths(self, list: &OsStr) -> Vec<PathBuf> {
+        let separator = match self {
+            Self::Linux | Self::MacOs => ':',
+            Self::Windows => ';',
+        };
+        list.to_string_lossy()
+            .split(separator)
+            .filter(|part| !part.is_empty())
+            .map(PathBuf::from)
+            .collect()
+    }
 }
 
 /// Environment variable that puts every user file in one directory.
@@ -67,12 +100,12 @@ impl<'a> Environment<'a> {
         (self.variable)(name)
     }
 
-    /// The variable as a path, if it is set to an absolute one: relative values
-    /// would depend on the working directory.
-    pub fn absolute(&self, name: &str) -> Option<PathBuf> {
+    /// The variable as a path, if it is set to one that is absolute on
+    /// `system`: relative values would depend on the working directory.
+    pub fn absolute(&self, system: System, name: &str) -> Option<PathBuf> {
         self.variable(name)
+            .filter(|value| system.is_absolute(value))
             .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
     }
 
     pub fn exe_dir(&self) -> Option<&'a Path> {
@@ -109,8 +142,8 @@ pub enum UserDirectory {
 
 /// The directory that holds every user file, if one replaces the system's
 /// locations: `OPENPAINTR_DATA_DIR`, or `data/` beside a portable executable.
-pub fn data_dir(env: &Environment<'_>) -> Option<PathBuf> {
-    env.absolute(DATA_DIR_VARIABLE).or_else(|| {
+pub fn data_dir(system: System, env: &Environment<'_>) -> Option<PathBuf> {
+    env.absolute(system, DATA_DIR_VARIABLE).or_else(|| {
         env.exe_dir()
             .filter(|dir| dir.join(PORTABLE_MARKER).is_file())
             .map(|dir| dir.join(PORTABLE_DIRECTORY))
@@ -122,7 +155,7 @@ pub fn data_dir(env: &Environment<'_>) -> Option<PathBuf> {
 pub fn user_dir(system: System, env: &Environment<'_>, kind: UserDirectory) -> io::Result<PathBuf> {
     // No fallback from the data directory: if it cannot be written, saving
     // reports it.
-    if let Some(data) = data_dir(env) {
+    if let Some(data) = data_dir(system, env) {
         return Ok(data);
     }
     let found = match system {
@@ -138,7 +171,7 @@ pub fn user_dir(system: System, env: &Environment<'_>, kind: UserDirectory) -> i
 /// Directories that may add or override translation catalogs, later ones
 /// winning. The working directory is never searched.
 pub fn translation_dirs(system: System, env: &Environment<'_>) -> Vec<PathBuf> {
-    let data = data_dir(env);
+    let data = data_dir(system, env);
     match system {
         System::Linux => linux::translation_dirs(env, data),
         System::Windows => windows::translation_dirs(env, data),

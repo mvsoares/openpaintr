@@ -380,35 +380,48 @@ fn unsafe_code_stays_out() -> io::Result<()> {
 }
 
 /// Where code may depend on the operating system: the platform crate and the
-/// interface's platform module. This file names what it looks for.
-const PLATFORM_PLACES: &[&str] = &[
-    "openpaintr-platform/",
-    "openpaintr-gui/src/platform/",
-    "openpaintr/tests/architecture.rs",
-];
+/// interface's platform module.
+const PLATFORM_PLACES: &[&str] = &["openpaintr-platform/", "openpaintr-gui/src/platform/"];
 
-/// Signs of code that depends on the operating system: conditions on it, its
-/// own APIs, and its locations.
-const SYSTEM_SPECIFIC: &[&str] = &[
-    "target_os",
-    "target_family",
-    "cfg(unix",
-    "cfg!(unix",
-    "cfg(not(unix",
-    "cfg(windows",
-    "cfg!(windows",
-    "cfg(not(windows",
-    "os::unix",
-    "os::windows",
-    "\"/proc/",
-    "/sys/devices",
-    "/usr/share",
-    "XDG_",
-    "APPDATA",
-    "USERPROFILE",
-    "\"HOME\"",
-    "C:\\\\",
-];
+/// This file names what it looks for between these two lines, and is checked
+/// like any other file outside them.
+const SIGNS_BEGIN: &str = "// System-specific signs: begin.";
+const SIGNS_END: &str = "// System-specific signs: end.";
+
+// System-specific signs: begin.
+/// Whether `line` depends on the operating system: a condition on it (any
+/// `cfg` that names `unix`, `windows`, or a `target_` property), its own APIs,
+/// or its locations and variables.
+fn system_specific(line: &str) -> Option<&'static str> {
+    const CONDITION_WORDS: &[&str] = &["unix", "windows", "target_"];
+    const SIGNS: &[&str] = &[
+        "target_os",
+        "target_family",
+        "target_env",
+        "target_vendor",
+        "std::os::",
+        "env::consts::OS",
+        "home_dir",
+        "\"/proc",
+        "\"/sys",
+        "\"/dev/",
+        "\"/etc/",
+        "\"/usr/",
+        "XDG_",
+        "APPDATA",
+        "USERPROFILE",
+        "WINDIR",
+        "HOMEPATH",
+        "\"HOME\"",
+        "C:\\",
+        "C:/",
+    ];
+    if line.contains("cfg") && CONDITION_WORDS.iter().any(|word| line.contains(word)) {
+        return Some("a condition on the system");
+    }
+    SIGNS.iter().copied().find(|sign| line.contains(sign))
+}
+// System-specific signs: end.
 
 /// Every Rust file of every crate, tests included.
 fn all_rust_files(directory: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
@@ -443,8 +456,17 @@ fn system_specific_code_stays_in_the_platform_layer() -> io::Result<()> {
             continue;
         }
         let text = fs::read_to_string(&path)?;
+        let mut naming = false;
         for (number, line) in text.lines().enumerate() {
-            if let Some(sign) = SYSTEM_SPECIFIC.iter().find(|sign| line.contains(*sign)) {
+            let trimmed = line.trim();
+            if trimmed == SIGNS_BEGIN || trimmed == SIGNS_END {
+                naming = trimmed == SIGNS_BEGIN;
+                continue;
+            }
+            if naming {
+                continue;
+            }
+            if let Some(sign) = system_specific(line) {
                 found.push(format!("{name}:{}: {sign}", number + 1));
             }
         }

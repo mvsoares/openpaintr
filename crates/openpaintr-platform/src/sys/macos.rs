@@ -22,3 +22,38 @@ pub(crate) fn open_without_blocking(options: &mut OpenOptions) -> &mut OpenOptio
     // `O_NONBLOCK` in macOS's `<fcntl.h>`.
     options.custom_flags(0x0004)
 }
+
+#[cfg(any(test, feature = "testing"))]
+pub(crate) mod testing {
+    use std::{fs, io, os::unix::fs::PermissionsExt as _, path::Path};
+
+    pub(crate) fn make_fifo(path: &Path) -> io::Result<bool> {
+        let status = std::process::Command::new("mkfifo").arg(path).status()?;
+        Ok(status.success())
+    }
+
+    pub(crate) fn set_mode(path: &Path, mode: u32) -> io::Result<bool> {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
+        Ok(true)
+    }
+
+    pub(crate) fn endless_file() -> Option<&'static Path> {
+        Some(Path::new("/dev/zero"))
+    }
+
+    pub(crate) fn peak_resident_kib() -> Option<u64> {
+        None
+    }
+
+    pub(crate) fn cpu_name() -> Option<String> {
+        None
+    }
+
+    pub(crate) fn cpu_governor() -> Option<String> {
+        None
+    }
+
+    pub(crate) fn metadata_platform() -> Option<String> {
+        None
+    }
+}
