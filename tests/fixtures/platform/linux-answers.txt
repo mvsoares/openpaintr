@@ -1,0 +1,129 @@
+## home only
+data: none
+config: /home/u/.config/openpaintr/file
+config (no executable): /home/u/.config/openpaintr/file
+state: /home/u/.local/state/openpaintr/file
+state (no executable): /home/u/.local/state/openpaintr/file
+translations:
+  /usr/share/openpaintr/translations
+  /usr/local/share/openpaintr/translations
+  <exe>/translations
+  /home/u/.local/share/openpaintr/translations
+## every XDG variable
+data: none
+config: /xdg/config/openpaintr/file
+config (no executable): /xdg/config/openpaintr/file
+state: /xdg/state/openpaintr/file
+state (no executable): /xdg/state/openpaintr/file
+translations:
+  /usr/share/openpaintr/translations
+  /opt/share/openpaintr/translations
+  <exe>/translations
+  /xdg/data/openpaintr/translations
+## relative XDG variables
+data: none
+config: /home/u/.config/openpaintr/file
+config (no executable): /home/u/.config/openpaintr/file
+state: /home/u/.local/state/openpaintr/file
+state (no executable): /home/u/.local/state/openpaintr/file
+translations:
+  /usr/share/openpaintr/translations
+  /usr/local/share/openpaintr/translations
+  <exe>/translations
+  /home/u/.local/share/openpaintr/translations
+## mixed data directories
+data: none
+config: /home/u/.config/openpaintr/file
+config (no executable): /home/u/.config/openpaintr/file
+state: /home/u/.local/state/openpaintr/file
+state (no executable): /home/u/.local/state/openpaintr/file
+translations:
+  /b/share/openpaintr/translations
+  /a/share/openpaintr/translations
+  <exe>/translations
+  /home/u/.local/share/openpaintr/translations
+## nothing set
+data: none
+config: <exe>/file
+config (no executable): error NotFound
+state: <exe>/file
+state (no executable): error NotFound
+translations:
+  /usr/share/openpaintr/translations
+  /usr/local/share/openpaintr/translations
+  <exe>/translations
+## relative home
+data: none
+config: <exe>/file
+config (no executable): error NotFound
+state: <exe>/file
+state (no executable): error NotFound
+translations:
+  /usr/share/openpaintr/translations
+  /usr/local/share/openpaintr/translations
+  <exe>/translations
+## Windows variables
+data: none
+config: /home/u/.config/openpaintr/file
+config (no executable): /home/u/.config/openpaintr/file
+state: /home/u/.local/state/openpaintr/file
+state (no executable): /home/u/.local/state/openpaintr/file
+translations:
+  /usr/share/openpaintr/translations
+  /usr/local/share/openpaintr/translations
+  <exe>/translations
+  /home/u/.local/share/openpaintr/translations
+## data directory variable
+data: /custom
+config: /custom/file
+config (no executable): /custom/file
+state: /custom/file
+state (no executable): /custom/file
+translations:
+  /usr/share/openpaintr/translations
+  /usr/local/share/openpaintr/translations
+  <exe>/translations
+  /custom/translations
+## relative data directory variable
+data: none
+config: /home/u/.config/openpaintr/file
+config (no executable): /home/u/.config/openpaintr/file
+state: /home/u/.local/state/openpaintr/file
+state (no executable): /home/u/.local/state/openpaintr/file
+translations:
+  /usr/share/openpaintr/translations
+  /usr/local/share/openpaintr/translations
+  <exe>/translations
+  /home/u/.local/share/openpaintr/translations
+## portable
+data: <exe>/data
+config: <exe>/data/file
+config (no executable): /xdg/config/openpaintr/file
+state: <exe>/data/file
+state (no executable): /xdg/state/openpaintr/file
+translations:
+  /usr/share/openpaintr/translations
+  /opt/share/openpaintr/translations
+  <exe>/translations
+  <exe>/data/translations
+## portable with the data directory variable
+data: /custom
+config: /custom/file
+config (no executable): /custom/file
+state: /custom/file
+state (no executable): /custom/file
+translations:
+  /usr/share/openpaintr/translations
+  /usr/local/share/openpaintr/translations
+  <exe>/translations
+  /custom/translations
+## history memory
+"MemTotal:       16303428 kB\nMemFree:         1000000 kB\n" -> 4173677568
+"MemFree: 1 kB\nMemTotal:  8388608 kB\n" -> 2147483648
+"MemTotal: 1048576 kB\n" -> 536870912
+"MemTotal: 67108864 kB\n" -> 4294967296
+"MemTotal: 2097151 kB\n" -> 536870912
+"MemTotal:\t3000000 kB\n" -> 768000000
+"" -> 1073741824
+"MemTotal: many kB\n" -> 1073741824
+"SwapTotal: 4 kB\n" -> 1073741824

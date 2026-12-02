@@ -72,7 +72,7 @@ impl Default for HistoryBudget {
 }
 
 /// A quarter of `MemTotal` in the text of `/proc/meminfo`, within bounds.
-fn automatic(meminfo: &str) -> u64 {
+pub(crate) fn automatic(meminfo: &str) -> u64 {
     meminfo
         .lines()
         .find_map(|line| line.strip_prefix("MemTotal:"))

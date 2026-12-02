@@ -136,6 +136,7 @@ mod golden_gradient;
 mod golden_history;
 mod golden_layers;
 mod golden_parallel;
+mod golden_platform;
 mod golden_preview;
 mod golden_resample;
 mod golden_tools;

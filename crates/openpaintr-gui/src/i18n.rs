@@ -53,7 +53,7 @@ const CATALOG_LIMIT: u64 = 1024 * 1024;
 /// data directories, `translations/` beside the executable, then the user's
 /// data directory, which `data_dir` replaces when set. The working directory is
 /// never searched, so relative paths in the environment are ignored.
-fn search_directories(
+pub(crate) fn search_directories(
     env: impl Fn(&str) -> Option<OsString>,
     beside_executable: Option<PathBuf>,
     data_dir: Option<PathBuf>,

@@ -15,7 +15,7 @@ const PORTABLE_MARKER: &str = "portable";
 const PORTABLE_DIRECTORY: &str = "data";
 
 #[derive(Clone, Copy)]
-enum UserDirectory {
+pub(crate) enum UserDirectory {
     Config,
     State,
 }
@@ -34,7 +34,7 @@ pub fn data_dir(env: impl Fn(&str) -> Option<OsString>, exe_dir: Option<&Path>) 
         })
 }
 
-fn user_file(
+pub(crate) fn user_file(
     env: impl Fn(&str) -> Option<OsString>,
     exe_dir: Option<&Path>,
     directory: UserDirectory,
