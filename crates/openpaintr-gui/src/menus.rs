@@ -1,4 +1,4 @@
-use super::app_settings::{AaMode, TextStyle};
+use super::app_settings::{AaMode, PasteResizeBehavior, TextStyle};
 use super::dialogs::format_bytes;
 use super::file_actions::display_name;
 use super::history_budget::HistoryMemory;
@@ -200,6 +200,24 @@ impl App {
                                     self.settings.text_style = style;
                                     self.save_settings();
                                     self.tab_mut().editor.mark_full_refresh();
+                                }
+                                ui.close();
+                                ui.ctx().request_repaint();
+                            }
+                        }
+                    });
+                    ui.menu_button(tr("paste-larger-image"), |ui| {
+                        for behavior in PasteResizeBehavior::ALL {
+                            if ui
+                                .selectable_label(
+                                    self.settings.paste_resize == behavior,
+                                    tr(behavior.label_key()),
+                                )
+                                .clicked()
+                            {
+                                if self.settings.paste_resize != behavior {
+                                    self.settings.paste_resize = behavior;
+                                    self.save_settings();
                                 }
                                 ui.close();
                                 ui.ctx().request_repaint();

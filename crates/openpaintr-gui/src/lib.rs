@@ -42,6 +42,7 @@ mod workspace;
 
 // The engine's modules, under the names the interface knows them by.
 use app_settings::GlobalSettings;
+use clipboard_actions::PasteResizeDialog;
 use colors::ColorPalette;
 use dialogs::{LayerPropertiesDialog, RecentFiles, SaveOptionsDialog};
 use eframe::egui;
@@ -242,6 +243,7 @@ struct App {
     clipboard: clipboard::Clipboard,
     size_dialog: Option<SizeDialog>,
     save_dialog: Option<SaveOptionsDialog>,
+    paste_resize_dialog: Option<PasteResizeDialog>,
     /// The file formats that open and save.
     formats: Arc<Registry>,
     /// Every adjustment and effect.
@@ -309,6 +311,7 @@ impl App {
             clipboard: clipboard::Clipboard::new(),
             size_dialog: None,
             save_dialog: None,
+            paste_resize_dialog: None,
             formats: Arc::new(Registry::builtin()),
             operations,
             last_operation: None,
@@ -560,6 +563,7 @@ impl App {
             || self.new_size.is_some()
             || self.size_dialog.is_some()
             || self.save_dialog.is_some()
+            || self.paste_resize_dialog.is_some()
             || self.layer_dialog.is_some()
             || self.shortcut_dialog.is_some()
             || self.credits_open
@@ -1083,6 +1087,7 @@ impl App {
         self.refresh_thumbnails(ctx);
         self.color_dropdown_popup(ctx, ribbon);
         self.dialogs(ctx);
+        self.paste_resize_dialog(ctx);
         self.geometry_dialogs(ctx);
         self.file_dialog_blocker(ctx);
         self.operation_dialog(ctx);
