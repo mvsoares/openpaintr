@@ -4,6 +4,8 @@ version.workspace = true
 license.workspace = true
 edition.workspace = true
 publish = false
+# `cargo run` opens the editor; `openpaintr-console` is the Windows command line.
+default-run = "openpaintr"
 description = "Layered raster image editor for Linux with Paint.NET file support"
 readme = "../../README.md"
 
