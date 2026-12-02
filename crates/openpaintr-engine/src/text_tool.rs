@@ -86,43 +86,7 @@ impl FontCatalog {
         let mut defs = scripts::fonts(simplified_chinese);
         let mut families = vec![DEFAULT_FAMILY.to_owned(), MONOSPACE_FAMILY.to_owned()];
         // Family name, regular file, and bold file.
-        let candidates = [
-            (
-                "DejaVu Sans",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-            ),
-            (
-                "DejaVu Serif",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
-            ),
-            (
-                "Liberation Sans",
-                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-            ),
-            (
-                "Ubuntu",
-                "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
-                "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
-            ),
-            (
-                "Arial",
-                "C:\\Windows\\Fonts\\arial.ttf",
-                "C:\\Windows\\Fonts\\arialbd.ttf",
-            ),
-            (
-                "Times New Roman",
-                "C:\\Windows\\Fonts\\times.ttf",
-                "C:\\Windows\\Fonts\\timesbd.ttf",
-            ),
-            (
-                "Courier New",
-                "C:\\Windows\\Fonts\\cour.ttf",
-                "C:\\Windows\\Fonts\\courbd.ttf",
-            ),
-        ];
+        let candidates = openpaintr_platform::font_files(openpaintr_platform::System::CURRENT);
         let mut add = |key: &str, path: &str| {
             let path = Path::new(path);
             if !path.is_file() {
@@ -140,7 +104,7 @@ impl FontCatalog {
             true
         };
         let mut bold_families = Vec::new();
-        for (name, regular, bold) in candidates {
+        for &(name, regular, bold) in candidates {
             if add(name, regular) {
                 families.push(name.to_owned());
                 // A variable font is often linked under both names, and its

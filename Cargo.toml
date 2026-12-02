@@ -15,6 +15,7 @@ openpaintr-gui = { path = "crates/openpaintr-gui", default-features = false }
 openpaintr-codecs = { path = "crates/openpaintr-codecs", default-features = false }
 openpaintr-cli = { path = "crates/openpaintr-cli", default-features = false }
 openpaintr-engine = { path = "crates/openpaintr-engine", default-features = false }
+openpaintr-platform = { path = "crates/openpaintr-platform" }
 emath = { version = "0.33.3", default-features = false }
 epaint = { version = "0.33.3", default-features = false, features = ["default_fonts"] }
 serde = { version = "1", features = ["derive"] }

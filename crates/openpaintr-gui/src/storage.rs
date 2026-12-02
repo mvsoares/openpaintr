@@ -1,5 +1,4 @@
 use std::{
-    ffi::OsString,
     fmt, fs,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -7,96 +6,26 @@ use std::{
 
 use serde::{Serialize, de::DeserializeOwned};
 
-/// Keeps configuration, state, and user translations in one directory.
-const DATA_DIR_VARIABLE: &str = "OPENPAINTR_DATA_DIR";
-/// A file with this name beside the executable selects portable mode.
-const PORTABLE_MARKER: &str = "portable";
-/// The data directory of portable mode, beside the executable.
-const PORTABLE_DIRECTORY: &str = "data";
+use openpaintr_platform::{self as platform, Environment, System, UserDirectory};
 
-#[derive(Clone, Copy)]
-pub(crate) enum UserDirectory {
-    Config,
-    State,
-}
-
-/// The directory that holds every user file, if one replaces the XDG
-/// locations: `OPENPAINTR_DATA_DIR`, or `data/` beside a portable executable.
-pub fn data_dir(env: impl Fn(&str) -> Option<OsString>, exe_dir: Option<&Path>) -> Option<PathBuf> {
-    // Relative values would depend on the working directory.
-    env(DATA_DIR_VARIABLE)
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| {
-            exe_dir
-                .filter(|dir| dir.join(PORTABLE_MARKER).is_file())
-                .map(|dir| dir.join(PORTABLE_DIRECTORY))
-        })
-}
-
-pub(crate) fn user_file(
-    env: impl Fn(&str) -> Option<OsString>,
-    exe_dir: Option<&Path>,
-    directory: UserDirectory,
+/// The file `name` in the user directory of `kind`, from `env`, on `system`.
+fn user_file(
+    system: System,
+    env: &Environment<'_>,
+    kind: UserDirectory,
     name: &str,
 ) -> io::Result<PathBuf> {
-    // No fallback: if the data directory is not writable, saving reports it.
-    if let Some(data) = data_dir(&env, exe_dir) {
-        return Ok(data.join(name));
-    }
-    let absolute = |variable: &str| {
-        env(variable)
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-    };
-    let (xdg_variable, home_default) = match directory {
-        UserDirectory::Config => ("XDG_CONFIG_HOME", ".config"),
-        UserDirectory::State => ("XDG_STATE_HOME", ".local/state"),
-    };
-    let root = absolute(xdg_variable).or_else(|| {
-        #[cfg(windows)]
-        if let Some(root) = absolute("APPDATA") {
-            return Some(root);
-        }
-        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-        absolute(home).map(|home| home.join(home_default))
-    });
-    match root {
-        Some(root) => Ok(root.join("openpaintr").join(name)),
-        None => exe_dir
-            .map(|dir| dir.join(name))
-            .ok_or_else(|| io::ErrorKind::NotFound.into()),
-    }
-}
-
-fn environment(name: &str) -> Option<OsString> {
-    std::env::var_os(name)
-}
-
-pub fn exe_dir() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    platform::user_dir(system, env, kind).map(|directory| directory.join(name))
 }
 
 /// Path of a settings file.
 pub fn config_file(name: &str) -> io::Result<PathBuf> {
-    user_file(
-        environment,
-        exe_dir().as_deref(),
-        UserDirectory::Config,
-        name,
-    )
+    platform::with_process(|env| user_file(System::CURRENT, env, UserDirectory::Config, name))
 }
 
 /// Path of a file that records state, such as the recent files.
 pub fn state_file(name: &str) -> io::Result<PathBuf> {
-    user_file(
-        environment,
-        exe_dir().as_deref(),
-        UserDirectory::State,
-        name,
-    )
+    platform::with_process(|env| user_file(System::CURRENT, env, UserDirectory::State, name))
 }
 
 /// Where a user file lives and where to read it from.
@@ -136,21 +65,13 @@ pub fn migrate(path: PathBuf, legacy: Option<PathBuf>, limit: u64) -> UserFile {
 }
 
 pub fn exe_adjacent(name: &str) -> Option<PathBuf> {
-    exe_dir().map(|dir| dir.join(name))
+    platform::exe_dir().map(|dir| dir.join(name))
 }
 
 /// Opens a file for reading without blocking, even when the path is a FIFO.
 /// Callers check the open file's type before reading it.
 pub fn open_nonblocking(path: &Path) -> io::Result<fs::File> {
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        // `O_NONBLOCK` on x86-64 and AArch64.
-        options.custom_flags(0o4000);
-    }
-    options.open(path)
+    platform::open_without_blocking(fs::OpenOptions::new().read(true)).open(path)
 }
 
 /// Largest settings, language, shortcut, or recent-file list that is read.
@@ -249,95 +170,9 @@ pub fn write_json_atomic<T: Serialize>(
 mod tests {
     use super::*;
 
-    fn variables<'a>(list: &'a [(&'a str, &'a Path)]) -> impl Fn(&str) -> Option<OsString> + 'a {
-        |name| {
-            list.iter()
-                .find(|(key, _)| *key == name)
-                .map(|(_, value)| value.as_os_str().to_owned())
-        }
-    }
-
-    #[test]
-    fn user_files_follow_xdg_directories() -> io::Result<()> {
-        let temp = tempfile::tempdir()?;
-        let exe = temp.path().join("bin");
-        let home = temp.path().join("home");
-        let config = temp.path().join("config");
-        let state = temp.path().join("state");
-        let find = |list: &[(&str, &Path)], directory| {
-            user_file(variables(list), Some(&exe), directory, "file")
-        };
-
-        let xdg = [
-            ("HOME", home.as_path()),
-            ("XDG_CONFIG_HOME", config.as_path()),
-            ("XDG_STATE_HOME", state.as_path()),
-        ];
-        assert_eq!(
-            find(&xdg, UserDirectory::Config)?,
-            config.join("openpaintr/file")
-        );
-        assert_eq!(
-            find(&xdg, UserDirectory::State)?,
-            state.join("openpaintr/file")
-        );
-        // Unset or relative XDG variables fall back to the home directory.
-        let relative = Path::new("relative");
-        for list in [
-            vec![("HOME", home.as_path())],
-            vec![
-                ("HOME", home.as_path()),
-                ("XDG_CONFIG_HOME", relative),
-                ("XDG_STATE_HOME", relative),
-                (DATA_DIR_VARIABLE, relative),
-            ],
-        ] {
-            assert_eq!(
-                find(&list, UserDirectory::Config)?,
-                home.join(".config/openpaintr/file")
-            );
-            assert_eq!(
-                find(&list, UserDirectory::State)?,
-                home.join(".local/state/openpaintr/file")
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn portable_mode_and_the_data_directory_variable_hold_every_file() -> io::Result<()> {
-        let temp = tempfile::tempdir()?;
-        let exe = temp.path().join("app");
-        let custom = temp.path().join("custom");
-        let home = temp.path().join("home");
-        fs::create_dir(&exe)?;
-        let plain = [("HOME", home.as_path())];
-        assert_eq!(data_dir(variables(&plain), Some(&exe)), None);
-
-        fs::write(exe.join(PORTABLE_MARKER), "")?;
-        let redirected = [
-            ("HOME", home.as_path()),
-            (DATA_DIR_VARIABLE, custom.as_path()),
-        ];
-        for (list, base) in [
-            (&plain[..], exe.join("data")),
-            (&redirected[..], custom.clone()),
-        ] {
-            assert_eq!(data_dir(variables(list), Some(&exe)), Some(base.clone()));
-            for directory in [UserDirectory::Config, UserDirectory::State] {
-                let path = user_file(variables(list), Some(&exe), directory, "file")?;
-                assert_eq!(path, base.join("file"));
-            }
-        }
-        // The variable works without portable mode too.
-        fs::remove_file(exe.join(PORTABLE_MARKER))?;
-        assert_eq!(data_dir(variables(&redirected), Some(&exe)), Some(custom));
-        Ok(())
-    }
-
     #[test]
     fn migration_copies_old_files_once_and_keeps_them() -> io::Result<()> {
-        use std::os::unix::fs::PermissionsExt as _;
+        use openpaintr_platform::testing::set_mode;
 
         let temp = tempfile::tempdir()?;
         let beside = temp.path().join("bin");
@@ -345,7 +180,7 @@ mod tests {
         let legacy = beside.join("old.json");
         fs::write(&legacy, "old")?;
         // The executable directory may be read-only.
-        fs::set_permissions(&beside, fs::Permissions::from_mode(0o500))?;
+        let read_only = set_mode(&beside, 0o500)?;
         let new = temp.path().join("config/openpaintr/new.json");
 
         let file = migrate(new.clone(), Some(legacy.clone()), 16);
@@ -367,15 +202,16 @@ mod tests {
 
         // When the copy fails, the old file is still read.
         let blocked = beside.join("data/new.json");
-        for file in [
-            migrate(blocked, Some(legacy.clone()), 16),
-            migrate(absent.clone(), Some(legacy.clone()), 2),
-        ] {
+        let mut failing = vec![migrate(absent.clone(), Some(legacy.clone()), 2)];
+        if read_only {
+            failing.push(migrate(blocked, Some(legacy.clone()), 16));
+        }
+        for file in failing {
             assert_eq!(file.read_from, legacy);
             assert!(file.migration_error.is_some());
         }
         assert!(!absent.exists());
-        fs::set_permissions(&beside, fs::Permissions::from_mode(0o700))?;
+        set_mode(&beside, 0o700)?;
         Ok(())
     }
 
@@ -390,10 +226,13 @@ mod tests {
         assert_eq!(error.to_string(), "The file is too large.");
 
         let pipe = temp.path().join("pipe");
-        let status = std::process::Command::new("mkfifo").arg(&pipe).status()?;
-        assert!(status.success());
+        let mut unreadable = vec![temp.path()];
+        if openpaintr_platform::testing::make_fifo(&pipe)? {
+            unreadable.push(&pipe);
+        }
         // A device that never ends must not be read either.
-        for path in [pipe.as_path(), temp.path(), Path::new("/dev/zero")] {
+        unreadable.extend(openpaintr_platform::testing::endless_file());
+        for path in unreadable {
             let error = read_capped(path, 8).expect_err("not a regular file");
             assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{path:?}");
             assert_eq!(error.to_string(), "The path is not a regular file.");

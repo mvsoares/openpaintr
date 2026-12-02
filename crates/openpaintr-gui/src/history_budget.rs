@@ -32,9 +32,7 @@ impl HistoryMemory {
 
     pub fn budget(self) -> HistoryBudget {
         let bytes = match self {
-            Self::Automatic => {
-                automatic(&std::fs::read_to_string("/proc/meminfo").unwrap_or_default())
-            }
+            Self::Automatic => automatic(openpaintr_platform::physical_memory()),
             Self::Mib512 => 512 * MIB,
             Self::Gib1 => GIB,
             Self::Gib2 => 2 * GIB,
@@ -71,16 +69,10 @@ impl Default for HistoryBudget {
     }
 }
 
-/// A quarter of `MemTotal` in the text of `/proc/meminfo`, within bounds.
-pub(crate) fn automatic(meminfo: &str) -> u64 {
-    meminfo
-        .lines()
-        .find_map(|line| line.strip_prefix("MemTotal:"))
-        .and_then(|value| value.split_whitespace().next())
-        .and_then(|kib| kib.parse::<u64>().ok())
-        .map_or(FALLBACK, |kib| {
-            (kib.saturating_mul(1024) / 4).clamp(512 * MIB, 4 * GIB)
-        })
+/// A quarter of the physical memory, within bounds, or the fallback when the
+/// system does not report it.
+pub(crate) fn automatic(physical: Option<u64>) -> u64 {
+    physical.map_or(FALLBACK, |bytes| (bytes / 4).clamp(512 * MIB, 4 * GIB))
 }
 
 #[cfg(test)]
@@ -89,13 +81,10 @@ mod tests {
 
     #[test]
     fn the_automatic_budget_is_a_quarter_of_memory_within_bounds() {
-        let meminfo = |gib: u64| format!("MemFree: 1 kB\nMemTotal:  {} kB\n", gib * MIB);
-        assert_eq!(automatic(&meminfo(8)), 2 * GIB);
-        assert_eq!(automatic(&meminfo(1)), 512 * MIB);
-        assert_eq!(automatic(&meminfo(64)), 4 * GIB);
-        for unreadable in ["", "MemTotal: many kB", "SwapTotal: 4 kB"] {
-            assert_eq!(automatic(unreadable), GIB);
-        }
+        assert_eq!(automatic(Some(8 * GIB)), 2 * GIB);
+        assert_eq!(automatic(Some(GIB)), 512 * MIB);
+        assert_eq!(automatic(Some(64 * GIB)), 4 * GIB);
+        assert_eq!(automatic(None), GIB);
         assert_eq!(HistoryMemory::Mib512.budget().limit as u64, 512 * MIB);
     }
 }

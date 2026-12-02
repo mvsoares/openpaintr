@@ -8,7 +8,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{history_budget, i18n, storage};
+use openpaintr_platform::{self as platform, Environment, System, UserDirectory};
+
+use crate::history_budget;
 
 const FIXTURE: &str = "tests/fixtures/platform/linux-answers.txt";
 const UPDATE: &str = "OPENPAINTR_UPDATE_PLATFORM";
@@ -105,21 +107,23 @@ fn answers() -> std::io::Result<String> {
                 .map(|(_, value)| OsString::from(value))
         };
         text.push_str(&format!("## {name}\n"));
-        let data = storage::data_dir(env, Some(&exe));
+        let data = platform::data_dir(&Environment::new(&env, Some(&exe)));
         text.push_str(&format!(
             "data: {}\n",
             data.as_deref()
                 .map_or("none".into(), |path| show(path, &exe))
         ));
         for (label, directory) in [
-            ("config", storage::UserDirectory::Config),
-            ("state", storage::UserDirectory::State),
+            ("config", UserDirectory::Config),
+            ("state", UserDirectory::State),
         ] {
             for exe_dir in [Some(exe.as_path()), None] {
-                let answer = storage::user_file(env, exe_dir, directory, "file").map_or_else(
-                    |error| format!("error {:?}", error.kind()),
-                    |path| show(&path, &exe),
-                );
+                let answer =
+                    platform::user_dir(System::Linux, &Environment::new(&env, exe_dir), directory)
+                        .map_or_else(
+                            |error| format!("error {:?}", error.kind()),
+                            |path| show(&path.join("file"), &exe),
+                        );
                 let with = if exe_dir.is_some() {
                     ""
                 } else {
@@ -129,7 +133,8 @@ fn answers() -> std::io::Result<String> {
             }
         }
         text.push_str("translations:\n");
-        for directory in i18n::search_directories(env, Some(exe.join("translations")), data.clone())
+        for directory in
+            platform::translation_dirs(System::Linux, &Environment::new(&env, Some(&exe)))
         {
             text.push_str(&format!("  {}\n", show(&directory, &exe)));
         }
@@ -149,7 +154,7 @@ fn answers() -> std::io::Result<String> {
         text.push_str(&format!(
             "{:?} -> {}\n",
             meminfo,
-            history_budget::automatic(meminfo)
+            history_budget::automatic(platform::linux::mem_total(meminfo))
         ));
     }
     Ok(text)

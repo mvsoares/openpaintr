@@ -154,9 +154,9 @@ mod tests {
     fn a_fifo_is_ignored_without_blocking() -> io::Result<()> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("pipe.png");
-        let status = std::process::Command::new("mkfifo").arg(&path).status()?;
-        assert!(status.success());
-        assert!(read_image(&path)?.is_none());
+        if openpaintr_platform::testing::make_fifo(&path)? {
+            assert!(read_image(&path)?.is_none());
+        }
         Ok(())
     }
 }

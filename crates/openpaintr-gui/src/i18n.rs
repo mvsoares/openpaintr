@@ -5,7 +5,6 @@ use std::{
     borrow::Cow,
     cell::Cell,
     collections::BTreeMap,
-    ffi::OsString,
     io,
     path::{Path, PathBuf},
     sync::LazyLock,
@@ -36,11 +35,10 @@ struct Catalogs(BTreeMap<String, Catalog>);
 
 static CATALOGS: LazyLock<Catalogs> = LazyLock::new(|| {
     let mut catalogs = Catalogs::bundled();
-    let env = |name: &str| std::env::var_os(name);
-    let exe_dir = super::storage::exe_dir();
-    let data_dir = super::storage::data_dir(env, exe_dir.as_deref());
-    let beside_executable = exe_dir.map(|dir| dir.join("translations"));
-    for directory in search_directories(env, beside_executable, data_dir) {
+    let directories = openpaintr_platform::with_process(|env| {
+        openpaintr_platform::translation_dirs(openpaintr_platform::System::CURRENT, env)
+    });
+    for directory in directories {
         catalogs.scan(&directory);
     }
     catalogs
@@ -48,46 +46,6 @@ static CATALOGS: LazyLock<Catalogs> = LazyLock::new(|| {
 
 /// Largest translation file that is loaded.
 const CATALOG_LIMIT: u64 = 1024 * 1024;
-
-/// Directories that may override or add catalogs, later ones winning: system
-/// data directories, `translations/` beside the executable, then the user's
-/// data directory, which `data_dir` replaces when set. The working directory is
-/// never searched, so relative paths in the environment are ignored.
-pub(crate) fn search_directories(
-    env: impl Fn(&str) -> Option<OsString>,
-    beside_executable: Option<PathBuf>,
-    data_dir: Option<PathBuf>,
-) -> Vec<PathBuf> {
-    let absolute = |path: PathBuf| path.is_absolute().then_some(path);
-    let translations = |base: PathBuf| base.join("openpaintr").join("translations");
-
-    let mut system: Vec<PathBuf> = env("XDG_DATA_DIRS").map_or_else(Vec::new, |list| {
-        std::env::split_paths(&list).filter_map(absolute).collect()
-    });
-    if system.is_empty() {
-        system = ["/usr/local/share", "/usr/share"].map(PathBuf::from).into();
-    }
-    // XDG lists the most important directory first.
-    let mut directories: Vec<_> = system.into_iter().rev().map(translations).collect();
-
-    directories.extend(beside_executable);
-
-    if let Some(data) = data_dir {
-        directories.push(data.join("translations"));
-        return directories;
-    }
-    let user = env("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .and_then(absolute)
-        .or_else(|| {
-            env("HOME")
-                .map(PathBuf::from)
-                .and_then(absolute)
-                .map(|home| home.join(".local").join("share"))
-        });
-    directories.extend(user.map(translations));
-    directories
-}
 
 static VISUAL_LABELS: LazyLock<BTreeMap<&'static str, String>> = LazyLock::new(|| {
     CATALOGS
@@ -494,7 +452,7 @@ mod tests {
 
     fn environment<'a>(
         variables: &'a [(&'a str, &'a str)],
-    ) -> impl Fn(&str) -> Option<OsString> + 'a {
+    ) -> impl Fn(&str) -> Option<std::ffi::OsString> + 'a {
         |name| {
             variables
                 .iter()
@@ -504,72 +462,20 @@ mod tests {
     }
 
     #[test]
-    fn searches_only_data_directories_and_the_executable_directory() {
-        let paths = |list: &[&str]| list.iter().map(PathBuf::from).collect::<Vec<_>>();
-        assert_eq!(
-            search_directories(
-                environment(&[("HOME", "/home/user")]),
-                Some("/opt/app/translations".into()),
-                None,
-            ),
-            paths(&[
-                "/usr/share/openpaintr/translations",
-                "/usr/local/share/openpaintr/translations",
-                "/opt/app/translations",
-                "/home/user/.local/share/openpaintr/translations",
-            ]),
-        );
-        assert_eq!(
-            search_directories(
-                environment(&[
-                    ("XDG_DATA_DIRS", "/first:relative::/second"),
-                    ("XDG_DATA_HOME", "/data"),
-                    ("HOME", "/home/user"),
-                ]),
-                None,
-                None,
-            ),
-            paths(&[
-                "/second/openpaintr/translations",
-                "/first/openpaintr/translations",
-                "/data/openpaintr/translations",
-            ]),
-        );
-        // Relative values would reach into the working directory.
-        let relative = search_directories(
-            environment(&[
-                ("XDG_DATA_DIRS", ".:here"),
-                ("XDG_DATA_HOME", "."),
-                ("HOME", "."),
-            ]),
-            None,
-            None,
-        );
-        assert!(relative.iter().all(|path| path.starts_with("/usr")));
-        // A data directory replaces the user's one.
-        let portable = search_directories(
-            environment(&[("HOME", "/home/user")]),
-            None,
-            Some("/media/app/data".into()),
-        );
-        assert_eq!(
-            portable.last(),
-            Some(&PathBuf::from("/media/app/data/translations"))
-        );
-        assert!(!portable.iter().any(|path| path.starts_with("/home")));
-    }
-
-    #[test]
     fn later_search_directories_override_earlier_ones() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
         let root = temp.path().to_str().expect("UTF-8 temporary path");
         let system = format!("{root}/high:{root}/low");
         let user = format!("{root}/user");
-        let beside = temp.path().join("beside");
-        let directories = search_directories(
-            environment(&[("XDG_DATA_DIRS", &system), ("XDG_DATA_HOME", &user)]),
-            Some(beside),
-            None,
+        let exe = temp.path().join("beside");
+        let list = [
+            ("XDG_DATA_DIRS", system.as_str()),
+            ("XDG_DATA_HOME", user.as_str()),
+        ];
+        let variables = environment(&list);
+        let directories = openpaintr_platform::translation_dirs(
+            openpaintr_platform::System::Linux,
+            &openpaintr_platform::Environment::new(&variables, Some(&exe)),
         );
         // Each directory defines its own key and every key of the ones before it.
         let keys = ["file", "new", "open", "save"];
@@ -608,10 +514,8 @@ mod tests {
         std::fs::write(temp.path().join("aa-aa.json"), padded(CATALOG_LIMIT))?;
         std::fs::write(temp.path().join("bb-bb.json"), padded(CATALOG_LIMIT + 1))?;
         std::fs::create_dir(temp.path().join("cc-cc.json"))?;
-        let status = std::process::Command::new("mkfifo")
-            .arg(temp.path().join("xx-xx.json"))
-            .status()?;
-        assert!(status.success());
+        // Where the system has FIFOs, one is skipped too.
+        openpaintr_platform::testing::make_fifo(&temp.path().join("xx-xx.json"))?;
 
         let mut catalogs = Catalogs::bundled();
         catalogs.scan(temp.path());

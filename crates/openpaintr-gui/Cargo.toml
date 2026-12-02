@@ -11,6 +11,7 @@ default = ["parallel"]
 parallel = ["openpaintr-core/parallel", "openpaintr-codecs/parallel", "openpaintr-engine/parallel"]
 
 [dependencies]
+openpaintr-platform.workspace = true
 openpaintr-core.workspace = true
 openpaintr-codecs.workspace = true
 openpaintr-engine.workspace = true
@@ -28,6 +29,7 @@ wayland-client.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+openpaintr-platform = { workspace = true, features = ["testing"] }
 openpaintr-engine = { workspace = true, features = ["test-support"] }
 
 [lints]

@@ -62,7 +62,11 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "openpaintr-engine",
-        internal: &["openpaintr-codecs", "openpaintr-core"],
+        internal: &[
+            "openpaintr-codecs",
+            "openpaintr-core",
+            "openpaintr-platform",
+        ],
         external: Some(&[
             "ab_glyph",
             "arabic_reshaper",
@@ -83,7 +87,12 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "openpaintr-gui",
-        internal: &["openpaintr-codecs", "openpaintr-core", "openpaintr-engine"],
+        internal: &[
+            "openpaintr-codecs",
+            "openpaintr-core",
+            "openpaintr-engine",
+            "openpaintr-platform",
+        ],
         external: None,
         headless: false,
     },
@@ -130,8 +139,6 @@ const WRITERS: &[&str] = &[
 const UNBOUNDED_READERS: &[&str] = &[
     // Installed fonts.
     "openpaintr-engine/src/text_tool.rs",
-    // `/proc/meminfo`.
-    "openpaintr-gui/src/history_budget.rs",
 ];
 
 fn root() -> PathBuf {

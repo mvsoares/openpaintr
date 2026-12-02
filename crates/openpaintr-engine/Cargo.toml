@@ -13,6 +13,7 @@ parallel = ["openpaintr-core/parallel", "openpaintr-codecs/parallel"]
 test-support = []
 
 [dependencies]
+openpaintr-platform.workspace = true
 openpaintr-core.workspace = true
 openpaintr-codecs.workspace = true
 jflib-gfx.workspace = true

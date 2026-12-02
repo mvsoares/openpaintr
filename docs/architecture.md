@@ -15,9 +15,9 @@ Each rule has a number for reviews to cite, and says what checks it:
 | `openpaintr-platform` | What differs between operating systems: user and translation directories, the system's font files, physical memory, and how files are created and opened ([roadmap item](roadmap.md#cross-platform--platform-layer-system-fonts-windows-and-macos)) | Nothing |
 | `openpaintr-core` | Documents, pixels, blending, the PDN and PNG codecs, limits, and diagnostics | Nothing |
 | `openpaintr-codecs` | Every file format behind one codec interface and registry ([design note](codec-design.md)) | `core` |
-| `openpaintr-engine` | The editor and its history, selections, rasterizers, tool sessions, geometry, and files | `core`, `codecs` |
+| `openpaintr-engine` | The editor and its history, selections, rasterizers, tool sessions, geometry, and files | `core`, `codecs`, `platform` |
 | `openpaintr-cli` | The command line | `core`, `codecs`, `engine` |
-| `openpaintr-gui` | The editor window, tools' interaction, shortcuts, translations, clipboard, dialogs, and settings | `core`, `codecs`, `engine` |
+| `openpaintr-gui` | The editor window, tools' interaction, shortcuts, translations, clipboard, dialogs, and settings | `core`, `codecs`, `engine`, `platform` |
 | `openpaintr` | The program, which starts the interface or the command line | `cli`, `core`, `gui` |
 
 ## Rules

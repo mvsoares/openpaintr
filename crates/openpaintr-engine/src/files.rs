@@ -131,10 +131,8 @@ fn write_through(
 /// the user's mask restricts. An existing file is an error and stays as it is.
 pub fn create_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut builder = tempfile::Builder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        builder.permissions(std::fs::Permissions::from_mode(0o666));
+    if let Some(permissions) = openpaintr_platform::new_file_permissions() {
+        builder.permissions(permissions);
     }
     write_through(builder, path, bytes, false)
 }
