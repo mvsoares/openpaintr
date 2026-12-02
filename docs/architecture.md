@@ -122,7 +122,7 @@ Nothing changes in the interface or command line.
 
 1. An arguments struct and a variant in `openpaintr-cli/src/args.rs`.
 2. Call the engine; add the function there first if the interface does not have it.
-3. Add the command to the tests in `openpaintr-cli/tests/commands.rs`, and document it in the [README](../README.md).
+3. Add the command to the tests in `openpaintr-cli/tests/commands.rs`, and document it in the [detailed reference](readme-detailed.md).
 
 ### A new setting
 

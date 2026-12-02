@@ -6,7 +6,7 @@ The first GitHub publication uses **OpenPaintR** as the project name and `openpa
 
 The roadmap starts with a Linux baseline and a layered PDN editing and saving workflow. Human usability (SUS) and broader layout redesign decisions run after phase 5 once adjustments and `.rpdn-plugin` effects are integrated into the workspace. Later phases cover selection, tools, transforms, color profiles, broader format support, desktop integration, performance, and the 13 adjustments and 48 effects shown in Paint.NET 5.2. Milestones specify dependencies and acceptance criteria.
 
-OpenPaintR creates images, opens PNG and PDN, exports PNG, and supports brush and eraser strokes, zoom, layers, visibility, opacity, and undo and redo. PDN import preserves layer properties, including blend modes. Phase 1 records the Paint.NET 5.2 round-trip and compositing results. [Current capabilities](../README.md)
+OpenPaintR creates images, opens PNG and PDN, exports PNG, and supports brush and eraser strokes, zoom, layers, visibility, opacity, and undo and redo. PDN import preserves layer properties, including blend modes. Phase 1 records the Paint.NET 5.2 round-trip and compositing results. [Current capabilities](readme-detailed.md)
 
 **Interoperability.** Store editable documents in interchange formats. Validate PDN exclusively against **Paint.NET 5.2** (relying on Paint.NET's own backward compatibility rather than testing older installations) and PSD with Adobe Photoshop. Record preserved features in the acceptance criteria.
 

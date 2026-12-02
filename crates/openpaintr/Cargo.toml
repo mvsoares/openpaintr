@@ -1,9 +1,11 @@
 [package]
 name = "openpaintr"
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 publish = false
-description = "Editor raster em Rust para Linux"
+description = "Layered raster image editor for Linux with Paint.NET file support"
+readme = "../../README.md"
 
 [features]
 default = ["gui", "parallel"]
@@ -22,3 +24,35 @@ serde_json.workspace = true
 
 [lints]
 workspace = true
+
+[package.metadata.deb]
+name = "openpaintr"
+section = "graphics"
+priority = "optional"
+maintainer = "Paulo Teixeira"
+depends = "$auto, libegl1 | libgl1"
+recommends = "xdg-desktop-portal"
+extended-description = "OpenPaintR is a layered raster image editor with Paint.NET inspired workflows. It opens and saves Paint.NET documents with their layers, and includes a command line for batch work."
+assets = [
+    ["target/release/openpaintr", "usr/bin/", "755"],
+    ["../../packaging/openpaintr.desktop", "usr/share/applications/", "644"],
+    ["../../packaging/openpaintr.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["../../LICENSE", "usr/share/doc/openpaintr/", "644"],
+    ["../../THIRD-PARTY-NOTICES.md", "usr/share/doc/openpaintr/", "644"],
+    ["../../README.md", "usr/share/doc/openpaintr/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "openpaintr"
+version = "0.1.0"
+release = "0.alpha"
+summary = "Layered raster image editor with Paint.NET file support"
+group = "Applications/Multimedia"
+requires = { libxkbcommon = "*" }
+assets = [
+    { source = "../../target/release/openpaintr", dest = "/usr/bin/openpaintr", mode = "755" },
+    { source = "../../packaging/openpaintr.desktop", dest = "/usr/share/applications/openpaintr.desktop", mode = "644" },
+    { source = "../../packaging/openpaintr.svg", dest = "/usr/share/icons/hicolor/scalable/apps/openpaintr.svg", mode = "644" },
+    { source = "../../LICENSE", dest = "/usr/share/doc/openpaintr/LICENSE", mode = "644", doc = true },
+    { source = "../../THIRD-PARTY-NOTICES.md", dest = "/usr/share/doc/openpaintr/THIRD-PARTY-NOTICES.md", mode = "644", doc = true },
+]

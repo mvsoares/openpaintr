@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OpenPaintR
+GenericName=Image Editor
+Comment=Layered raster image editor with Paint.NET file support
+Exec=openpaintr
+Icon=openpaintr
+Terminal=false
+Categories=Graphics;RasterGraphics;2DGraphics;
+MimeType=image/png;image/jpeg;image/bmp;image/tiff;image/gif;image/x-tga;
+Keywords=paint;image;layers;pdn;
