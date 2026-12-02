@@ -2239,6 +2239,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "openpaintr-platform"
+version = "0.1.0-alpha-bugfix-001"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "orbclient"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,177 @@
+//! Everything that differs between operating systems, in one place.
+//!
+//! The rest of the program asks these functions and never tests which system it
+//! runs on. Answers that are only a matter of paths are plain functions of an
+//! [`Environment`], in [`linux`], [`windows`], and [`macos`]; all three compile
+//! on every system, so that tests anywhere check every system's answer. The
+//! few calls into the running system are in `sys`, chosen once below.
+
+#![forbid(unsafe_code)]
+
+use std::{
+    ffi::OsString,
+    fs::{self, OpenOptions},
+    io,
+    path::{Path, PathBuf},
+};
+
+pub mod linux;
+pub mod macos;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+pub mod windows;
+
+#[cfg_attr(target_os = "linux", path = "sys/linux.rs")]
+#[cfg_attr(target_os = "windows", path = "sys/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "sys/macos.rs")]
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "windows", target_os = "macos")),
+    path = "sys/other.rs"
+)]
+mod sys;
+
+/// The operating systems whose conventions the program follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum System {
+    Linux,
+    Windows,
+    MacOs,
+}
+
+impl System {
+    /// The system the program was built for.
+    pub const CURRENT: Self = sys::SYSTEM;
+}
+
+/// Environment variable that puts every user file in one directory.
+pub const DATA_DIR_VARIABLE: &str = "OPENPAINTR_DATA_DIR";
+/// A file with this name beside the executable selects portable mode.
+pub const PORTABLE_MARKER: &str = "portable";
+/// The data directory of portable mode, beside the executable.
+pub const PORTABLE_DIRECTORY: &str = "data";
+
+/// What the answers depend on: environment variables and the directory of the
+/// executable. Tests pass their own.
+#[derive(Clone, Copy)]
+pub struct Environment<'a> {
+    variable: &'a dyn Fn(&str) -> Option<OsString>,
+    exe_dir: Option<&'a Path>,
+}
+
+impl<'a> Environment<'a> {
+    pub fn new(variable: &'a dyn Fn(&str) -> Option<OsString>, exe_dir: Option<&'a Path>) -> Self {
+        Self { variable, exe_dir }
+    }
+
+    pub fn variable(&self, name: &str) -> Option<OsString> {
+        (self.variable)(name)
+    }
+
+    /// The variable as a path, if it is set to an absolute one: relative values
+    /// would depend on the working directory.
+    pub fn absolute(&self, name: &str) -> Option<PathBuf> {
+        self.variable(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    }
+
+    pub fn exe_dir(&self) -> Option<&'a Path> {
+        self.exe_dir
+    }
+}
+
+/// The variable of the running process.
+pub fn process_variable(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
+}
+
+/// The directory of the running executable.
+pub fn exe_dir() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+}
+
+/// Runs `f` with the environment of the running process.
+pub fn with_process<T>(f: impl FnOnce(&Environment<'_>) -> T) -> T {
+    let exe = exe_dir();
+    f(&Environment::new(&process_variable, exe.as_deref()))
+}
+
+/// The kinds of user directories.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UserDirectory {
+    /// Settings, shortcuts, palette, and language.
+    Config,
+    /// What the program records, such as recent files.
+    State,
+}
+
+/// The directory that holds every user file, if one replaces the system's
+/// locations: `OPENPAINTR_DATA_DIR`, or `data/` beside a portable executable.
+pub fn data_dir(env: &Environment<'_>) -> Option<PathBuf> {
+    env.absolute(DATA_DIR_VARIABLE).or_else(|| {
+        env.exe_dir()
+            .filter(|dir| dir.join(PORTABLE_MARKER).is_file())
+            .map(|dir| dir.join(PORTABLE_DIRECTORY))
+    })
+}
+
+/// Where user files of `kind` go on `system`: the data directory when set, the
+/// system's location otherwise, and else the executable's directory.
+pub fn user_dir(system: System, env: &Environment<'_>, kind: UserDirectory) -> io::Result<PathBuf> {
+    // No fallback from the data directory: if it cannot be written, saving
+    // reports it.
+    if let Some(data) = data_dir(env) {
+        return Ok(data);
+    }
+    let found = match system {
+        System::Linux => linux::user_dir(env, kind),
+        System::Windows => windows::user_dir(env, kind),
+        System::MacOs => macos::user_dir(env, kind),
+    };
+    found
+        .or_else(|| env.exe_dir().map(Path::to_path_buf))
+        .ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
+/// Directories that may add or override translation catalogs, later ones
+/// winning. The working directory is never searched.
+pub fn translation_dirs(system: System, env: &Environment<'_>) -> Vec<PathBuf> {
+    let data = data_dir(env);
+    match system {
+        System::Linux => linux::translation_dirs(env, data),
+        System::Windows => windows::translation_dirs(env, data),
+        System::MacOs => macos::translation_dirs(env, data),
+    }
+}
+
+/// Families of fonts installed with the system that the Text tool knows, each
+/// with its regular and bold files, which may be missing.
+pub fn font_files(system: System) -> &'static [(&'static str, &'static str, &'static str)] {
+    match system {
+        System::Linux => linux::FONT_FILES,
+        System::Windows => windows::FONT_FILES,
+        System::MacOs => macos::FONT_FILES,
+    }
+}
+
+/// The physical memory in bytes, if the system reports it.
+pub fn physical_memory() -> Option<u64> {
+    sys::physical_memory()
+}
+
+/// The permissions that a newly created file asks for, which the user's
+/// settings then restrict; `None` keeps the system's default.
+pub fn new_file_permissions() -> Option<fs::Permissions> {
+    sys::new_file_permissions()
+}
+
+/// Makes `options` open without blocking where the system can, so that opening
+/// a FIFO returns at once and the caller can check the file's type.
+pub fn open_without_blocking(options: &mut OpenOptions) -> &mut OpenOptions {
+    sys::open_without_blocking(options)
+}
+
+#[cfg(test)]
+mod tests;

@@ -26,6 +26,12 @@ struct Rule {
 
 const RULES: &[Rule] = &[
     Rule {
+        name: "openpaintr-platform",
+        internal: &[],
+        external: Some(&[]),
+        headless: true,
+    },
+    Rule {
         name: "openpaintr-core",
         internal: &[],
         external: Some(&[
@@ -110,6 +116,13 @@ const INTERFACE_CRATES: &[&str] = &[
 const WRITERS: &[&str] = &[
     "openpaintr-engine/src/files.rs",
     "openpaintr-gui/src/storage.rs",
+    // They set how files are opened and created on each system, and write
+    // nothing themselves.
+    "openpaintr-platform/src/lib.rs",
+    "openpaintr-platform/src/sys/linux.rs",
+    "openpaintr-platform/src/sys/macos.rs",
+    "openpaintr-platform/src/sys/other.rs",
+    "openpaintr-platform/src/sys/windows.rs",
 ];
 
 /// Source files that may read a whole file without a size limit, each for a file

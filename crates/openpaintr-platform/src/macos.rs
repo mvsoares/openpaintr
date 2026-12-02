@@ -1,0 +1,37 @@
+//! macOS: user files under `~/Library/Application Support`.
+
+use std::path::PathBuf;
+
+use crate::{Environment, UserDirectory};
+
+/// The name of the program's directories.
+const NAME: &str = "OpenPaintR";
+
+fn application_support(env: &Environment<'_>) -> Option<PathBuf> {
+    env.absolute("HOME")
+        .map(|home| home.join("Library").join("Application Support"))
+}
+
+pub(crate) fn user_dir(env: &Environment<'_>, _kind: UserDirectory) -> Option<PathBuf> {
+    application_support(env).map(|root| root.join(NAME))
+}
+
+/// The bundle's `Resources/translations`, `translations/` beside the
+/// executable, then the user's, which `data` replaces when set.
+pub(crate) fn translation_dirs(env: &Environment<'_>, data: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut directories = Vec::new();
+    if let Some(exe) = env.exe_dir() {
+        // In `OpenPaintR.app`, the executable is in `Contents/MacOS`.
+        if let Some(contents) = exe.parent() {
+            directories.push(contents.join("Resources").join("translations"));
+        }
+        directories.push(exe.join("translations"));
+    }
+    let user = data.or_else(|| user_dir(env, UserDirectory::Config));
+    directories.extend(user.map(|base| base.join("translations")));
+    directories
+}
+
+/// The Text tool's fixed list has no macOS fonts yet; the system fonts item
+/// replaces the list with discovery.
+pub(crate) const FONT_FILES: &[(&str, &str, &str)] = &[];

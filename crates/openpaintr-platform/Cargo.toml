@@ -1,0 +1,17 @@
+[package]
+name = "openpaintr-platform"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+publish = false
+description = "What differs between operating systems, for OpenPaintR"
+
+[features]
+# Helpers for tests that need what only some systems have, such as FIFOs.
+testing = []
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
