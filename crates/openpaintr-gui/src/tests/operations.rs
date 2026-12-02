@@ -644,3 +644,27 @@ fn an_operation_dialog_leaves_the_picture_unshaded() {
         "the picture behind the dialog is shaded"
     );
 }
+
+#[test]
+fn an_operation_dialog_waits_for_an_answer() {
+    let mut driver = TestDriver::new(gray_document());
+    driver.step();
+    driver.send_key(egui::Key::L, ctrl());
+    let output = driver.step();
+    let dialog = text_rects(&output, tr("levels"))[0];
+    // A click on the picture beside the dialog leaves it open.
+    let outside = egui::pos2(driver.screen.left() + 40.0, driver.screen.center().y);
+    assert!(!dialog.contains(outside));
+    driver.click(outside, PointerButton::Primary, egui::Modifiers::NONE);
+    driver.step();
+    assert!(matches!(
+        driver.app.tab().session,
+        Some(ActiveSession::Operation(_))
+    ));
+    assert!(!driver.app.tab().editor.has_edits());
+    // Escape cancels it, as its Cancel button does.
+    driver.press_key(egui::Key::Escape);
+    driver.step();
+    assert!(driver.app.tab().session.is_none());
+    assert!(!driver.app.tab().editor.has_edits());
+}

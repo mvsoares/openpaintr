@@ -293,3 +293,23 @@ GIF image (.gif): read, write\n  \
 --option dithering=<0 to 8> [default: 7]\n  \
 --option threshold=<0 to 255> [default: 128]\n\
 ";
+
+/// The console program, which is the command line on Windows, answers every
+/// command as the program does. Without a command it starts the editor, which
+/// a test cannot open.
+#[test]
+fn the_console_program_runs_the_same_commands() {
+    let scratch = Scratch::new("console");
+    for arguments in [&["formats"][..], &["--help"], &["info"], &["help"]] {
+        let console = Command::new(env!("CARGO_BIN_EXE_openpaintr-console"))
+            .args(arguments)
+            .current_dir(&scratch.0)
+            .output()
+            .expect("run openpaintr-console");
+        assert_eq!(
+            describe(&console),
+            describe(&run(&scratch.0, arguments)),
+            "{arguments:?}"
+        );
+    }
+}

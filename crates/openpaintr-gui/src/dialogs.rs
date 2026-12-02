@@ -47,6 +47,17 @@ pub(super) fn modal_over_preview(ctx: &egui::Context, id: &str) -> egui::Modal {
     unshaded(egui::Modal::new(egui::Id::new(id)), ctx)
 }
 
+/// Whether the person left the dialog with Escape. Unlike egui's
+/// `should_close`, a click outside it does nothing: as in Paint.NET, the dialog
+/// waits for an answer.
+pub(super) fn escaped<T>(response: &egui::ModalResponse<T>) -> bool {
+    let ctx = &response.response.ctx;
+    response.response.should_close()
+        || (response.is_top_modal
+            && !response.any_popup_open
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))
+}
+
 fn unshaded(modal: egui::Modal, ctx: &egui::Context) -> egui::Modal {
     modal
         .backdrop_color(Color32::TRANSPARENT)

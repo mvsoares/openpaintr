@@ -17,7 +17,7 @@ use openpaintr_core::{CancelToken, Pixel};
 
 use super::{
     App,
-    dialogs::modal_over_preview,
+    dialogs::{escaped, modal_over_preview},
     i18n::{self, text as tr},
     levels_dialog::LevelsState,
     operations::{
@@ -484,7 +484,7 @@ fn operation_dialog(ctx: &egui::Context, session: &mut OperationSession) -> Dial
     let (changed, ok, cancel) = response.inner;
     if ok {
         DialogResponse::Commit
-    } else if cancel || response.should_close() {
+    } else if cancel || escaped(&response) {
         DialogResponse::Cancel
     } else if changed {
         DialogResponse::Changed

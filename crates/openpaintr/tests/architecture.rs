@@ -389,6 +389,14 @@ const SIGNS_BEGIN: &str = "// System-specific signs: begin.";
 const SIGNS_END: &str = "// System-specific signs: end.";
 
 // System-specific signs: begin.
+/// Lines allowed outside the platform places, each approved by the project
+/// owner: the program's root marks it windowed on Windows, which nothing else
+/// can do.
+const APPROVED: &[(&str, &str)] = &[(
+    "openpaintr/src/main.rs",
+    "#![cfg_attr(windows, windows_subsystem = \"windows\")]",
+)];
+
 /// Whether `line` depends on the operating system: a condition on it (any
 /// `cfg` that names `unix`, `windows`, or a `target_` property), its own APIs,
 /// or its locations and variables.
@@ -464,6 +472,9 @@ fn system_specific_code_stays_in_the_platform_layer() -> io::Result<()> {
                 continue;
             }
             if naming {
+                continue;
+            }
+            if APPROVED.contains(&(name.as_str(), trimmed)) {
                 continue;
             }
             if let Some(sign) = system_specific(line) {
