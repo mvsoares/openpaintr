@@ -5,7 +5,8 @@ Prompts to run in Claude Code, one per session (or `/clear` between them), from 
 Conventions for every prompt:
 
 - One plan item per branch, named `plan/<item>-<slug>`, created from the branch of the previous item until the work is merged into `main`.
-- Commit locally. Do not push or open pull requests until the owner says so (`AGENTS.md` sign-off rule).
+- Commit locally. Do not merge, push, or open pull requests until the owner signs off; then follow the sign-off process in `AGENTS.md`.
+- Run benchmarks only within the sign-off process, not while implementing an item.
 - Evidence means the commands that were run and their output, not a statement that they passed.
 
 ## R — Reconcile the working tree with the CI branch
@@ -143,7 +144,8 @@ verified. Wait for my approval.
 After approval, implement it. Done means: every acceptance criterion of the
 item is met with evidence; fmt, clippy -D warnings, `cargo test --locked`
 and `cargo test --locked --no-default-features` pass; for performance items,
-before-and-after numbers from the item 0.3 benchmark; new user-facing text
+before-and-after numbers from the item 0.3 benchmark, taken during sign-off;
+new user-facing text
 has keys in all ten catalogs. Show the command output. Commit, do not push.
 Then use the plan-reviewer subagent to review the branch against item <N>.
 ```

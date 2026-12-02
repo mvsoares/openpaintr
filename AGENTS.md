@@ -8,7 +8,14 @@
 - Implement every effect in the **Effects** menu exclusively as a portable, cross-platform OpenPaintR plugin. A `.rpdn-plugin` package contains **WebAssembly, optional `WGSL` shaders, and a declarative UI**. Use only the public API available to third-party extensions. Keep the minimal SDK (`rustpdn-plugin-sdk`), [plugin architecture](docs/plugin-architecture.md), and [extensibility guide](docs/extensibility.md) in sync.
 - Validate Paint.NET compatibility exclusively against the latest installed release (**Paint.NET 5.2**), relying on Paint.NET's own backward compatibility rather than installing or testing older Paint.NET versions. Existing historical `.pdn` fixtures may still be used as input test cases validated against Paint.NET 5.2.
 - Follow the [roadmap](docs/roadmap.md) for acceptance criteria and delivery order.
-- When a roadmap item meets its acceptance criteria, summarize the result and verification evidence and request the project owner's explicit sign-off. Keep the item open in the roadmap and hold its GitHub update until sign-off arrives. After approval, mark the item complete in the roadmap and push the approved changes to GitHub.
+- When a roadmap item meets its acceptance criteria, summarize the result and verification evidence and request the project owner's explicit sign-off. Keep the item open in the roadmap and hold its GitHub update until sign-off arrives. After approval, mark the item complete in the roadmap and run the sign-off process, in this order:
+  1. **Performance tests**, only when the change touches a performance-critical path and numbers are needed (rule F2). Record them in the roadmap.
+  2. **Commit** the approved changes in the local repository.
+  3. **Merge** the branch into `main`.
+  4. **Discard** the worktrees whose work is complete.
+  5. **Sync** `main` with the GitHub repository.
+  6. **Ask** the project owner whether this is a *major checkpoint*. Create a GitHub release only if the owner approves it.
+- Run performance tests and benchmarks only within the sign-off process, never during development or before requesting sign-off. Integration tests and the other verification commands still run as usual.
 - Keep repository documentation and GitHub project descriptions in English.
 - Use stable translation keys for every new or changed user-facing text, label, or feature. Update every bundled catalog in `translations/` in the same change. The bundled languages are English, French, Spanish, German, Brazilian Portuguese, Italian, Russian, Arabic, Simplified Chinese, and Japanese. Verify matching keys and placeholders across the catalogs before requesting sign-off. The command-line interface is the exception: its usage, help, and messages stay in English.
 
@@ -21,7 +28,7 @@ Every change, including new roadmap items and tools, follows [docs/architecture.
 - **Tools:** each has a `ToolController`, keeps its options in `ToolSettings`, previews only what changed, and records one history entry per action with its memory accounted for.
 - **Operating systems:** code that depends on the system lives only in `openpaintr-platform` and the interface's `platform` module (rule A6).
 - **Text, errors, and files:** the core and engine report diagnostics and translation keys; files from outside are size-limited; writes are atomic; `unsafe` code is forbidden.
-- **Risky and performance changes:** commit golden tests of the current behavior first, and record benchmark numbers before and after.
+- **Risky and performance changes:** commit golden tests of the current behavior first; record benchmark numbers before and after during the sign-off process.
 - **Verification:** `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`, `cargo test --locked --workspace`, and `cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-codecs -p openpaintr-core` all pass.
 - **Roadmap items:** when proposing or planning an item, state which crates it touches and which architecture rules apply, as part of its acceptance criteria. Before requesting sign-off, review the change with the [reviewer agent](.claude/agents/plan-reviewer.md) or against the same checklist, and report any rule it does not meet.
 - **Exceptions:** never weaken [the architecture test](crates/openpaintr/tests/architecture.rs), a golden test, or a rule to make a change pass. Ask the project owner first; once approved, the document and the test change together with the code.

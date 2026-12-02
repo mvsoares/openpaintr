@@ -78,7 +78,7 @@ Each rule has a number for reviews to cite, and says what checks it:
 | # | Rule | Checked by |
 | --- | --- | --- |
 | F1 | A risky change to existing behavior (history, preview, rasterization, file contents, tool interaction, parallel code, moving code between crates) first commits golden tests of the current behavior, then changes the code with those tests unchanged. Expected differences are stated and approved. | Review |
-| F2 | A change to a performance-critical path records numbers from the benchmark before and after it in the [roadmap](roadmap.md). | Review |
+| F2 | A change to a performance-critical path records numbers from the benchmark before and after it in the [roadmap](roadmap.md). The benchmark runs only during the sign-off process in [`AGENTS.md`](../AGENTS.md), after the owner approves the change. | Review |
 | F3 | New behavior has a test that fails without it. | Review |
 | F4 | The commands below pass before a change is offered for sign-off. | CI |
 
