@@ -2152,7 +2152,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openpaintr"
-version = "0.1.0-alpha"
+version = "0.1.0-alpha-bugfix-001"
 dependencies = [
  "openpaintr-cli",
  "openpaintr-core",
@@ -2162,7 +2162,7 @@ dependencies = [
 
 [[package]]
 name = "openpaintr-cli"
-version = "0.1.0-alpha"
+version = "0.1.0-alpha-bugfix-001"
 dependencies = [
  "clap",
  "openpaintr-codecs",
@@ -2174,7 +2174,7 @@ dependencies = [
 
 [[package]]
 name = "openpaintr-codecs"
-version = "0.1.0-alpha"
+version = "0.1.0-alpha-bugfix-001"
 dependencies = [
  "jflib-gfx",
  "jflib-img-bmp",
@@ -2189,7 +2189,7 @@ dependencies = [
 
 [[package]]
 name = "openpaintr-core"
-version = "0.1.0-alpha"
+version = "0.1.0-alpha-bugfix-001"
 dependencies = [
  "bytemuck",
  "jflib-gfx",
@@ -2204,7 +2204,7 @@ dependencies = [
 
 [[package]]
 name = "openpaintr-engine"
-version = "0.1.0-alpha"
+version = "0.1.0-alpha-bugfix-001"
 dependencies = [
  "ab_glyph",
  "arabic_reshaper",
@@ -2221,7 +2221,7 @@ dependencies = [
 
 [[package]]
 name = "openpaintr-gui"
-version = "0.1.0-alpha"
+version = "0.1.0-alpha-bugfix-001"
 dependencies = [
  "arboard",
  "eframe",
