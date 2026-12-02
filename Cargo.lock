@@ -2157,6 +2157,7 @@ dependencies = [
  "openpaintr-cli",
  "openpaintr-core",
  "openpaintr-gui",
+ "openpaintr-platform",
  "serde_json",
 ]
 
@@ -2197,6 +2198,7 @@ dependencies = [
  "jflib-img-pdn",
  "jflib-plat",
  "jflib-rt",
+ "openpaintr-platform",
  "png",
  "rayon",
  "serde_json",

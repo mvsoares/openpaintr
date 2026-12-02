@@ -18,9 +18,7 @@ fn crafted(width: u32, height: u32) -> io::Result<Vec<u8>> {
 }
 
 fn peak_kib() -> Option<u64> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    let line = status.lines().find(|line| line.starts_with("VmHWM:"))?;
-    line.split_whitespace().nth(1)?.parse().ok()
+    openpaintr_platform::testing::peak_resident_kib()
 }
 
 #[test]

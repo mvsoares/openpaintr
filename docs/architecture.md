@@ -31,6 +31,7 @@ Each rule has a number for reviews to cite, and says what checks it:
 | A3 | The core, codecs, engine, command line, and program have closed lists of external dependencies. Adding one needs the project owner's approval and an entry in the test. | Test |
 | A4 | Dependencies pass the license, advisory, and source checks of [`deny.toml`](../deny.toml). The Credits list matches them, and notices that a license requires are in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md). | CI (`cargo deny`), Test (list), Review (notices) |
 | A5 | `unsafe` code is forbidden. The one exception is in the interface's Wayland clipboard, with its reason and safety comment. | Compiler, Test |
+| A6 | Code that depends on the operating system lives in `openpaintr-platform` or in the interface's `platform` module (`openpaintr-gui/src/platform/`), each with one file per system chosen once. Elsewhere, including tests, nothing tests which system runs (`cfg` on `target_os`, `unix`, or `windows`), uses a system's own API (`std::os::unix`, `std::os::windows`), or names a system location (`/proc`, `/usr/share`, XDG or Windows variables, `C:\`); it asks the platform layer, and tests use `openpaintr_platform::testing`. | Test |
 
 ### Where code goes
 

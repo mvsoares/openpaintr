@@ -43,11 +43,8 @@ pub(super) fn stats(samples: &[f64]) -> (f64, f64) {
 }
 
 pub(super) fn vm_hwm_line() -> String {
-    std::fs::read_to_string("/proc/self/status")
-        .unwrap_or_default()
-        .lines()
-        .find(|line| line.starts_with("VmHWM:"))
-        .map_or_else(|| "n/a".into(), |line| line.trim().into())
+    openpaintr_platform::testing::peak_resident_kib()
+        .map_or_else(|| "n/a".into(), |kib| format!("VmHWM: {kib} kB"))
 }
 
 /// Frame times in milliseconds, one inner vector per timed run.

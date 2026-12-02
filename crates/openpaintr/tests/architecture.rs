@@ -151,9 +151,7 @@ fn metadata() -> Value {
     command
         .args(["metadata", "--format-version", "1", "--locked", "--offline"])
         .current_dir(root());
-    if cfg!(target_os = "linux") {
-        // Only what this build downloaded is needed.
-        let platform = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);
+    if let Some(platform) = openpaintr_platform::testing::metadata_platform() {
         command.args(["--filter-platform", &platform]);
     }
     let output = command.output().expect("run cargo metadata");
@@ -378,5 +376,82 @@ fn unsafe_code_stays_out() -> io::Result<()> {
         &["openpaintr-gui/src/platform/linux/clipboard.rs"],
     )?;
     assert!(found.is_empty(), "unsafe code is not allowed: {found:?}");
+    Ok(())
+}
+
+/// Where code may depend on the operating system: the platform crate and the
+/// interface's platform module. This file names what it looks for.
+const PLATFORM_PLACES: &[&str] = &[
+    "openpaintr-platform/",
+    "openpaintr-gui/src/platform/",
+    "openpaintr/tests/architecture.rs",
+];
+
+/// Signs of code that depends on the operating system: conditions on it, its
+/// own APIs, and its locations.
+const SYSTEM_SPECIFIC: &[&str] = &[
+    "target_os",
+    "target_family",
+    "cfg(unix",
+    "cfg!(unix",
+    "cfg(not(unix",
+    "cfg(windows",
+    "cfg!(windows",
+    "cfg(not(windows",
+    "os::unix",
+    "os::windows",
+    "\"/proc/",
+    "/sys/devices",
+    "/usr/share",
+    "XDG_",
+    "APPDATA",
+    "USERPROFILE",
+    "\"HOME\"",
+    "C:\\\\",
+];
+
+/// Every Rust file of every crate, tests included.
+fn all_rust_files(directory: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(directory)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            all_rust_files(&path, files)?;
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            files.push(path);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn system_specific_code_stays_in_the_platform_layer() -> io::Result<()> {
+    let crates = root().join("crates");
+    let mut files = Vec::new();
+    for rule in RULES {
+        let directory = crates.join(rule.name);
+        for part in ["src", "tests", "benches", "examples"] {
+            if directory.join(part).is_dir() {
+                all_rust_files(&directory.join(part), &mut files)?;
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for path in files {
+        let name = path.strip_prefix(&crates).unwrap_or(&path);
+        let name = name.to_string_lossy().replace('\\', "/");
+        if PLATFORM_PLACES.iter().any(|place| name.starts_with(place)) {
+            continue;
+        }
+        let text = fs::read_to_string(&path)?;
+        for (number, line) in text.lines().enumerate() {
+            if let Some(sign) = SYSTEM_SPECIFIC.iter().find(|sign| line.contains(*sign)) {
+                found.push(format!("{name}:{}: {sign}", number + 1));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "ask openpaintr-platform or the interface's platform module instead: {found:#?}"
+    );
     Ok(())
 }

@@ -19,6 +19,7 @@ openpaintr-core.workspace = true
 openpaintr-gui = { workspace = true, optional = true }
 
 [dev-dependencies]
+openpaintr-platform = { workspace = true, features = ["testing"] }
 # Reads what `cargo metadata` reports, in the architecture test.
 serde_json.workspace = true
 

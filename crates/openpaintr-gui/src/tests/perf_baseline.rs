@@ -584,7 +584,7 @@ fn workload_document(
 }
 
 fn vm_hwm_kib() -> Option<u64> {
-    vm_hwm_line().split_whitespace().nth(1)?.parse().ok()
+    openpaintr_platform::testing::peak_resident_kib()
 }
 
 fn run_case(case: &str, output: &Path, runs: usize) -> io::Result<()> {
@@ -672,21 +672,14 @@ fn command_output(program: &str, args: &[&str]) -> String {
 }
 
 fn environment(runs: usize) -> serde_json::Value {
-    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
-    let cpu = read("/proc/cpuinfo")
-        .lines()
-        .find_map(|line| line.strip_prefix("model name"))
-        .map_or_else(
-            || "unknown".into(),
-            |value| value.trim_start_matches([' ', '\t', ':']).to_owned(),
-        );
-    let governor = read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor");
+    let cpu = openpaintr_platform::testing::cpu_name().unwrap_or_else(|| "unknown".into());
+    let governor = openpaintr_platform::testing::cpu_governor().unwrap_or_default();
     json!({
         "type": "environment",
         "schema": 1,
         "uname": command_output("uname", &["-a"]),
         "cpu": cpu,
-        "governor": governor.trim(),
+        "governor": governor,
         "rustc": command_output("rustc", &["--version"]),
         "git_commit": command_output("git", &["rev-parse", "HEAD"]),
         "git_dirty": !command_output("git", &["status", "--porcelain"]).is_empty(),

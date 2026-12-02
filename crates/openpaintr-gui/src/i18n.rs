@@ -450,33 +450,11 @@ mod tests {
         Ok(())
     }
 
-    fn environment<'a>(
-        variables: &'a [(&'a str, &'a str)],
-    ) -> impl Fn(&str) -> Option<std::ffi::OsString> + 'a {
-        |name| {
-            variables
-                .iter()
-                .find(|(key, _)| *key == name)
-                .map(|(_, value)| value.into())
-        }
-    }
-
     #[test]
     fn later_search_directories_override_earlier_ones() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
-        let root = temp.path().to_str().expect("UTF-8 temporary path");
-        let system = format!("{root}/high:{root}/low");
-        let user = format!("{root}/user");
-        let exe = temp.path().join("beside");
-        let list = [
-            ("XDG_DATA_DIRS", system.as_str()),
-            ("XDG_DATA_HOME", user.as_str()),
-        ];
-        let variables = environment(&list);
-        let directories = openpaintr_platform::translation_dirs(
-            openpaintr_platform::System::Linux,
-            &openpaintr_platform::Environment::new(&variables, Some(&exe)),
-        );
+        // In the order that the platform layer gives them.
+        let directories = ["low", "high", "beside", "user"].map(|name| temp.path().join(name));
         // Each directory defines its own key and every key of the ones before it.
         let keys = ["file", "new", "open", "save"];
         for (rank, directory) in directories.iter().enumerate() {
@@ -494,9 +472,6 @@ mod tests {
         for directory in &directories {
             catalogs.scan(directory);
         }
-        // low < high < beside the executable < user.
-        assert!(directories[0].starts_with(temp.path().join("low")));
-        assert!(directories[3].starts_with(&user));
         for (rank, key) in keys.iter().enumerate() {
             assert_eq!(catalogs.lookup("pt-br", key), format!("rank {rank}"));
         }

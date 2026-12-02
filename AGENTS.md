@@ -19,6 +19,7 @@ Every change, including new roadmap items and tools, follows [docs/architecture.
 - **Crates:** `openpaintr-core` ← `openpaintr-codecs` ← `openpaintr-engine` ← `openpaintr-cli` and `openpaintr-gui` ← `openpaintr`, with `openpaintr-platform`, which holds what differs between operating systems, below the engine and the interface. The core, codecs, engine, and command line never reach egui, eframe, winit, rfd, or any other windowing or widget crate.
 - **One implementation:** document operations live in the core or the engine. The interface and the command line call them and never copy an algorithm.
 - **Tools:** each has a `ToolController`, keeps its options in `ToolSettings`, previews only what changed, and records one history entry per action with its memory accounted for.
+- **Operating systems:** code that depends on the system lives only in `openpaintr-platform` and the interface's `platform` module (rule A6).
 - **Text, errors, and files:** the core and engine report diagnostics and translation keys; files from outside are size-limited; writes are atomic; `unsafe` code is forbidden.
 - **Risky and performance changes:** commit golden tests of the current behavior first, and record benchmark numbers before and after.
 - **Verification:** `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`, `cargo test --locked --workspace`, and `cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-codecs -p openpaintr-core` all pass.
