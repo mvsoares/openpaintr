@@ -639,6 +639,9 @@
             "adjustments.invert_colors": {
               "$ref": "#/$defs/combinações"
             },
+            "adjustments.levels": {
+              "$ref": "#/$defs/combinações"
+            },
             "adjustments.posterize": {
               "$ref": "#/$defs/combinações"
             },

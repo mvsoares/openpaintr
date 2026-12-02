@@ -19,9 +19,11 @@ use super::{
     App,
     dialogs::modal,
     i18n::{self, text as tr},
+    levels_dialog::LevelsState,
     operations::{
-        ControlKind, ControlSpec, DialogKind, LastOperation, Operation, OperationContext,
-        OperationId, OperationKind, ParamBag, ParamValue, UiNode, UiSchema, apply, apply_to_editor,
+        ControlKind, ControlSpec, DialogKind, LastOperation, NativeDialog, Operation,
+        OperationContext, OperationId, OperationKind, ParamBag, ParamValue, UiNode, UiSchema,
+        apply, apply_to_editor, levels,
     },
     preview::crop,
     selection::{Bounds, Point, Selection},
@@ -49,6 +51,8 @@ pub struct OperationSession {
     running: Option<Render>,
     pending: bool,
     pub error: Option<String>,
+    /// The state of the Levels dialog, where the entry opens it.
+    levels: Option<LevelsState>,
 }
 
 impl OperationSession {
@@ -59,7 +63,10 @@ impl OperationSession {
         selection: Option<&Selection>,
     ) -> Self {
         let params = operation.schema().defaults();
+        let levels = (operation.descriptor().dialog == DialogKind::Native(NativeDialog::Levels))
+            .then(|| LevelsState::new(levels::histogram(&ctx, source, selection)));
         Self {
+            levels,
             operation,
             params,
             ctx,
@@ -229,8 +236,8 @@ impl App {
                 let params = ParamBag::new();
                 self.apply_operation(operation.as_ref(), &params);
             }
-            // Curves and Levels draw their own dialogs once they exist; until
-            // then every dialog comes from the schema.
+            // Levels draws its own dialog, and Curves will; until then every
+            // other dialog comes from the schema.
             DialogKind::Schema | DialogKind::Native(_) => {
                 let context = self.operation_context();
                 let tab = self.tab();
@@ -447,11 +454,20 @@ fn operation_dialog(ctx: &egui::Context, session: &mut OperationSession) -> Dial
     let response = modal(ctx, "operation_dialog").show(ctx, |ui| {
         ui.set_min_width(320.0);
         ui.heading(tr(session.label_key()));
-        let changed = schema_ui(ui, &schema, &mut session.params);
+        let mut changed = match &mut session.levels {
+            Some(levels) => levels.ui(ui, &mut session.params),
+            None => schema_ui(ui, &schema, &mut session.params),
+        };
         if let Some(error) = &session.error {
             ui.colored_label(ui.visuals().error_fg_color, error.as_str());
         }
         ui.horizontal(|ui| {
+            if let Some(levels) = &session.levels
+                && ui.button(tr("levels-auto")).clicked()
+            {
+                levels.auto(&mut session.params);
+                changed = true;
+            }
             let reset = ui.button(tr("reset")).clicked();
             if reset {
                 session.params = schema.defaults();

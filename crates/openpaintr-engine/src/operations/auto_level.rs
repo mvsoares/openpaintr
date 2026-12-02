@@ -8,22 +8,31 @@ use openpaintr_core::Pixel;
 
 use super::{
     host::{OperationContext, TileView},
+    levels::ChannelLevels,
     registry::{Operation, OperationDescriptor, Reduction},
     schema::{ParamBag, UiSchema},
 };
 use crate::engine_messages::{INVALID_OPERATION, invalid_input};
 
 /// Counts of each value of red, green, and blue.
-type Histogram = [[u64; 256]; 3];
+pub type Histogram = [[u64; 256]; 3];
 const HISTOGRAM_BYTES: usize = 3 * 256 * 8;
 
 /// The table that stretches one channel with this histogram. A channel with
 /// fewer than two values between its limits is left as it is.
 pub fn auto_level_table(histogram: &[u64; 256]) -> [u8; 256] {
-    let mut table: [u8; 256] = std::array::from_fn(|value| value as u8);
+    if auto_limits(histogram).is_none() {
+        return std::array::from_fn(|value| value as u8);
+    }
+    ChannelLevels::auto(histogram).table()
+}
+
+/// The limits and gamma that Auto-Level finds in a channel's histogram, or
+/// `None` where fewer than two values lie between the limits.
+pub(super) fn auto_limits(histogram: &[u64; 256]) -> Option<(u8, u8, f64)> {
     let total: u64 = histogram.iter().sum();
     if total == 0 {
-        return table;
+        return None;
     }
     // The first value that more than `share` thousandths of the pixels reach.
     let percentile = |share: u64| {
@@ -38,7 +47,7 @@ pub fn auto_level_table(histogram: &[u64; 256]) -> [u8; 256] {
     };
     let (low, high) = (percentile(5), percentile(995));
     if high <= low {
-        return table;
+        return None;
     }
     let sum: u128 = (0_u128..)
         .zip(histogram)
@@ -51,17 +60,14 @@ pub fn auto_level_table(histogram: &[u64; 256]) -> [u8; 256] {
     } else {
         1.0
     };
-    for (value, out) in table.iter_mut().enumerate() {
-        *out = if value < low {
-            0
-        } else if value >= high {
-            255
-        } else {
-            let position = (value - low) as f64 / range;
-            (255.0 * position.powf(gamma)).round_ties_even() as u8
-        };
+    Some((low as u8, high as u8, gamma))
+}
+
+/// Adds one pixel's color to the counts.
+pub(super) fn count(histogram: &mut Histogram, pixel: Pixel) {
+    for (channel, counts) in histogram.iter_mut().enumerate() {
+        counts[usize::from(pixel.0[channel])] += 1;
     }
-    table
 }
 
 pub(super) struct AutoLevel {
@@ -120,10 +126,7 @@ impl Reduction for AutoLevel {
                 if coverage.is_some_and(|coverage| coverage[index] == 0) {
                     continue;
                 }
-                let pixel = src.at(i64::from(x), i64::from(y));
-                for (channel, counts) in histogram.iter_mut().enumerate() {
-                    counts[usize::from(pixel.0[channel])] += 1;
-                }
+                count(&mut histogram, src.at(i64::from(x), i64::from(y)));
             }
         }
         Ok(histogram

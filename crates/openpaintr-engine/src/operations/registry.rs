@@ -269,6 +269,7 @@ mod tests {
                 "openpaintr.hue_saturation",
                 "openpaintr.invert_alpha",
                 "openpaintr.invert_colors",
+                "openpaintr.levels",
                 "openpaintr.posterize",
                 "openpaintr.sepia",
                 "openpaintr.temperature_tint",

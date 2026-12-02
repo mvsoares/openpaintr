@@ -601,6 +601,22 @@ fn operations_lists_each_entry_and_its_parameters() {
          \x20 --param lightness=<-100 to 100> [default: 0]\n\
          openpaintr.invert_alpha (adjustment)\n\
          openpaintr.invert_colors (adjustment)\n\
+         openpaintr.levels (adjustment)\n\
+         \x20 --param red_input_low=<0 to 254> [default: 0]\n\
+         \x20 --param red_input_high=<1 to 255> [default: 255]\n\
+         \x20 --param red_gamma=<0.1 to 10> [default: 1]\n\
+         \x20 --param red_output_low=<0 to 255> [default: 0]\n\
+         \x20 --param red_output_high=<0 to 255> [default: 255]\n\
+         \x20 --param green_input_low=<0 to 254> [default: 0]\n\
+         \x20 --param green_input_high=<1 to 255> [default: 255]\n\
+         \x20 --param green_gamma=<0.1 to 10> [default: 1]\n\
+         \x20 --param green_output_low=<0 to 255> [default: 0]\n\
+         \x20 --param green_output_high=<0 to 255> [default: 255]\n\
+         \x20 --param blue_input_low=<0 to 254> [default: 0]\n\
+         \x20 --param blue_input_high=<1 to 255> [default: 255]\n\
+         \x20 --param blue_gamma=<0.1 to 10> [default: 1]\n\
+         \x20 --param blue_output_low=<0 to 255> [default: 0]\n\
+         \x20 --param blue_output_high=<0 to 255> [default: 255]\n\
          openpaintr.posterize (adjustment)\n\
          \x20 --param red_on=true|false [default: true]\n\
          \x20 --param red=<2 to 64> [default: 16]\n\

@@ -352,6 +352,7 @@ fn the_adjustments_menu_lists_the_native_adjustments_in_order() {
         format!("{}…", tr("hue-saturation")),
         tr("invert-alpha").to_owned(),
         tr("invert-colors").to_owned(),
+        format!("{}…", tr("levels")),
         format!("{}…", tr("posterize")),
         format!("{}…", tr("sepia")),
         format!("{}…", tr("temperature-tint")),
@@ -381,6 +382,184 @@ fn sepia_from_its_dialog_matches_the_engine() {
         driver.app.tab().editor.history().collect::<Vec<_>>(),
         ["sepia"]
     );
+}
+
+/// The parameters of the open operation session.
+fn session_params(driver: &TestDriver) -> ParamBag {
+    let Some(ActiveSession::Operation(session)) = &driver.app.tab().session else {
+        panic!("no session");
+    };
+    session.params.clone()
+}
+
+#[test]
+fn levels_opens_its_own_dialog_where_auto_sets_what_auto_level_does() {
+    let mut driver = TestDriver::new(gray_document());
+    for (index, pixel) in driver
+        .app
+        .tab_mut()
+        .editor
+        .document
+        .layer_pixels_mut(0)
+        .expect("layer")
+        .iter_mut()
+        .enumerate()
+    {
+        let value = 60 + (index % 7) as u8 * 10;
+        *pixel = Pixel([value, value / 2, 200, 255]);
+    }
+    driver.step();
+    let before = driver
+        .app
+        .tab()
+        .editor
+        .active_pixels()
+        .expect("layer")
+        .to_vec();
+    driver.send_key(egui::Key::L, ctrl());
+    let output = driver.step();
+    for key in [
+        "levels-input",
+        "levels-gamma",
+        "levels-output",
+        "levels-auto",
+    ] {
+        assert!(!text_rects(&output, tr(key)).is_empty(), "{key}");
+    }
+    let defaults = session_params(&driver);
+    // Drawing the controls changes nothing.
+    wait_for_preview(&mut driver);
+    assert_eq!(session_params(&driver), defaults);
+
+    click_text(&mut driver, tr("levels-auto"));
+    wait_for_preview(&mut driver);
+    let auto = session_params(&driver);
+    assert_ne!(auto, defaults);
+    let found = crate::operations::levels::histogram(
+        &OperationContext::for_editor(
+            &driver.app.tab().editor,
+            Pixel::default(),
+            Pixel::default(),
+            0,
+        ),
+        driver.app.tab().editor.active_pixels().expect("layer"),
+        None,
+    );
+    for (channel, histogram) in ["red", "green", "blue"].iter().zip(&found) {
+        assert_eq!(
+            crate::operations::levels::ChannelLevels::read(&auto, channel),
+            crate::operations::levels::ChannelLevels::auto(histogram),
+            "{channel}"
+        );
+    }
+    for _ in 0..3 {
+        driver.step();
+    }
+    assert_eq!(
+        session_params(&driver),
+        auto,
+        "the sliders keep Auto's values"
+    );
+    click_text(&mut driver, tr("ok"));
+    driver.step();
+    let levelled = driver
+        .app
+        .tab()
+        .editor
+        .active_pixels()
+        .expect("layer")
+        .to_vec();
+    assert_ne!(levelled, before);
+    assert_eq!(
+        driver.app.tab().editor.history().collect::<Vec<_>>(),
+        ["levels"]
+    );
+
+    driver.app.tab_mut().editor.undo().expect("undo");
+    click_text(&mut driver, tr("adjustments"));
+    click_text(&mut driver, tr("auto-level"));
+    driver.step();
+    assert_eq!(
+        driver.app.tab().editor.active_pixels().expect("layer"),
+        levelled,
+        "Auto-Level"
+    );
+}
+
+#[test]
+fn drawing_the_levels_controls_changes_nothing() {
+    use crate::levels_dialog::LevelsState;
+    use crate::operations::levels::ChannelLevels;
+    let registry = Operations::builtin();
+    let levels = registry.get("openpaintr.levels").expect("registered");
+    let mut params = levels.schema().defaults();
+    let mut red = ChannelLevels::read(&params, "red");
+    red.input_low = 20;
+    red.write(&mut params, "red");
+    let mut state = LevelsState::new([[1; 256]; 3]);
+    let ctx = egui::Context::default();
+    let mut changed = false;
+    // A frame without input changes nothing, even with unequal channels.
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            changed = state.ui(ui, &mut params);
+        });
+    });
+    assert!(!changed);
+    assert_eq!(ChannelLevels::read(&params, "red").input_low, 20);
+    assert_eq!(ChannelLevels::read(&params, "green").input_low, 0);
+}
+
+#[test]
+fn a_levels_change_reaches_the_checked_channels_and_pushes_limits() {
+    use crate::levels_dialog::write;
+    use crate::operations::levels::ChannelLevels;
+    let registry = Operations::builtin();
+    let levels = registry.get("openpaintr.levels").expect("registered");
+    let mut params = levels.schema().defaults();
+    let own = |input_low, input_high, gamma, output_low, output_high| ChannelLevels {
+        input_low,
+        input_high,
+        gamma,
+        output_low,
+        output_high,
+    };
+    own(10, 100, 2.0, 0, 255).write(&mut params, "red");
+    own(0, 255, 1.0, 50, 60).write(&mut params, "green");
+    own(5, 250, 0.5, 1, 254).write(&mut params, "blue");
+    let read = |params: &ParamBag, channel| ChannelLevels::read(params, channel);
+
+    // Red and green checked, red shown: raising its low input past its high one.
+    let before = read(&params, "red");
+    let after = ChannelLevels {
+        input_low: 120,
+        ..before
+    };
+    write(&mut params, [true, true, false], before, after);
+    assert_eq!(read(&params, "red"), own(120, 121, 2.0, 0, 255));
+    assert_eq!(read(&params, "green"), own(120, 255, 1.0, 50, 60));
+    assert_eq!(read(&params, "blue"), own(5, 250, 0.5, 1, 254));
+
+    // Lowering the high output below the low one, and the high input likewise.
+    let before = read(&params, "green");
+    let after = ChannelLevels {
+        output_high: 20,
+        input_high: 90,
+        ..before
+    };
+    write(&mut params, [false, true, false], before, after);
+    assert_eq!(read(&params, "green"), own(89, 90, 1.0, 20, 20));
+    assert_eq!(read(&params, "red"), own(120, 121, 2.0, 0, 255));
+
+    // Raising the low output past the high one, and changing the gamma.
+    let before = read(&params, "blue");
+    let after = ChannelLevels {
+        output_low: 255,
+        gamma: 3.0,
+        ..before
+    };
+    write(&mut params, [false, false, true], before, after);
+    assert_eq!(read(&params, "blue"), own(5, 250, 3.0, 255, 255));
 }
 
 #[test]

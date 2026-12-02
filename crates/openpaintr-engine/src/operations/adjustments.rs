@@ -313,7 +313,7 @@ pub fn exposure(Pixel([r, g, b, a]): Pixel, table: &[u8; 256]) -> Pixel {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::{fs::File, io::BufReader, path::Path};
 
     use openpaintr_core::{CancelToken, decode_png_rgba};
@@ -324,7 +324,7 @@ mod tests {
         selection::Selection,
     };
 
-    fn fixture(name: &str) -> Vec<Pixel> {
+    pub(in crate::operations) fn fixture(name: &str) -> Vec<Pixel> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/adjustments")
             .join(name);

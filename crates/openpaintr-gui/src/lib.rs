@@ -18,6 +18,7 @@ mod geometry_dialogs;
 mod history_budget;
 mod i18n;
 mod icon_atlas;
+mod levels_dialog;
 mod menus;
 mod mouse_shortcuts;
 mod operation_ui;

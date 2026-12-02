@@ -48,7 +48,7 @@ Photoshop equivalents: Levels Ctrl+L, Curves Ctrl+M, Hue/Saturation Ctrl+U, Inve
 | 4 | Command line: `operations` lists the entries and their parameters, and `apply` runs one on every layer or on one, through `operations::apply_to_document` | Signed off on November 30, 2026 |
 | 5A-A | Pixel mappings: Black and White, Sepia, Posterize, Brightness / Contrast, Exposure, Hue / Saturation ([algorithms](#algorithms-of-group-a)); Temperature / Tint | Signed off on November 30, 2026: the seven, with the refined Brightness / Contrast and the truncated blend at selection edges |
 | 5A-B | Reductions and neighborhoods: [Auto-Level](#auto-level), Highlights / Shadows (its Radius needs a halo) | Auto-Level signed off on December 1, 2026; Highlights / Shadows pending |
-| 5A-C | Native dialogs: Levels, Curves | Pending |
+| 5A-C | Native dialogs: [Levels](#levels), Curves | Levels signed off (gamma applied as typed; Auto-Level in single precision); Curves pending |
 | 5A-D | Comparison on a real photograph with Paint.NET 5.2, for every implemented adjustment | Pending; requested by the project owner |
 
 ## Algorithms of group A
@@ -108,6 +108,16 @@ Against Paint.NET 5.2 it is exact on the images of all colors and of translucent
 
 The reduction now receives the selection's coverage of each tile, a change to the signed-off draft contract that the project owner approved with Auto-Level on December 1, 2026: `reduce-tile` takes `coverage: option<list<u8>>`.
 
+## Levels
+
+Derived on December 1, 2026 from the fourth batch. Each channel has an input range (low 0–254, high 1–255, at least one level apart), a gamma (0.1–10), and an output range (low not above high). In single precision: *t* = (x − input low) × (1 / (input high − input low)), held to 0..1; output = 255 (*low* + (*high* − *low*) *t*^gamma), with *low* and *high* the output limits divided by 255, ties to even. Alpha is kept. A gamma below 1 brightens, as in Paint.NET.
+
+The six references on all colors are matched exactly, at the gamma Paint.NET's dialog holds. That dialog keeps the middle handle of the output range on a whole level *m* = ⌊*range* × 0.5^typed⌋ and applies ln(*m* / *range*) / ln 0.5: typing 0.50 applies 0.5025 on a range of 0–255, and it showed 2.00 back as 2.02. OpenPaintR applies the gamma as typed, so after typing 0.50 about 65% of those pixels differ by one level, and after 1.40, 18%. Not confirmed: references with channels set apart.
+
+Auto sets each channel's input limits and gamma as [Auto-Level](#auto-level) finds them, and the output range to 0–255. The two now share this arithmetic, as Paint.NET's identical files show they do. This changes the signed-off Auto-Level from double to single precision: its references give the same results as before, but some other values may land one level apart (for example 70 between limits 60 and 120 now becomes 43 instead of 42).
+
+The dialog shows the histograms of the selected pixels before and after, in the checked channels. A control shows the first checked channel and writes what changes to every checked one; limits push each other rather than cross. The command line sets each channel with `red_input_low`, `red_input_high`, `red_gamma`, `red_output_low`, `red_output_high`, and the same for `green` and `blue`.
+
 ## Fourth batch of references
 
 110 settings collected from Paint.NET 5.2 (5.200.9810.35277) on November 30 and December 1, 2026, on three inputs: all combinations of 64 levels per channel (`cube.png`), translucent pixels at every alpha (`alpha.png`), and the Kodak photograph. 105 were saved: Gamma 2.00 was corrected by the dialog to 2.02, and the four Curves settings could not be entered exactly. The files are kept outside the repository, in the project owner's exchange folder (`lote4`). The trial painted a 3 × 3 mark at (386–388, 264–266) into 43 of the `cube.png` results; every difference beyond one level in those files lies in it.
@@ -129,7 +139,7 @@ The 84 settings of the finished adjustments, compared with OpenPaintR (with the 
 
 By the project owner's decision of December 1, 2026, the translucent edge and the remaining one-level differences are looked at again in the comparison on a real photograph (5A-D).
 
-The references for Auto-Level, Highlights / Shadows, and Levels are 22 settings, 21 saved; those for Highlights / Shadows and Levels await those adjustments. Auto-Level and the Levels dialog's Auto button wrote identical files for the photograph.
+The references for Auto-Level, Highlights / Shadows, and Levels are 22 settings, 21 saved; those for Highlights / Shadows await it. Auto-Level and the Levels dialog's Auto button wrote identical files for the photograph.
 
 ## Interface
 
@@ -138,7 +148,7 @@ Step 3, in `openpaintr-gui` (`operation_ui.rs`, with the shortcut system in `sho
 - **Menus.** **Adjustments** and **Effects** follow **Layers**, as in Paint.NET. Each lists the registry's entries of its kind: native entries in registry order, then a separator and the entries of packages, those with a category in its submenu. An entry with a dialog ends in an ellipsis. **Effects** starts with **Repeat**, named after the last entry applied.
 - **Shortcuts.** The registry supplies an action for each entry that declares one (`OperationAction`); nothing in the interface lists adjustments or effects. Their bindings live in the same profiles and `shortcuts.json` as the commands, are checked for conflicts with them, appear in **Settings → Keyboard and Mouse Shortcuts**, and take their defaults only where a saved profile has not already used the key. **Repeat** is the command `effects.repeat` (Paint.NET `Ctrl+F`, Adobe `Ctrl+Alt+F`, Photoshop's Last Filter).
 - **Repeat** applies the last entry again with its parameters, without a dialog, as one history entry.
-- **Dialog.** An entry with parameters opens a dialog drawn from its schema: one control per parameter, each with a button that restores its default, and **Reset**, **OK**, and **Cancel**. Curves and Levels will draw their own dialogs in 5A-C.
+- **Dialog.** An entry with parameters opens a dialog drawn from its schema: one control per parameter, each with a button that restores its default, and **Reset**, **OK**, and **Cancel**. [Levels](#levels) draws its own dialog, and Curves will.
 - **Preview.** The entry being adjusted is a session (`ActiveSession::Operation`). One render runs at a time on a worker thread: a change of a parameter cancels it, and the latest parameters render once it has stopped. Each render works on the selection's area of a copy of the whole layer; the canvas recomposites only that area. **OK** commits the finished render as one history entry, or renders then if the latest parameters have not finished. **Cancel**, `Esc`, or closing or saving the document leaves the layer and history as they were.
 - **Repeat** follows only entries whose descriptor allows it.
 - **Shortcuts** of entries do not run while a dialog is open or a transform is in progress, as with commands. While the layers card has the keyboard they run like global commands, unless the card uses the key itself.

@@ -9,9 +9,10 @@ use super::{
     adjustments,
     auto_level::AutoLevel,
     host::{OperationContext, TileView},
+    levels::{self, Levels},
     registry::{
-        DefaultShortcuts, DialogKind, NATIVE_PREFIX, Operation, OperationDescriptor, OperationId,
-        OperationKind, OperationProvider,
+        DefaultShortcuts, DialogKind, NATIVE_PREFIX, NativeDialog, Operation, OperationDescriptor,
+        OperationId, OperationKind, OperationProvider,
     },
     schema::{ControlKind, ControlSpec, ParamBag, ParamValue, Text, UiNode, UiSchema},
 };
@@ -112,6 +113,17 @@ impl OperationProvider for Adjustments {
                 UiSchema::default(),
                 |_, src, out| map(src, out, adjustments::invert_colors),
             )),
+            Arc::new(Levels {
+                descriptor: Info::native(
+                    "levels",
+                    "levels",
+                    NativeDialog::Levels,
+                    ["Ctrl+L"],
+                    ["Ctrl+L"],
+                )
+                .descriptor(),
+                schema: levels::schema(),
+            }),
             Arc::new(Adjustment::new(
                 Info::dialog("posterize", "posterize", ["Ctrl+Shift+P"], []),
                 posterize_schema(),
@@ -250,6 +262,20 @@ impl Info {
     ) -> Self {
         Self {
             dialog: DialogKind::Schema,
+            ..Self::direct(name, label_key, paint_net, adobe)
+        }
+    }
+
+    /// An entry whose dialog the interface draws for it alone.
+    fn native<const P: usize, const A: usize>(
+        name: &'static str,
+        label_key: &'static str,
+        dialog: NativeDialog,
+        paint_net: [&'static str; P],
+        adobe: [&'static str; A],
+    ) -> Self {
+        Self {
+            dialog: DialogKind::Native(dialog),
             ..Self::direct(name, label_key, paint_net, adobe)
         }
     }

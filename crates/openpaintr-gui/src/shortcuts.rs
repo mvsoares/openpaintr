@@ -1460,6 +1460,7 @@ mod tests {
                 Some("Ctrl+Shift+L"),
             ),
             ("adjustments.hue_saturation", "Ctrl+Shift+U", Some("Ctrl+U")),
+            ("adjustments.levels", "Ctrl+L", Some("Ctrl+L")),
             ("adjustments.invert_alpha", "Ctrl+Alt+I", None),
         ] {
             assert_eq!(
