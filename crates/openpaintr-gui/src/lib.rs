@@ -102,6 +102,7 @@ pub fn run() -> io::Result<()> {
     let document = locale.with(|| new_document(DEFAULT_SIZE.0, DEFAULT_SIZE.1))?;
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_app_id("openpaintr")
             .with_decorations(false)
             .with_transparent(true)
             .with_inner_size([1120.0, 760.0])
