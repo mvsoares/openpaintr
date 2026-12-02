@@ -1,5 +1,6 @@
 use std::{io, ops::Range};
 
+use openpaintr_core::math;
 use openpaintr_core::{BlendMode, Document, Pixel};
 
 use super::{selection::Point, stroke_raster::SSAA_OFFSETS_UNIT};
@@ -90,8 +91,8 @@ impl Affine {
 
     pub fn rotate_from_drag(self, origin: (f64, f64), current: (f64, f64), snap_15: bool) -> Self {
         let center = self.world_center();
-        let a0 = (origin.1 - center.1).atan2(origin.0 - center.0);
-        let a1 = (current.1 - center.1).atan2(current.0 - center.0);
+        let a0 = math::atan2(origin.1 - center.1, origin.0 - center.0);
+        let a1 = math::atan2(current.1 - center.1, current.0 - center.0);
         let mut deg = (a1 - a0).to_degrees();
         if snap_15 {
             deg = (deg / 15.0).round() * 15.0;
@@ -120,7 +121,7 @@ impl Affine {
         } else {
             opp_world
         };
-        let (sin, cos) = (-self.degrees.to_radians()).sin_cos();
+        let (sin, cos) = math::sin_cos(-self.degrees.to_radians());
         let rot = |pt: (f64, f64)| {
             let dx = pt.0 - pivot.0;
             let dy = pt.1 - pivot.1;
@@ -155,7 +156,7 @@ impl Affine {
 
     /// The transform with its rotation computed once, for use on many points.
     pub fn prepared(self) -> PreparedAffine {
-        let (sin, cos) = self.degrees.to_radians().sin_cos();
+        let (sin, cos) = math::sin_cos(self.degrees.to_radians());
         PreparedAffine {
             affine: self,
             sin,

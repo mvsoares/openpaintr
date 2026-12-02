@@ -15,6 +15,7 @@ pub mod exif;
 mod job;
 mod layer;
 mod limits;
+pub mod math;
 mod metadata;
 mod parallel;
 mod pdn_exif;

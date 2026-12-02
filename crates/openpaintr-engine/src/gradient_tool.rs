@@ -3,6 +3,7 @@ use gfx::gradient::{
     GF_ALPHA_MODE, GF_DITHER, GR_NONE, GR_REFLECT, GR_WRAP, GT_CONICAL, GT_DIAMOND, GT_LINEAR,
     GT_LINEAR_REFLECTED, GT_RADIAL, GT_SPIRAL_CCW, GT_SPIRAL_CW, Grad, grad_alpha_span, grad_span,
 };
+use openpaintr_core::math;
 use openpaintr_core::{Pixel, for_each_row_with};
 
 use super::{
@@ -278,12 +279,13 @@ pub fn snap_if(anchor: Vec2, end: Vec2, constrain: bool) -> Vec2 {
         return end;
     }
     let delta = end - anchor;
-    let len = delta.length();
+    let len = math::hypot_f32(delta.x, delta.y);
     if len < 1e-4 {
         return end;
     }
-    let angle = delta.y.atan2(delta.x);
+    let angle = math::atan2_f32(delta.y, delta.x);
     let step = std::f32::consts::FRAC_PI_4 / 3.0; // 15 deg
     let snapped = (angle / step).round() * step;
-    anchor + Vec2::angled(snapped) * len
+    let (sin, cos) = math::sin_cos_f32(snapped);
+    anchor + Vec2::new(cos, sin) * len
 }

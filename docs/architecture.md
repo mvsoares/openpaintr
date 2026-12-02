@@ -13,7 +13,7 @@ Each rule has a number for reviews to cite, and says what checks it:
 | Crate | Contents | May use from the workspace |
 | --- | --- | --- |
 | `openpaintr-platform` | What differs between operating systems: user and translation directories, the system's font files, physical memory, and how files are created and opened ([roadmap item](roadmap.md#cross-platform--platform-layer-system-fonts-windows-and-macos)) | Nothing |
-| `openpaintr-core` | Documents, pixels, blending, the PDN and PNG codecs, limits, and diagnostics | Nothing |
+| `openpaintr-core` | Documents, pixels, blending, the PDN and PNG codecs, limits, diagnostics, and math that rounds the same on every system | Nothing |
 | `openpaintr-codecs` | Every file format behind one codec interface and registry ([design note](codec-design.md)) | `core` |
 | `openpaintr-engine` | The editor and its history, selections, rasterizers, tool sessions, geometry, and files | `core`, `codecs`, `platform` |
 | `openpaintr-cli` | The command line | `core`, `codecs`, `engine` |
@@ -32,6 +32,7 @@ Each rule has a number for reviews to cite, and says what checks it:
 | A4 | Dependencies pass the license, advisory, and source checks of [`deny.toml`](../deny.toml). The Credits list matches them, and notices that a license requires are in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md). | CI (`cargo deny`), Test (list), Review (notices) |
 | A5 | `unsafe` code is forbidden. The one exception is in the interface's Wayland clipboard, with its reason and safety comment. | Compiler, Test |
 | A6 | Code that depends on the operating system lives in `openpaintr-platform` or in the interface's `platform` module (`openpaintr-gui/src/platform/`), each with one file per system chosen once. Elsewhere, including tests, nothing tests which system runs (`cfg` on `target_os`, `unix`, or `windows`), uses a system's own API (`std::os::unix`, `std::os::windows`), or names a system location (`/proc`, `/usr/share`, XDG or Windows variables, `C:\`); it asks the platform layer, and tests use `openpaintr_platform::testing`. The one approved exception is the line of the program's `main.rs` that makes it a windowed program on Windows, where only a crate root can say so; the command line ships there as the console program `openpaintr-console`. | Test |
+| A7 | Pixels are the same on every system. The core, codecs, and engine take trigonometric, exponential, logarithmic, power, and `hypot` functions from `openpaintr_core::math`, computed by `libm`, never from the standard library's methods or `emath`'s vector lengths and angles, which call the system's math library and round some results differently on Linux, Windows, and macOS. | Test |
 
 ### Where code goes
 

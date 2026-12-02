@@ -46,6 +46,8 @@ unicode-bidi = "0.3.18"
 # Glyph outlines from the same font library egui lays text out with.
 ab_glyph = "0.2.32"
 rayon = "1"
+# Math functions that round the same on every system.
+libm = "0.2.16"
 wayland-client = { version = "0.31.15", features = ["system"] }
 url = "2.5"
 

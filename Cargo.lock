@@ -2198,6 +2198,7 @@ dependencies = [
  "jflib-img-pdn",
  "jflib-plat",
  "jflib-rt",
+ "libm",
  "openpaintr-platform",
  "png",
  "rayon",

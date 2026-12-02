@@ -3,6 +3,7 @@
 //! (`tests/fixtures/adjustments`); `docs/adjustments-design.md` records how.
 
 use openpaintr_core::Pixel;
+use openpaintr_core::math;
 
 /// Rec. 601 luma, from 0 to 255, unrounded.
 pub fn luma(Pixel([r, g, b, _]): Pixel) -> f64 {
@@ -35,8 +36,8 @@ pub fn black_and_white(pixel: Pixel) -> Pixel {
 /// raised to `1 ∓ 0.4 × intensity`, `intensity` from 0 (gray) to 1.
 pub fn sepia(pixel: Pixel, intensity: f64) -> Pixel {
     let l = luma(pixel) / 255.0;
-    let red = l.powf(1.0 - 0.4 * intensity);
-    let blue = l.powf(1.0 + 0.4 * intensity);
+    let red = math::powf(l, 1.0 - 0.4 * intensity);
+    let blue = math::powf(l, 1.0 + 0.4 * intensity);
     Pixel([
         byte(red * 255.0),
         byte(l * 255.0),
@@ -250,13 +251,7 @@ pub fn temperature_tint_gains(temperature: i32, tint: i32) -> [f64; 2] {
     } else {
         &TEMPERATURE_TINT_WARM
     };
-    table.map(|row| {
-        row.iter()
-            .zip(&terms)
-            .map(|(k, x)| k * x)
-            .sum::<f64>()
-            .exp()
-    })
+    table.map(|row| math::exp(row.iter().zip(&terms).map(|(k, x)| k * x).sum::<f64>()))
 }
 
 /// Multiplies red and blue by the gains, leaving green. A fully transparent
@@ -273,7 +268,7 @@ fn to_linear(channel: u8) -> f64 {
     if c <= 0.04045 {
         c / 12.92
     } else {
-        ((c + 0.055) / 1.055).powf(2.4)
+        math::powf((c + 0.055) / 1.055, 2.4)
     }
 }
 
@@ -282,7 +277,7 @@ fn from_linear(value: f64) -> u8 {
     let c = if l <= 0.003_130_8 {
         l * 12.92
     } else {
-        1.055 * l.powf(1.0 / 2.4) - 0.055
+        1.055 * math::powf(l, 1.0 / 2.4) - 0.055
     };
     byte(c * 255.0)
 }
@@ -290,7 +285,7 @@ fn from_linear(value: f64) -> u8 {
 /// The table of an exposure change of `stops` (from -2 to 2): each channel is
 /// scaled by `2^stops` in linear light.
 pub fn exposure_table(stops: f64) -> [u8; 256] {
-    let gain = stops.exp2();
+    let gain = math::exp2(stops);
     let mut table = [0; 256];
     for (value, out) in table.iter_mut().enumerate() {
         *out = from_linear(to_linear(value as u8) * gain);

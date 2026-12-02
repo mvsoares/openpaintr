@@ -41,6 +41,7 @@ const RULES: &[Rule] = &[
             "jflib-img-pdn",
             "jflib-plat",
             "jflib-rt",
+            "libm",
             "png",
             "rayon",
         ]),
@@ -334,6 +335,51 @@ fn files_are_written_in_one_place_per_crate() -> io::Result<()> {
     assert!(
         found.is_empty(),
         "write through openpaintr_engine::files or the interface's storage: {found:?}"
+    );
+    Ok(())
+}
+
+/// Rule A7: the system's math library rounds some results differently on
+/// each system, which moves pixels, so the crates that compute pixels take
+/// these functions from `openpaintr_core::math`.
+#[test]
+fn pixel_math_is_the_same_on_every_system() -> io::Result<()> {
+    let functions = [
+        "sin", "cos", "sin_cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh",
+        "asinh", "acosh", "atanh", "exp", "exp2", "exp_m1", "ln", "ln_1p", "log", "log2", "log10",
+        "powf", "cbrt", "hypot",
+    ];
+    // Called as methods or by path, on either float type.
+    let mut calls: Vec<String> = functions
+        .iter()
+        .flat_map(|name| {
+            [
+                format!(".{name}("),
+                format!("f64::{name}("),
+                format!("f32::{name}("),
+            ]
+        })
+        .collect();
+    // `emath`'s vectors call the same functions inside.
+    calls.extend([".length()", ".normalized()", "::angled(", ".angle()"].map(String::from));
+    let calls: Vec<&str> = calls.iter().map(String::as_str).collect();
+    let found: Vec<String> = offenders(&calls, &[])?
+        .into_iter()
+        .map(|name| name.replace('\\', "/"))
+        .filter(|name| {
+            name != "openpaintr-core/src/math.rs"
+                && [
+                    "openpaintr-core/",
+                    "openpaintr-codecs/",
+                    "openpaintr-engine/",
+                ]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+        })
+        .collect();
+    assert!(
+        found.is_empty(),
+        "use openpaintr_core::math, which rounds the same on every system: {found:?}"
     );
     Ok(())
 }

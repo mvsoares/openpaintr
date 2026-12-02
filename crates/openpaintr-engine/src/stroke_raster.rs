@@ -1,4 +1,5 @@
 use openpaintr_core::Pixel;
+use openpaintr_core::math;
 
 use super::{render_settings::AaMode, selection::Point};
 
@@ -243,7 +244,7 @@ pub fn dab(
         for x in min_x..=max_x {
             let xc = f64::from(x);
             let vx = xc - center.0;
-            let dist = vx.hypot(vy);
+            let dist = math::hypot(vx, vy);
             if dist > outer {
                 continue;
             }
@@ -253,7 +254,7 @@ pub fn dab(
                 match aa_mode {
                     AaMode::Ssaa4x4 => {
                         let opacity = average_samples(|sx, sy| {
-                            let d = (xc + sx - center.0).hypot(yc + sy - center.1);
+                            let d = math::hypot(xc + sx - center.0, yc + sy - center.1);
                             if d >= radius {
                                 0.0
                             } else if hardness_pct >= 100 || d <= inner_r {
@@ -306,7 +307,7 @@ pub fn segment_dabs(
     }
     let dx = bx - ax;
     let dy = by - ay;
-    let dist = dx.hypot(dy);
+    let dist = math::hypot(dx, dy);
     if dist < 1e-6 {
         return;
     }
@@ -330,7 +331,7 @@ pub fn segment_dabs(
 /// Exact analytical area of the intersection of the unit pixel square `[-0.5, 0.5]^2`
 /// with the half-plane `nx * x + ny * y <= sd`.
 pub fn half_plane_coverage(nx: f64, ny: f64, sd: f64) -> f64 {
-    let len = nx.hypot(ny);
+    let len = math::hypot(nx, ny);
     if len < 1e-12 {
         return if sd >= 0.0 { 1.0 } else { 0.0 };
     }
@@ -377,7 +378,7 @@ fn circle_quadrant_area(ax: f64, bx: f64, ay: f64, by: f64, r: f64) -> f64 {
     if u1 > arc_start {
         let antideriv = |x: f64| -> f64 {
             let root = (r2 - x * x).max(0.0).sqrt();
-            0.5 * (x * root + r2 * (x / r).clamp(-1.0, 1.0).asin())
+            0.5 * (x * root + r2 * math::asin((x / r).clamp(-1.0, 1.0)))
         };
         area += (antideriv(u1) - antideriv(arc_start)) - ay * (u1 - arc_start);
     }
@@ -444,8 +445,8 @@ pub fn capsule_analytical(
             let alpha = if dist <= inner_solid {
                 255
             } else if hardness_pct >= 100 && radius < 1.0 && ctx.length_sq > 0.0 {
-                let da = (x_center - ctx.ax).hypot(y_center - ctx.ay);
-                let db = (x_center - ctx.bx).hypot(y_center - ctx.by);
+                let da = math::hypot(x_center - ctx.ax, y_center - ctx.ay);
+                let db = math::hypot(x_center - ctx.bx, y_center - ctx.by);
                 let cov = if da >= radius + 0.71 && db >= radius + 0.71 {
                     let nx = -ctx.dy / ctx.length;
                     let ny = ctx.dx / ctx.length;

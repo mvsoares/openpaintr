@@ -5,6 +5,7 @@
 use std::io;
 
 use openpaintr_core::Pixel;
+use openpaintr_core::math;
 
 use super::{
     host::{OperationContext, TileView},
@@ -56,7 +57,7 @@ pub(super) fn auto_limits(histogram: &[u64; 256]) -> Option<(u8, u8, f64)> {
     let mean = sum as f64 / total as f64;
     let (low_f, range) = (low as f64, (high - low) as f64);
     let gamma = if low_f < mean && mean < high as f64 {
-        (0.5_f64.ln() / ((mean - low_f) / range).ln()).clamp(0.1, 10.0)
+        (math::ln(0.5) / math::ln((mean - low_f) / range)).clamp(0.1, 10.0)
     } else {
         1.0
     };

@@ -13,6 +13,7 @@ use gfx::{
     {JOIN_ROUND, RULE_EVENODD, RULE_NONZERO},
 };
 use openpaintr_core::Pixel;
+use openpaintr_core::math;
 
 use super::{
     drag::HandleDrag,
@@ -741,11 +742,10 @@ impl ShapeSession {
 
     pub fn set_creation_bounds(&mut self, anchor: Vec2, current: Vec2, constrain: bool) {
         if self.params.kind == ShapeKind::Freeform {
-            if self
-                .freeform_pts
-                .last()
-                .is_none_or(|p| (*p - current).length() >= 1.5)
-            {
+            if self.freeform_pts.last().is_none_or(|p| {
+                let step = *p - current;
+                math::hypot_f32(step.x, step.y) >= 1.5
+            }) {
                 self.freeform_pts.push(current);
             }
             return;
@@ -1123,7 +1123,10 @@ fn radial_polygon(
             let angle =
                 -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::TAU / count as f32;
             let r = radius_at(i);
-            tx(0.5 + r * angle.cos(), 0.5 + r * angle.sin())
+            {
+                let (sin, cos) = math::sin_cos_f32(angle);
+                tx(0.5 + r * cos, 0.5 + r * sin)
+            }
         }),
         true,
     );

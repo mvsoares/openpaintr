@@ -5,6 +5,7 @@
 use std::io;
 
 use openpaintr_core::Pixel;
+use openpaintr_core::math;
 
 use super::{
     auto_level::{Histogram, auto_limits, count},
@@ -75,7 +76,7 @@ impl ChannelLevels {
         let output_range = f32::from(levels.output_high) / 255.0 - output_low;
         std::array::from_fn(|value| {
             let position = ((value as f32 - f32::from(levels.input_low)) * scale).clamp(0.0, 1.0);
-            let out = output_low + output_range * position.powf(levels.gamma);
+            let out = output_low + output_range * math::powf_f32(position, levels.gamma);
             (out * 255.0).round_ties_even() as u8
         })
     }

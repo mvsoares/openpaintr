@@ -1,5 +1,6 @@
 use std::io;
 
+use openpaintr_core::math;
 use openpaintr_core::{for_each_row, for_each_row_with};
 
 use super::{render_settings::AaMode, selection::Point, stroke_raster};
@@ -90,7 +91,7 @@ pub fn expand(
                 let falloff = |ox: f64, oy: f64| {
                     let edge_x = (ox.abs() - half_side).max(0.0);
                     let edge_y = (oy.abs() - half_side).max(0.0);
-                    (1.0 - edge_x.hypot(edge_y) / radius).max(0.0)
+                    (1.0 - math::hypot(edge_x, edge_y) / radius).max(0.0)
                 };
                 let opacity = match aa_mode {
                     AaMode::Analytical => falloff(dx, dy),

@@ -19,6 +19,8 @@ jflib-img-core.workspace = true
 jflib-img-pdn.workspace = true
 jflib-plat.workspace = true
 jflib-rt.workspace = true
+# Math functions that round the same on every system (rule A7).
+libm.workspace = true
 rayon = { workspace = true, optional = true }
 
 [dev-dependencies]

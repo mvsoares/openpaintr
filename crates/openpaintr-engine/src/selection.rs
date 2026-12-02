@@ -5,6 +5,7 @@ use std::{collections::VecDeque, io, sync::Arc};
 use gfx::path::Path as GfxPath;
 use gfx::raster::Raster;
 use gfx::tmask::{TM_ADD, TM_INTERSECT, TM_REPLACE, TM_SUB, TM_XOR, TMask};
+use openpaintr_core::math;
 use openpaintr_core::{Pixel, for_each_row, try_vec_filled};
 
 pub type Point = (u32, u32);
@@ -604,7 +605,7 @@ fn ellipse_coverage(point: Point, min: Point, max: Point, aa_mode: AaMode) -> u8
         let f = nx * nx + ny * ny - 1.0;
         let gx = 4.0 * nx / width;
         let gy = 4.0 * ny / height;
-        let g_len = gx.hypot(gy);
+        let g_len = math::hypot(gx, gy);
         if g_len < 1e-12 {
             if f <= 0.0 { 255 } else { 0 }
         } else {
