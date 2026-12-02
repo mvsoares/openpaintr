@@ -583,3 +583,64 @@ fn linked_controls_take_the_value_just_set() {
         "checkboxes are not linked"
     );
 }
+
+/// Whether a shape covers the whole window with a see-through color, as the
+/// shade behind a modal dialog does.
+fn shades(shape: &egui::Shape, screen: Rect) -> bool {
+    match shape {
+        egui::Shape::Rect(rect) => {
+            rect.rect.contains_rect(screen.shrink(1.0)) && rect.fill.a() > 0 && rect.fill.a() < 255
+        }
+        egui::Shape::Vec(shapes) => shapes.iter().any(|shape| shades(shape, screen)),
+        _ => false,
+    }
+}
+
+#[test]
+fn the_levels_dialog_fits_in_the_window_and_keeps_its_size() {
+    let mut driver = TestDriver::new(gray_document());
+    driver.step();
+    driver.send_key(egui::Key::L, ctrl());
+    let mut sizes = Vec::new();
+    for _ in 0..6 {
+        let output = driver.step();
+        let mut found = Vec::new();
+        for key in ["levels", "levels-auto", "reset", "ok", "cancel"] {
+            let rects = text_rects(&output, tr(key));
+            let rect = *rects
+                .first()
+                .unwrap_or_else(|| panic!("{key} is not shown"));
+            assert!(driver.screen.contains_rect(rect), "{key} at {rect:?}");
+            found.push(rect);
+        }
+        sizes.push(found[4].bottom() - found[0].top());
+    }
+    assert!(sizes.windows(2).all(|pair| pair[0] == pair[1]), "{sizes:?}");
+}
+
+#[test]
+fn an_operation_dialog_leaves_the_picture_unshaded() {
+    let mut driver = driver();
+    let screen = driver.screen;
+    let output = driver.step();
+    assert!(
+        !output
+            .shapes
+            .iter()
+            .any(|clipped| shades(&clipped.shape, screen))
+    );
+    driver.send_key(egui::Key::L, ctrl());
+    driver.step();
+    let output = driver.step();
+    assert!(
+        !text_rects(&output, tr("ok")).is_empty(),
+        "a dialog is open"
+    );
+    assert!(
+        !output
+            .shapes
+            .iter()
+            .any(|clipped| shades(&clipped.shape, screen)),
+        "the picture behind the dialog is shaded"
+    );
+}

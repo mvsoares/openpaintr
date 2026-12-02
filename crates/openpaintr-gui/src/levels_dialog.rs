@@ -86,7 +86,14 @@ impl LevelsState {
                     limit(ui, "levels-input-low", &mut levels.input_low, 0);
                 });
             });
-            ui.separator();
+            // A separator as tall as the histograms: one left to fill the
+            // row would take all the height there is, and the dialog would
+            // grow on every frame.
+            let gap = ui.spacing().item_spacing.x * 2.0;
+            ui.add_sized(
+                [gap, HISTOGRAM_SIZE.y],
+                egui::Separator::default().vertical(),
+            );
             ui.vertical(|ui| {
                 ui.label(tr("levels-output"));
                 histogram(ui, &self.output(params), self.channels);

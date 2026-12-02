@@ -38,6 +38,16 @@ pub(super) fn modal(ctx: &egui::Context, id: &str) -> egui::Modal {
         radius,
         modal.backdrop_color,
     );
+    unshaded(modal, ctx)
+}
+
+/// A modal dialog that leaves what is behind it as it is, for dialogs whose
+/// preview the picture shows, as Paint.NET's adjustments and effects do.
+pub(super) fn modal_over_preview(ctx: &egui::Context, id: &str) -> egui::Modal {
+    unshaded(egui::Modal::new(egui::Id::new(id)), ctx)
+}
+
+fn unshaded(modal: egui::Modal, ctx: &egui::Context) -> egui::Modal {
     modal
         .backdrop_color(Color32::TRANSPARENT)
         .frame(egui::Frame::popup(&ctx.style()).corner_radius(CARD_CORNER_RADIUS))
