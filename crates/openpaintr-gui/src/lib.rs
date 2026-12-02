@@ -252,6 +252,8 @@ struct App {
     /// Shows the system's file dialogs.
     show_file_dialog: file_dialog::Show,
     file_dialog: Option<file_dialog::Pending>,
+    /// What a dialog starts from: the window it belongs to.
+    dialog_base: rfd::AsyncFileDialog,
     palette: ColorPalette,
     colors_open: bool,
     history_open: bool,
@@ -313,6 +315,7 @@ impl App {
             layer_dialog: None,
             show_file_dialog: file_dialog::system(),
             file_dialog: None,
+            dialog_base: rfd::AsyncFileDialog::new(),
             palette: ColorPalette::new(DEFAULT_PRIMARY, DEFAULT_SECONDARY),
             colors_open: false,
             history_open: true,
@@ -1100,7 +1103,8 @@ impl eframe::App for App {
         egui::Rgba::TRANSPARENT.to_array()
     }
 
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.remember_window(frame);
         #[cfg(target_os = "linux")]
         self.clipboard.poll();
         self.ui_frame(ctx);

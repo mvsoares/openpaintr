@@ -22,7 +22,7 @@ fn driver() -> io::Result<(TestDriver, Asked)> {
     let mut driver = TestDriver::new(document);
     let asked = Asked::default();
     let kept = Rc::clone(&asked);
-    driver.app.show_file_dialog = Box::new(move |request, _| {
+    driver.app.show_file_dialog = Box::new(move |request, _, _| {
         let (sender, answer) = mpsc::channel();
         kept.borrow_mut().push((request, sender));
         Ok(answer)
@@ -203,7 +203,7 @@ fn says(shape: &egui::Shape, words: &str) -> bool {
 #[test]
 fn an_open_dialog_blocks_the_canvas_without_showing_anything() -> io::Result<()> {
     let mut driver = TestDriver::new(Document::new(64, 48)?);
-    driver.app.show_file_dialog = Box::new(|_, _| {
+    driver.app.show_file_dialog = Box::new(|_, _, _| {
         let (sender, answer) = mpsc::channel();
         // Never answered, and not ended.
         std::mem::forget(sender);
@@ -235,5 +235,98 @@ fn an_open_dialog_blocks_the_canvas_without_showing_anything() -> io::Result<()>
     driver.step();
     stroke(&mut driver);
     assert!(driver.app.tab().editor.has_edits());
+    Ok(())
+}
+
+#[test]
+fn the_dialog_is_made_from_the_window_the_app_remembered() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(8, 6)?);
+    let seen = Rc::new(RefCell::new(String::new()));
+    let kept = Rc::clone(&seen);
+    driver.app.show_file_dialog = Box::new(move |_, _, base| {
+        *kept.borrow_mut() = format!("{base:?}");
+        let (sender, answer) = mpsc::channel();
+        std::mem::forget(sender);
+        Ok(answer)
+    });
+    // What the app remembers of its window, so that the desktop ties the dialog
+    // to it and keeps it in front.
+    driver.app.dialog_base = rfd::AsyncFileDialog::new().set_title("marker");
+    driver.step();
+    driver.app.execute_command(&driver.ctx, Command::Open);
+    driver.step();
+    assert!(seen.borrow().contains("marker"), "{}", seen.borrow());
+    Ok(())
+}
+
+#[test]
+fn coming_back_to_the_window_offers_to_cancel_a_dialog_that_got_lost() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(8, 6)?);
+    driver.app.show_file_dialog = Box::new(|_, _, _| {
+        let (sender, answer) = mpsc::channel();
+        std::mem::forget(sender);
+        Ok(answer)
+    });
+    driver.step();
+    driver.app.execute_command(&driver.ctx, Command::Open);
+    driver.step();
+    // Waiting for a dialog shows nothing, even when the window is pressed.
+    let output = driver.step();
+    assert!(text_rects(&output, tr("file-dialog-cancel")).is_empty());
+    stroke(&mut driver);
+    let output = driver.step();
+    assert!(text_rects(&output, tr("file-dialog-cancel")).is_empty());
+
+    // A dialog that has the focus does not give it back to the window: when
+    // the window gets it, the dialog is somewhere out of sight.
+    driver.run(
+        egui::Modifiers::NONE,
+        vec![egui::Event::WindowFocused(true)],
+    );
+    let output = driver.step();
+    let cancel = *text_rects(&output, tr("file-dialog-cancel"))
+        .first()
+        .expect("the offer is shown");
+    driver.click(
+        cancel.center(),
+        PointerButton::Primary,
+        egui::Modifiers::NONE,
+    );
+    driver.step();
+    assert!(driver.app.file_dialog.is_none());
+    let output = driver.step();
+    assert!(text_rects(&output, tr("file-dialog-cancel")).is_empty());
+    Ok(())
+}
+
+#[test]
+fn keeping_to_wait_hides_the_offer_until_the_window_is_focused_again() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(8, 6)?);
+    driver.app.show_file_dialog = Box::new(|_, _, _| {
+        let (sender, answer) = mpsc::channel();
+        std::mem::forget(sender);
+        Ok(answer)
+    });
+    driver.step();
+    driver.app.execute_command(&driver.ctx, Command::Open);
+    driver.run(
+        egui::Modifiers::NONE,
+        vec![egui::Event::WindowFocused(true)],
+    );
+    let output = driver.step();
+    let keep = *text_rects(&output, tr("file-dialog-wait"))
+        .first()
+        .expect("the offer is shown");
+    driver.click(keep.center(), PointerButton::Primary, egui::Modifiers::NONE);
+    driver.step();
+    let output = driver.step();
+    assert!(driver.app.file_dialog.is_some());
+    assert!(text_rects(&output, tr("file-dialog-cancel")).is_empty());
+    driver.run(
+        egui::Modifiers::NONE,
+        vec![egui::Event::WindowFocused(true)],
+    );
+    let output = driver.step();
+    assert!(!text_rects(&output, tr("file-dialog-cancel")).is_empty());
     Ok(())
 }

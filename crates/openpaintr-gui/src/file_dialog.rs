@@ -1,9 +1,16 @@
 //! The system's file dialogs. They are awaited away from the interface's thread,
 //! so that the window keeps redrawing and answering the desktop while one is
 //! open; meanwhile an invisible layer keeps the documents as they are.
+//!
+//! Each dialog is tied to the window, so that the desktop keeps it in front of
+//! the window. If it gets lost all the same, the window offers to stop waiting
+//! for it once the window is focused again: a dialog that has the focus does
+//! not give it back.
 
 use super::App;
+use super::dialogs::modal;
 use super::file_actions::SaveAim;
+use super::i18n::text as tr;
 use eframe::egui;
 use rfd::{AsyncFileDialog, FileHandle};
 use std::{
@@ -42,19 +49,24 @@ pub(super) enum Purpose {
 /// Where the choice arrives: `None` if the dialog was canceled.
 pub(super) type Answer = Receiver<Option<PathBuf>>;
 
-/// Shows a dialog without waiting for it, and repaints once it is answered.
-pub(super) type Show = Box<dyn FnMut(Request, &egui::Context) -> io::Result<Answer>>;
+/// Shows a dialog without waiting for it, and repaints once it is answered. The
+/// third argument is the dialog's starting point, already tied to the window.
+pub(super) type Show =
+    Box<dyn FnMut(Request, &egui::Context, AsyncFileDialog) -> io::Result<Answer>>;
 
 /// The dialog that is open.
 pub(super) struct Pending {
     purpose: Purpose,
     answer: Answer,
+    /// The window got the focus back while the dialog was open, so the dialog
+    /// may be out of sight.
+    lost: bool,
 }
 
 /// The dialogs of the desktop.
 pub(super) fn system() -> Show {
-    Box::new(|request, ctx| {
-        let mut dialog = AsyncFileDialog::new().set_title(request.title);
+    Box::new(|request, ctx, base| {
+        let mut dialog = base.set_title(request.title);
         for (label, patterns) in request.filters {
             dialog = dialog.add_filter(label, &patterns);
         }
@@ -103,8 +115,14 @@ impl App {
         if self.file_dialog.is_some() {
             return;
         }
-        match (self.show_file_dialog)(request, ctx) {
-            Ok(answer) => self.file_dialog = Some(Pending { purpose, answer }),
+        match (self.show_file_dialog)(request, ctx, self.dialog_base.clone()) {
+            Ok(answer) => {
+                self.file_dialog = Some(Pending {
+                    purpose,
+                    answer,
+                    lost: false,
+                });
+            }
             Err(error) => self.report(Err(error), ""),
         }
     }
@@ -142,13 +160,45 @@ impl App {
         }
     }
 
-    /// Blocks the window's contents while a dialog is open, showing nothing.
-    pub(super) fn file_dialog_blocker(&self, ctx: &egui::Context) {
-        if self.file_dialog.is_some() {
-            egui::Modal::new(egui::Id::new("file-dialog"))
-                .backdrop_color(egui::Color32::TRANSPARENT)
-                .frame(egui::Frame::NONE)
-                .show(ctx, |_| {});
+    /// Remembers the window, so that the dialogs opened from now on belong to it.
+    pub(super) fn remember_window(&mut self, window: &eframe::Frame) {
+        self.dialog_base = AsyncFileDialog::new().set_parent(window);
+    }
+
+    /// Blocks the window's contents while a dialog is open, showing nothing
+    /// unless the dialog seems lost.
+    pub(super) fn file_dialog_blocker(&mut self, ctx: &egui::Context) {
+        let Some(pending) = &mut self.file_dialog else {
+            return;
+        };
+        if ctx.input(|input| {
+            input
+                .events
+                .iter()
+                .any(|event| matches!(event, egui::Event::WindowFocused(true)))
+        }) {
+            pending.lost = true;
+        }
+        egui::Modal::new(egui::Id::new("file-dialog"))
+            .backdrop_color(egui::Color32::TRANSPARENT)
+            .frame(egui::Frame::NONE)
+            .show(ctx, |_| {});
+        if !pending.lost {
+            return;
+        }
+        let mut cancel = false;
+        modal(ctx, "file-dialog-lost").show(ctx, |ui| {
+            ui.label(tr("file-dialog-lost"));
+            ui.horizontal(|ui| {
+                cancel = ui.button(tr("file-dialog-cancel")).clicked();
+                if ui.button(tr("file-dialog-wait")).clicked() {
+                    pending.lost = false;
+                }
+            });
+        });
+        if cancel {
+            // The dialog's answer, if it ever comes, finds nobody to hear it.
+            self.file_dialog = None;
         }
     }
 }

@@ -635,5 +635,8 @@
   "layers-keyboard": "键盘",
   "layers-keyboard-hint": "键盘作用于图层。按 {0} 交还画布。",
   "mouse.layer.mouse_menu": "图层行 · 打开图层菜单",
-  "mouse.layer.mouse_rename": "图层名称 · 重命名"
+  "mouse.layer.mouse_rename": "图层名称 · 重命名",
+  "file-dialog-lost": "文件对话框已打开，但可能被隐藏在此窗口后面。",
+  "file-dialog-cancel": "取消对话框",
+  "file-dialog-wait": "继续等待"
 }

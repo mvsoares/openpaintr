@@ -635,5 +635,8 @@
   "layers-keyboard": "Tastatur",
   "layers-keyboard-hint": "Die Tastatur wirkt auf die Ebenen. {0} gibt sie an die Leinwand zurück.",
   "mouse.layer.mouse_menu": "Ebenenzeile · Ebenenmenü öffnen",
-  "mouse.layer.mouse_rename": "Ebenenname · umbenennen"
+  "mouse.layer.mouse_rename": "Ebenenname · umbenennen",
+  "file-dialog-lost": "Ein Dateidialog ist geöffnet, könnte aber hinter diesem Fenster verborgen sein.",
+  "file-dialog-cancel": "Dialog abbrechen",
+  "file-dialog-wait": "Weiter warten"
 }

@@ -635,5 +635,8 @@
   "layers-keyboard": "teclado",
   "layers-keyboard-hint": "El teclado actúa sobre las capas. {0} lo devuelve al lienzo.",
   "mouse.layer.mouse_menu": "Fila de la capa · abrir el menú de la capa",
-  "mouse.layer.mouse_rename": "Nombre de la capa · cambiar nombre"
+  "mouse.layer.mouse_rename": "Nombre de la capa · cambiar nombre",
+  "file-dialog-lost": "Hay un diálogo de archivos abierto, pero puede estar oculto detrás de esta ventana.",
+  "file-dialog-cancel": "Cancelar el diálogo",
+  "file-dialog-wait": "Seguir esperando"
 }

@@ -635,5 +635,8 @@
   "layers-keyboard": "clavier",
   "layers-keyboard-hint": "Le clavier agit sur les calques. {0} le rend au canevas.",
   "mouse.layer.mouse_menu": "Ligne du calque · ouvrir le menu du calque",
-  "mouse.layer.mouse_rename": "Nom du calque · renommer"
+  "mouse.layer.mouse_rename": "Nom du calque · renommer",
+  "file-dialog-lost": "Une boîte de dialogue de fichier est ouverte, mais elle est peut-être cachée derrière cette fenêtre.",
+  "file-dialog-cancel": "Annuler la boîte de dialogue",
+  "file-dialog-wait": "Continuer à attendre"
 }

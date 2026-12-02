@@ -635,5 +635,8 @@
   "layers-keyboard": "клавиатура",
   "layers-keyboard-hint": "Клавиатура управляет слоями. {0} возвращает её холсту.",
   "mouse.layer.mouse_menu": "Строка слоя · открыть меню слоя",
-  "mouse.layer.mouse_rename": "Имя слоя · переименовать"
+  "mouse.layer.mouse_rename": "Имя слоя · переименовать",
+  "file-dialog-lost": "Диалог выбора файла открыт, но может быть скрыт за этим окном.",
+  "file-dialog-cancel": "Отменить диалог",
+  "file-dialog-wait": "Продолжить ожидание"
 }

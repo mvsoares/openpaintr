@@ -635,5 +635,8 @@
   "layers-keyboard": "keyboard",
   "layers-keyboard-hint": "The keyboard acts on the layers. {0} returns it to the canvas.",
   "mouse.layer.mouse_menu": "Layer row · open the layer menu",
-  "mouse.layer.mouse_rename": "Layer name · rename"
+  "mouse.layer.mouse_rename": "Layer name · rename",
+  "file-dialog-lost": "A file dialog is open, but it may be hidden behind this window.",
+  "file-dialog-cancel": "Cancel the dialog",
+  "file-dialog-wait": "Keep waiting"
 }

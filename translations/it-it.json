@@ -635,5 +635,8 @@
   "layers-keyboard": "tastiera",
   "layers-keyboard-hint": "La tastiera agisce sui livelli. {0} la restituisce alla tela.",
   "mouse.layer.mouse_menu": "Riga del livello · apri il menu del livello",
-  "mouse.layer.mouse_rename": "Nome del livello · rinomina"
+  "mouse.layer.mouse_rename": "Nome del livello · rinomina",
+  "file-dialog-lost": "Una finestra di dialogo dei file è aperta, ma potrebbe essere nascosta dietro questa finestra.",
+  "file-dialog-cancel": "Annulla la finestra di dialogo",
+  "file-dialog-wait": "Continua ad attendere"
 }

@@ -635,5 +635,8 @@
   "layers-keyboard": "teclado",
   "layers-keyboard-hint": "O teclado age sobre as camadas. {0} o devolve à tela.",
   "mouse.layer.mouse_menu": "Linha da camada · abrir o menu da camada",
-  "mouse.layer.mouse_rename": "Nome da camada · renomear"
+  "mouse.layer.mouse_rename": "Nome da camada · renomear",
+  "file-dialog-lost": "Há um diálogo de arquivo aberto, mas ele pode estar escondido atrás desta janela.",
+  "file-dialog-cancel": "Cancelar o diálogo",
+  "file-dialog-wait": "Continuar esperando"
 }

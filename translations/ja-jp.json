@@ -635,5 +635,8 @@
   "layers-keyboard": "キーボード",
   "layers-keyboard-hint": "キーボードはレイヤーを操作します。{0} でキャンバスに戻ります。",
   "mouse.layer.mouse_menu": "レイヤーの行 · レイヤーメニューを開く",
-  "mouse.layer.mouse_rename": "レイヤー名 · 名前を変更"
+  "mouse.layer.mouse_rename": "レイヤー名 · 名前を変更",
+  "file-dialog-lost": "ファイルダイアログが開いていますが、このウィンドウの後ろに隠れている可能性があります。",
+  "file-dialog-cancel": "ダイアログをキャンセル",
+  "file-dialog-wait": "待ち続ける"
 }

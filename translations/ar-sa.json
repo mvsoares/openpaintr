@@ -635,5 +635,8 @@
   "layers-keyboard": "لوحة المفاتيح",
   "layers-keyboard-hint": "تعمل لوحة المفاتيح على الطبقات. يعيدها {0} إلى اللوحة القماشية.",
   "mouse.layer.mouse_menu": "صف الطبقة · فتح قائمة الطبقة",
-  "mouse.layer.mouse_rename": "اسم الطبقة · إعادة التسمية"
+  "mouse.layer.mouse_rename": "اسم الطبقة · إعادة التسمية",
+  "file-dialog-lost": "نافذة اختيار الملفات مفتوحة، لكنها قد تكون مخفية خلف هذه النافذة.",
+  "file-dialog-cancel": "إلغاء النافذة",
+  "file-dialog-wait": "متابعة الانتظار"
 }
