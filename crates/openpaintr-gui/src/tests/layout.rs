@@ -495,15 +495,6 @@ fn layout_renders_both_themes_and_collapsed_cards() -> io::Result<()> {
 
 #[test]
 fn wslg_prefers_x11_and_fullscreen_keeps_the_window_borderless() {
-    assert_eq!(linux_backend_choice(None, true, true), Some(true));
-    assert_eq!(linux_backend_choice(None, true, false), None);
-    assert_eq!(
-        linux_backend_choice(Some("wayland"), true, true),
-        Some(false)
-    );
-    assert_eq!(linux_backend_choice(Some("x11"), false, false), Some(true));
-    assert_eq!(linux_backend_choice(None, false, true), None);
-
     let ctx = egui::Context::default();
     let mut app = App::new(&ctx, Document::new(16, 16).unwrap());
     let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0));

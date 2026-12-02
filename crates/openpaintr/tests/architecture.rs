@@ -375,7 +375,7 @@ fn unsafe_code_stays_out() -> io::Result<()> {
     // The attribute that permits a block of unsafe code.
     let found = offenders(
         &["allow(unsafe_code", "expect(unsafe_code", "unsafe_code,"],
-        &["openpaintr-gui/src/clipboard/wayland.rs"],
+        &["openpaintr-gui/src/platform/linux/clipboard.rs"],
     )?;
     assert!(found.is_empty(), "unsafe code is not allowed: {found:?}");
     Ok(())

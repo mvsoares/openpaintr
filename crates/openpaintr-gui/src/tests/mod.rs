@@ -25,7 +25,6 @@ use crate::history_budget::HistoryBudget;
 use crate::history_budget::HistoryMemory;
 use crate::i18n;
 use crate::i18n::text as tr;
-use crate::linux_backend_choice;
 use crate::mouse_shortcuts;
 use crate::mouse_shortcuts::MouseAction;
 use crate::selection::Combine;

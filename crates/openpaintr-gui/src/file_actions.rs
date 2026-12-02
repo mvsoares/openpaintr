@@ -35,26 +35,12 @@ pub(super) fn open_filters(formats: &Registry) -> Vec<(&str, Vec<&str>)> {
         .collect()
 }
 
-/// The extensions as a file dialog filter takes them. The desktop portal and
-/// GTK match their patterns case by case, so each letter stands for both cases:
-/// `PHOTO.JPG` is listed with the `jpg` files.
+/// The extensions as the system's file dialog matches them in either case.
 pub(super) fn filter_patterns(extensions: &[&str]) -> Vec<String> {
-    let any_case = |extension: &&str| {
-        if !cfg!(target_os = "linux") {
-            return (*extension).to_owned();
-        }
-        extension
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphabetic() {
-                    format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase())
-                } else {
-                    c.to_string()
-                }
-            })
-            .collect()
-    };
-    extensions.iter().map(any_case).collect()
+    extensions
+        .iter()
+        .map(|extension| super::platform::dialog_pattern(extension))
+        .collect()
 }
 
 /// The dialog that asks for an image to open.

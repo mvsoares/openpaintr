@@ -7,10 +7,8 @@ use openpaintr_codecs::{CancelToken, Job, ReadLimits, Registry};
 use openpaintr_core::{Diagnostic, Pixel};
 use url::Url;
 
-use super::{
-    super::{selection::Point, storage::open_nonblocking},
-    MAX_IMAGE_BYTES, tr,
-};
+use super::MAX_IMAGE_BYTES;
+use crate::{i18n::text as tr, selection::Point, storage::open_nonblocking};
 
 pub(super) fn read_uri_list(bytes: &[u8]) -> io::Result<Option<(Point, Vec<Pixel>)>> {
     let Ok(list) = str::from_utf8(bytes) else {
@@ -141,7 +139,7 @@ mod tests {
             ] {
                 let error = error.expect_err("oversized image accepted");
                 assert_eq!(
-                    super::super::super::i18n::error_message(&error),
+                    crate::i18n::error_message(&error),
                     tr("error.image-too-large"),
                     "{width}x{height}"
                 );

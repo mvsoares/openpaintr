@@ -23,6 +23,7 @@ mod menus;
 mod mouse_shortcuts;
 mod operation_ui;
 mod panels;
+mod platform;
 mod preview;
 mod session;
 mod session_handles;
@@ -82,19 +83,6 @@ const DEFAULT_SECONDARY: [u8; 3] = [255, 255, 255];
 const MAX_BRUSH_DIAMETER: u32 = 96;
 const MAX_OUTLINE_THICKNESS: u32 = 64;
 
-fn linux_backend_choice(
-    explicit_backend: Option<&str>,
-    is_wsl: bool,
-    has_x11_display: bool,
-) -> Option<bool> {
-    match explicit_backend.map(str::trim) {
-        Some(backend) if backend.eq_ignore_ascii_case("x11") => Some(true),
-        Some(backend) if backend.eq_ignore_ascii_case("wayland") => Some(false),
-        _ if is_wsl && has_x11_display => Some(true),
-        _ => None,
-    }
-}
-
 /// Opens the editor and runs it until its window closes.
 pub fn run() -> io::Result<()> {
     let locale = i18n::Locale::load();
@@ -107,39 +95,13 @@ pub fn run() -> io::Result<()> {
             .with_min_inner_size([720.0, 480.0]),
         ..Default::default()
     };
-    #[cfg(target_os = "linux")]
-    {
-        use winit::platform::{
-            wayland::EventLoopBuilderExtWayland as _, x11::EventLoopBuilderExtX11 as _,
-        };
-        let explicit = std::env::var("OPENPAINTR_BACKEND")
-            .ok()
-            .or_else(|| std::env::var("OPENPAINT_BACKEND").ok())
-            .or_else(|| std::env::var("RUSTPDN_BACKEND").ok())
-            .or_else(|| std::env::var("WINIT_UNIX_BACKEND").ok());
-        let is_wsl = std::env::var_os("WSL_INTEROP").is_some()
-            || std::env::var_os("WSL_DISTRO_NAME").is_some()
-            || std::env::var_os("WSL2_GUI_APPS_ENABLED").is_some();
-        let has_x11 = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
-        // WSLg's Weston compositor leaves SCTK's fallback CSD subsurfaces at their
-        // windowed geometry when fullscreen/maximizing; use WSLg's X11 RAIL bridge.
-        if let Some(use_x11) = linux_backend_choice(explicit.as_deref(), is_wsl, has_x11) {
-            options.event_loop_builder = Some(Box::new(move |builder| {
-                if use_x11 {
-                    builder.with_x11();
-                } else {
-                    builder.with_wayland();
-                }
-            }));
-        }
-    }
+    platform::configure_event_loop(&mut options);
     eframe::run_native(
         APP_NAME,
         options,
         Box::new(move |creation| {
             let mut app = App::with_settings(&creation.egui_ctx, document, GlobalSettings::load());
             app.history_budget = app.settings.history_memory.budget();
-            #[cfg(target_os = "linux")]
             app.clipboard.attach_window(creation);
             app.locale = locale;
             creation.egui_ctx.set_fonts(i18n::fonts(locale));
@@ -1105,7 +1067,6 @@ impl eframe::App for App {
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.remember_window(frame);
-        #[cfg(target_os = "linux")]
         self.clipboard.poll();
         self.ui_frame(ctx);
     }

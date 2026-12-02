@@ -16,7 +16,8 @@ use wayland_client::{
 };
 use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
-use super::{super::selection::Point, MAX_IMAGE_BYTES, files, tr};
+use super::{MAX_IMAGE_BYTES, files};
+use crate::{i18n::text as tr, selection::Point};
 
 const PNG: &str = "image/png";
 const URI_LIST: &str = "text/uri-list";
