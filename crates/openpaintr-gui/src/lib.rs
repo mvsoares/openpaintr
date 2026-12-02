@@ -16,6 +16,7 @@ mod file_actions;
 mod file_dialog;
 mod flash;
 mod geometry_dialogs;
+mod glass;
 mod history_budget;
 mod i18n;
 mod icon_atlas;
@@ -69,7 +70,6 @@ use shortcuts::{Command, OperationAction, ShortcutDialog, Shortcuts};
 use std::io;
 use std::sync::Arc;
 use text_tool::FontCatalog;
-use theme::CARD_GAP;
 use tool_settings::ToolSettings;
 use view::{ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR};
 use widgets::translated;
@@ -80,6 +80,12 @@ const APP_NAME: &str = "OpenPaintR";
 const CANVAS_ID: &str = "document_canvas";
 const LAYERS_ID: &str = "layers_card_focus";
 const DEFAULT_SIZE: (u32, u32) = (640, 480);
+/// The height of the title bar.
+const TITLE_BAR_HEIGHT: f32 = 42.0;
+/// The space between floating bars and the window's edges.
+const FLOAT_GAP: i8 = 8;
+/// The width of the tool rail, its gap included.
+const TOOL_RAIL_WIDTH: f32 = 84.0;
 const DEFAULT_PRIMARY: [u8; 3] = [103, 75, 195];
 const DEFAULT_SECONDARY: [u8; 3] = [255, 255, 255];
 const MAX_BRUSH_DIAMETER: u32 = 96;
@@ -221,7 +227,8 @@ struct App {
     dialog_base: rfd::AsyncFileDialog,
     palette: ColorPalette,
     colors_open: bool,
-    history_open: bool,
+    /// The Layers and History dock over the canvas.
+    dock: panels::dock::Dock,
     tool: Tool,
     last_paint_tool: Tool,
     tool_size_popup: bool,
@@ -284,7 +291,7 @@ impl App {
             dialog_base: rfd::AsyncFileDialog::new(),
             palette: ColorPalette::new(DEFAULT_PRIMARY, DEFAULT_SECONDARY),
             colors_open: false,
-            history_open: true,
+            dock: panels::dock::Dock::default(),
             tool: Tool::Brush,
             last_paint_tool: Tool::Brush,
             tool_size_popup: false,
@@ -340,17 +347,6 @@ impl App {
     fn show_error(&mut self, message: String) {
         self.notice = Some((message, true));
         self.error_flash = Some(flash::Flash::default());
-    }
-
-    fn inspector(&mut self, ui: &mut egui::Ui) {
-        let available = ui.available_height();
-        let layers_height = if self.history_open {
-            (available * 0.57).round()
-        } else {
-            (available - 56.0).max(160.0)
-        };
-        self.layers(ui, layers_height);
-        self.history(ui);
     }
 
     fn combine_selector(&mut self, ui: &mut egui::Ui) {
@@ -611,12 +607,20 @@ impl App {
             && !egui::Popup::is_any_open(ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if escape {
+            let over_dock = ctx
+                .input(|input| input.pointer.hover_pos())
+                .is_some_and(|pos| self.dock.contains(pos));
             if self.colors_open {
                 self.colors_open = false;
                 self.color_popup_rect = None;
                 ctx.request_repaint();
             } else if self.has_active_session() {
                 self.cancel_active_session(ctx);
+            } else if self.dock.open.is_some() && over_dock {
+                // Over the open panel, Escape closes it, pinned or not.
+                self.dock.close();
+                self.release_dock_focus(ctx);
+                ctx.request_repaint();
             } else {
                 self.clear_canvas_selection();
                 ctx.request_repaint();
@@ -813,60 +817,91 @@ impl App {
             }
         }
 
-        let workspace_frame = egui::Frame::new().fill(self.settings.theme.workspace());
+        let theme = self.settings.theme;
         let window_radius = window_chrome::corner_radius(ctx, self.fullscreen);
+        // Everything floats over the window's gradient.
+        theme.paint_workspace(
+            &ctx.layer_painter(egui::LayerId::background()),
+            ctx.content_rect(),
+            f32::from(window_radius),
+        );
 
         window_chrome::resize_edges(ctx, self.fullscreen);
 
+        // The title bar, a sheet of glass over the gradient.
         egui::TopBottomPanel::top("menubar")
+            .exact_height(TITLE_BAR_HEIGHT)
             .frame(
                 egui::Frame::new()
-                    .fill(self.settings.theme.menubar_fill())
+                    .fill(glass::Material::of(theme).fill(glass::CHROME_OPACITY))
                     .corner_radius(egui::CornerRadius {
                         nw: window_radius,
                         ne: window_radius,
                         sw: 0,
                         se: 0,
                     })
-                    .inner_margin(egui::Margin::symmetric(8, 3)),
+                    .inner_margin(egui::Margin::symmetric(10, 0)),
             )
-            .show_separator_line(false)
-            .show(ctx, |ui| self.menu_bar(ui));
-
-        egui::TopBottomPanel::top("command_bar")
-            .frame(
-                egui::Frame::new()
-                    .fill(self.settings.theme.toolbar_fill())
-                    .stroke(egui::Stroke::new(
-                        1.0_f32,
-                        self.settings.theme.border_color(),
-                    ))
-                    .inner_margin(egui::Margin::symmetric(10, 5)),
-            )
-            .show_separator_line(false)
-            .show(ctx, |ui| self.command_bar(ui));
-
-        let ribbon_frame = egui::Frame::new()
-            .fill(self.settings.theme.toolbar_fill())
-            .stroke(egui::Stroke::new(
-                1.0_f32,
-                self.settings.theme.border_color(),
-            ))
-            .inner_margin(egui::Margin::symmetric(6, 4));
-        let ribbon = egui::TopBottomPanel::top("color_ribbon")
-            // Include the stroke in the initial clip height and let the content size the panel.
-            .default_height(colors::RIBBON_CONTENT_HEIGHT + ribbon_frame.total_margin().sum().y)
-            .frame(ribbon_frame)
             .show_separator_line(false)
             .show(ctx, |ui| {
-                colors::ribbon(
+                // A faint lit line where the title bar meets the workspace.
+                let rect = ui.max_rect();
+                ui.painter().hline(
+                    ctx.content_rect().x_range(),
+                    rect.bottom() + 0.5,
+                    egui::Stroke::new(1.0_f32, glass::Material::of(theme).border),
+                );
+                self.menu_bar(ui);
+            });
+
+        // The toolbar: icons floating on a translucent bar.
+        egui::TopBottomPanel::top("command_bar")
+            .default_height(26.0 + 18.0 + f32::from(FLOAT_GAP))
+            .frame(egui::Frame::new().inner_margin(egui::Margin {
+                left: FLOAT_GAP,
+                right: FLOAT_GAP,
+                top: FLOAT_GAP,
+                bottom: 0,
+            }))
+            .show_separator_line(false)
+            .show(ctx, |ui| {
+                glass::show_panel(
                     ui,
-                    &mut self.palette,
-                    self.colors_open,
-                    &self.shortcuts.mouse,
-                    self.settings.theme,
-                    &self.checker,
+                    theme,
+                    glass::BAR_RADIUS,
+                    egui::Margin::symmetric(10, 9),
+                    |ui| self.command_bar(ui),
+                );
+            });
+
+        let ribbon = egui::TopBottomPanel::top("color_ribbon")
+            // The content sizes the panel; the first frame already has its height.
+            .default_height(colors::RIBBON_CONTENT_HEIGHT + 10.0 + 4.0)
+            .frame(egui::Frame::new().inner_margin(egui::Margin {
+                left: FLOAT_GAP,
+                right: FLOAT_GAP,
+                top: 4,
+                bottom: 0,
+            }))
+            .show_separator_line(false)
+            .show(ctx, |ui| {
+                glass::show_panel(
+                    ui,
+                    theme,
+                    glass::BAR_RADIUS,
+                    egui::Margin::symmetric(8, 5),
+                    |ui| {
+                        colors::ribbon(
+                            ui,
+                            &mut self.palette,
+                            self.colors_open,
+                            &self.shortcuts.mouse,
+                            theme,
+                            &self.checker,
+                        )
+                    },
                 )
+                .inner
             })
             .inner;
         if ribbon.toggle_clicked {
@@ -878,162 +913,163 @@ impl App {
         }
 
         egui::TopBottomPanel::bottom("status")
-            .frame(
-                egui::Frame::new()
-                    .fill(self.settings.theme.status_fill())
-                    .stroke(egui::Stroke::new(
-                        1.0_f32,
-                        self.settings.theme.border_color(),
-                    ))
-                    .corner_radius(egui::CornerRadius {
-                        nw: 0,
-                        ne: 0,
-                        sw: window_radius,
-                        se: window_radius,
-                    })
-                    .inner_margin(egui::Margin::symmetric(10, 4)),
-            )
+            .default_height(32.0 + f32::from(FLOAT_GAP))
+            .frame(egui::Frame::new().inner_margin(egui::Margin {
+                left: FLOAT_GAP,
+                right: FLOAT_GAP,
+                top: 0,
+                bottom: FLOAT_GAP,
+            }))
             .show_separator_line(false)
             .show(ctx, |ui| {
                 use tool_icons::{ActionIcon, icon_button};
-                ui.horizontal(|ui| {
-                    if let Some((notice, error)) = &self.notice {
-                        let theme = self.settings.theme;
-                        let mut color = if *error {
-                            theme.error()
-                        } else {
-                            theme.accent()
-                        };
-                        let mut fill = Color32::TRANSPARENT;
-                        if *error && let Some(flash) = &mut self.error_flash {
-                            match flash.inverted(ui.ctx()) {
-                                Some(true) => (color, fill) = (theme.status_fill(), color),
-                                Some(false) => {}
-                                None => self.error_flash = None,
+                glass::show_panel(
+                    ui,
+                    theme,
+                    glass::BAR_RADIUS,
+                    egui::Margin::symmetric(10, 4),
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            if let Some((notice, error)) = &self.notice {
+                                let theme = self.settings.theme;
+                                let mut color = if *error {
+                                    theme.error()
+                                } else {
+                                    theme.accent()
+                                };
+                                let mut fill = Color32::TRANSPARENT;
+                                if *error && let Some(flash) = &mut self.error_flash {
+                                    match flash.inverted(ui.ctx()) {
+                                        Some(true) => (color, fill) = (theme.status_fill(), color),
+                                        Some(false) => {}
+                                        None => self.error_flash = None,
+                                    }
+                                }
+                                // The frame is always present so that the text never moves.
+                                egui::Frame::new()
+                                    .fill(fill)
+                                    .corner_radius(3)
+                                    .inner_margin(egui::Margin::symmetric(4, 0))
+                                    .show(ui, |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(notice).size(12.0).color(color),
+                                            )
+                                            .truncate(),
+                                        )
+                                        .on_hover_text(notice);
+                                    });
+                            } else {
+                                ui.label(self.settings.theme.muted_label(tr("ready")));
                             }
-                        }
-                        // The frame is always present so that the text never moves.
-                        egui::Frame::new()
-                            .fill(fill)
-                            .corner_radius(3)
-                            .inner_margin(egui::Margin::symmetric(4, 0))
-                            .show(ui, |ui| {
-                                ui.add(
-                                    egui::Label::new(RichText::new(notice).size(12.0).color(color))
-                                        .truncate(),
+
+                            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                if icon_button(
+                                    ui,
+                                    self.settings.theme,
+                                    ActionIcon::ZoomIn,
+                                    true,
+                                    false,
+                                    vec2(20.0, 20.0),
+                                    tr("zoom-enlarge"),
                                 )
-                                .on_hover_text(notice);
+                                .clicked()
+                                {
+                                    self.step_zoom(ZOOM_IN_FACTOR);
+                                }
+                                let mut scale = self.tab().display_zoom * 100.0;
+                                ui.spacing_mut().slider_width = 76.0;
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut scale, 1.0..=3200.0)
+                                            .logarithmic(true)
+                                            .show_value(false)
+                                            .clamping(egui::SliderClamping::Edits),
+                                    )
+                                    .on_hover_text(tr("continuous-zoom"))
+                                    .changed()
+                                {
+                                    self.tab_mut().zoom = Some(scale / 100.0);
+                                }
+                                if icon_button(
+                                    ui,
+                                    self.settings.theme,
+                                    ActionIcon::ZoomOut,
+                                    true,
+                                    false,
+                                    vec2(20.0, 20.0),
+                                    tr("zoom-out"),
+                                )
+                                .clicked()
+                                {
+                                    self.step_zoom(ZOOM_OUT_FACTOR);
+                                }
+                                ui.menu_button(
+                                    RichText::new(format!(
+                                        "{:.0}%",
+                                        self.tab().display_zoom * 100.0
+                                    ))
+                                    .size(12.0)
+                                    .color(self.settings.theme.text_primary()),
+                                    |ui| {
+                                        if ui.button(tr("fit-window")).clicked() {
+                                            let tab = self.tab_mut();
+                                            tab.zoom = None;
+                                            tab.view.centered = false;
+                                            ui.close();
+                                        }
+                                        if ui.button(tr("zoom-actual")).clicked() {
+                                            self.tab_mut().zoom = Some(1.0);
+                                            ui.close();
+                                        }
+                                        if ui.button("200%").clicked() {
+                                            self.tab_mut().zoom = Some(2.0);
+                                            ui.close();
+                                        }
+                                    },
+                                );
+
+                                ui.separator();
+                                let tab = self.tab();
+                                if let Some(coords) = tab.view.coords(&tab.editor.document) {
+                                    ui.label(self.settings.theme.muted_label(coords));
+                                    ui.separator();
+                                }
+                                ui.label(
+                                    self.settings
+                                        .theme
+                                        .muted_label(tab.view.dimensions(&tab.editor.document)),
+                                );
                             });
-                    } else {
-                        ui.label(self.settings.theme.muted_label(tr("ready")));
-                    }
-
-                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        if icon_button(
-                            ui,
-                            self.settings.theme,
-                            ActionIcon::ZoomIn,
-                            true,
-                            false,
-                            vec2(20.0, 20.0),
-                            tr("zoom-enlarge"),
-                        )
-                        .clicked()
-                        {
-                            self.step_zoom(ZOOM_IN_FACTOR);
-                        }
-                        let mut scale = self.tab().display_zoom * 100.0;
-                        ui.spacing_mut().slider_width = 76.0;
-                        if ui
-                            .add(
-                                egui::Slider::new(&mut scale, 1.0..=3200.0)
-                                    .logarithmic(true)
-                                    .show_value(false)
-                                    .clamping(egui::SliderClamping::Edits),
-                            )
-                            .on_hover_text(tr("continuous-zoom"))
-                            .changed()
-                        {
-                            self.tab_mut().zoom = Some(scale / 100.0);
-                        }
-                        if icon_button(
-                            ui,
-                            self.settings.theme,
-                            ActionIcon::ZoomOut,
-                            true,
-                            false,
-                            vec2(20.0, 20.0),
-                            tr("zoom-out"),
-                        )
-                        .clicked()
-                        {
-                            self.step_zoom(ZOOM_OUT_FACTOR);
-                        }
-                        ui.menu_button(
-                            RichText::new(format!("{:.0}%", self.tab().display_zoom * 100.0))
-                                .size(12.0)
-                                .color(self.settings.theme.text_primary()),
-                            |ui| {
-                                if ui.button(tr("fit-window")).clicked() {
-                                    let tab = self.tab_mut();
-                                    tab.zoom = None;
-                                    tab.view.centered = false;
-                                    ui.close();
-                                }
-                                if ui.button(tr("zoom-actual")).clicked() {
-                                    self.tab_mut().zoom = Some(1.0);
-                                    ui.close();
-                                }
-                                if ui.button("200%").clicked() {
-                                    self.tab_mut().zoom = Some(2.0);
-                                    ui.close();
-                                }
-                            },
-                        );
-
-                        ui.separator();
-                        let tab = self.tab();
-                        if let Some(coords) = tab.view.coords(&tab.editor.document) {
-                            ui.label(self.settings.theme.muted_label(coords));
-                            ui.separator();
-                        }
-                        ui.label(
-                            self.settings
-                                .theme
-                                .muted_label(tab.view.dimensions(&tab.editor.document)),
-                        );
-                    });
-                });
+                        });
+                    },
+                );
             });
 
         egui::SidePanel::left("tool_rail")
-            .exact_width(78.0)
+            .exact_width(TOOL_RAIL_WIDTH)
             .show_separator_line(false)
-            .frame(workspace_frame.inner_margin(egui::Margin {
-                left: CARD_GAP,
+            .frame(egui::Frame::new().inner_margin(egui::Margin {
+                left: FLOAT_GAP,
                 right: 0,
-                top: CARD_GAP,
-                bottom: CARD_GAP,
-            }))
-            .show(ctx, |ui| self.tool_rail(ui));
-
-        egui::SidePanel::right("inspector")
-            .exact_width(246.0)
-            .show_separator_line(false)
-            .frame(workspace_frame.inner_margin(egui::Margin {
-                left: 0,
-                right: CARD_GAP,
-                top: CARD_GAP,
-                bottom: CARD_GAP,
+                top: FLOAT_GAP,
+                bottom: FLOAT_GAP,
             }))
             .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing.y = f32::from(CARD_GAP);
-                self.inspector(ui);
+                glass::show_panel(
+                    ui,
+                    theme,
+                    glass::BAR_RADIUS,
+                    egui::Margin::symmetric(4, 6),
+                    |ui| self.tool_rail(ui),
+                );
             });
 
+        // The canvas takes the rest of the window; the Layers and History
+        // dock floats over its right side.
         egui::CentralPanel::default()
-            .frame(workspace_frame.inner_margin(egui::Margin::symmetric(CARD_GAP, 4)))
+            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(FLOAT_GAP, 4)))
             .show(ctx, |ui| {
                 self.workspace_tabs(ui);
                 ui.add_space(2.0);
@@ -1045,6 +1081,7 @@ impl App {
                     ctx.request_repaint();
                 }
             });
+        self.dock(ctx);
         self.trim_histories();
         // After the canvas, whose composite the tab thumbnail samples.
         self.refresh_thumbnails(ctx);

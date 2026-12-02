@@ -1,12 +1,12 @@
 use super::dialog_chrome::{Button, Chrome};
 use super::file_actions::SaveAim;
 use super::file_actions::new_document;
+use super::glass;
 use super::i18n::text as tr;
 use super::storage::{
     JSON_LIMIT, JsonWrite, UserFile, atomic_write_bytes, exe_adjacent, migrate, read_json,
     state_file, write_json_atomic,
 };
-use super::theme::CARD_CORNER_RADIUS;
 use super::widgets::{
     blend_mode_combo, dimension_inputs, enum_combo_box, max_canvas_side, opacity_slider,
     paint_thumbnail, pixels_to_color_image,
@@ -91,7 +91,7 @@ pub(super) fn escaped<T>(response: &egui::ModalResponse<T>) -> bool {
 fn unshaded(modal: egui::Modal, ctx: &egui::Context) -> egui::Modal {
     modal
         .backdrop_color(Color32::TRANSPARENT)
-        .frame(egui::Frame::popup(&ctx.style()).corner_radius(CARD_CORNER_RADIUS))
+        .frame(egui::Frame::popup(&ctx.style()).corner_radius(glass::DIALOG_RADIUS))
 }
 
 #[derive(Default)]

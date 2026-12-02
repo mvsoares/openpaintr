@@ -4,6 +4,7 @@
 use crate::dialogs::LayerPropertiesDialog;
 use crate::i18n::text as tr;
 use crate::mouse_shortcuts::{MouseAction, Scope};
+use crate::panels::dock;
 use crate::shortcuts::Command;
 use crate::theme::CARD_CORNER_RADIUS;
 use crate::widgets::{blend_mode_combo, opacity_slider, paint_thumbnail};
@@ -461,10 +462,13 @@ impl App {
             "layers-keyboard-hint",
             &[&self.shortcuts.hint(Command::PanelRelease)],
         );
-        let card = self.settings.theme.styled_card(
+        let pinned = self.dock.pinned;
+        let mut request = None;
+        let card = self.settings.theme.glass_card(
             ui,
             tr("layers"),
             |ui| {
+                request = dock::header_buttons(ui, theme, pinned);
                 let more = icon_button(
                     ui,
                     theme,
@@ -633,7 +637,12 @@ impl App {
                                 color: Color32::from_black_alpha(70),
                             };
                             ui.painter().add(shadow.as_shape(rect, 6));
-                            ui.painter().rect_filled(rect, 6, theme.card_fill());
+                            ui.painter().rect_filled(
+                                rect,
+                                6,
+                                crate::glass::Material::of(theme)
+                                    .fill(crate::glass::CHROME_OPACITY),
+                            );
                             let mut above = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                             self.layer_card(&mut above, drag.layer, "dragged_layer");
                             paint_drag_outline(ui.painter(), rect, theme.text_muted());
@@ -772,6 +781,10 @@ impl App {
             },
         );
 
+        self.dock.apply(request);
+        if request.is_some() && self.dock.open.is_none() {
+            self.release_dock_focus(ui.ctx());
+        }
         let focus = ui.interact(card.rect, focus_id, egui::Sense::focusable_noninteractive());
         if focus.has_focus() {
             // Arrows and Escape are the card's shortcuts, not focus moves.

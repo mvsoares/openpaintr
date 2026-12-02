@@ -118,7 +118,15 @@ fn selection_tools_commit_soft_masks_that_fill_and_move_with_partial_alpha() -> 
 #[test]
 fn click_outside_or_escape_deselects_and_bucket_click_fills() -> io::Result<()> {
     let mut drv = TestDriver::new(Document::new(100, 100)?);
-    let center = pos2(556.0, 440.0);
+    drv.step();
+    drv.step();
+    // The middle of the image.
+    let center = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect
+        .center();
     let click = |drv: &mut TestDriver| {
         drv.run(
             egui::Modifiers::NONE,

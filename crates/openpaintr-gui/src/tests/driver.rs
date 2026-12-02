@@ -22,7 +22,10 @@ impl TestDriver {
 
     pub(super) fn with_screen(doc: Document, w: f32, h: f32) -> Self {
         let ctx = egui::Context::default();
-        let app = App::new(&ctx, doc);
+        let mut app = App::new(&ctx, doc);
+        // Most tests work in the layers card: its panel stays open.
+        app.dock.show(DockMode::Layers);
+        app.dock.pinned = true;
         Self {
             ctx,
             app,

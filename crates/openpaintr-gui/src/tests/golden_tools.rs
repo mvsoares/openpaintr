@@ -509,22 +509,26 @@ Pan 75ad9e561448a44d\n\
 Zoom 8663923128bc959b\n\
 ";
 
+// Recorded again on December 2, 2026, with the project owner's approval,
+// when the Liquid Glass workspace (phase 4C) removed the right-hand inspector:
+// the canvas grew, which changes the scroll offsets and the clip widths this
+// test records, while the pixels, selections, and colors stayed the same.
 const GOLDEN: &[(&str, u64)] = &[
-    ("Brush", 0xa612_2716_d165_d42a),
-    ("Pencil", 0xb670_66a2_d7a2_35a4),
-    ("Bucket", 0x0d10_765c_eb3f_c742),
-    ("Eraser", 0x1829_492c_8b8c_184c),
-    ("Eyedropper", 0x7ea2_1634_1ab2_f915),
-    ("CloneStamp", 0x429c_5425_2f5e_53d6),
-    ("Recolor", 0x581e_f41e_8a07_224d),
-    ("Gradient", 0xa6c9_10a0_ca09_d0e2),
-    ("LineCurve", 0x35d7_01dd_83ec_ec18),
-    ("DrawShape", 0x27ce_1bda_f01e_2f57),
-    ("Text", 0x715f_5aca_8ce7_262a),
-    ("Select(Rectangle)", 0xfc89_a10b_8f71_75da),
-    ("Select(Ellipse)", 0x4404_bc5f_63bb_893a),
-    ("Lasso", 0x809f_0f74_43d4_186b),
-    ("Wand", 0x4451_4f71_f997_d6fd),
-    ("Pan", 0xd17d_f253_b5e0_d828),
-    ("Zoom", 0xc2d1_dcac_9e14_0670),
+    ("Brush", 0x1689_5e8e_de52_5523),
+    ("Pencil", 0x459a_317b_b1cb_f14b),
+    ("Bucket", 0xbc0b_d36e_bfd0_57bb),
+    ("Eraser", 0xd1d4_cce4_1e7e_5202),
+    ("Eyedropper", 0x92ea_489d_01bc_cf93),
+    ("CloneStamp", 0xf21f_0c7d_c74d_a526),
+    ("Recolor", 0xaaac_aace_b420_44b7),
+    ("Gradient", 0x022c_1684_8fed_0671),
+    ("LineCurve", 0xdff1_70c4_2f8c_1c1d),
+    ("DrawShape", 0x2048_f665_11b3_fd0b),
+    ("Text", 0x6077_d434_6d21_ef2e),
+    ("Select(Rectangle)", 0x9812_6feb_4fb7_1e21),
+    ("Select(Ellipse)", 0xab53_5601_9966_156c),
+    ("Lasso", 0x7c94_eac8_ec9a_f38d),
+    ("Wand", 0x70ec_99e2_d586_beb6),
+    ("Pan", 0x0d90_b0b9_0539_480d),
+    ("Zoom", 0x07db_d8d8_6b5c_4399),
 ];

@@ -1,6 +1,7 @@
 //! The panels around the canvas.
 
 mod color_popup;
-mod history;
+pub(super) mod dock;
+pub(super) mod history;
 pub(super) mod layers;
 mod tool_rail;

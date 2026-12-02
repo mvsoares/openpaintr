@@ -254,7 +254,7 @@ fn document_tabs_switch_reorder_and_close() -> io::Result<()> {
 }
 
 #[test]
-fn color_ribbon_background_reaches_the_workspace() -> io::Result<()> {
+fn bars_float_as_glass_over_the_workspace_gradient() -> io::Result<()> {
     for theme in [Theme::Light, Theme::Dark] {
         let ctx = egui::Context::default();
         let settings = GlobalSettings {
@@ -271,26 +271,49 @@ fn color_ribbon_background_reaches_the_workspace() -> io::Result<()> {
             },
             |ctx| app.ui_frame(ctx),
         );
-
-        let backgrounds = |fill| {
-            output.shapes.iter().filter_map(move |shape| {
-                let egui::Shape::Rect(rect) = &shape.shape else {
-                    return None;
-                };
-                let visible = rect.rect.intersect(shape.clip_rect);
-                (rect.fill == fill && visible.x_range().contains(screen.center().x))
-                    .then_some(visible)
+        fn meshes(shape: &egui::Shape, found: &mut Vec<Rect>) {
+            match shape {
+                egui::Shape::Mesh(mesh) => found.push(mesh.calc_bounds()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| meshes(shape, found)),
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        for clipped in &output.shapes {
+            meshes(&clipped.shape, &mut found);
+        }
+        let meshes = found;
+        // The gradient fills the whole window, under everything else.
+        assert!(
+            meshes[0].expand(0.5).contains_rect(screen.shrink(1.0)),
+            "{:?}",
+            meshes[0]
+        );
+        // The toolbar, the color ribbon, and the status bar float with a gap
+        // on both sides.
+        let gap = f32::from(FLOAT_GAP);
+        let floating = meshes
+            .iter()
+            .filter(|rect| {
+                (rect.left() - gap).abs() < 1.5 && (screen.right() - gap - rect.right()).abs() < 1.5
             })
-        };
-        let ribbon_bottom = backgrounds(theme.toolbar_fill())
-            .map(|rect| rect.bottom())
-            .max_by(f32::total_cmp)
-            .expect("color ribbon background");
-        let workspace_top = backgrounds(theme.workspace())
-            .map(|rect| rect.top())
-            .min_by(f32::total_cmp)
-            .expect("workspace background");
-        assert_eq!(ribbon_bottom, workspace_top);
+            .count();
+        assert!(floating >= 3, "{floating} floating bars");
+        // No opaque gray bar spans the window any more, apart from the title
+        // bar's glass.
+        let material = glass::Material::of(theme);
+        assert!(output.shapes.iter().all(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => {
+                rect.rect.width() < screen.width() - 1.0
+                    || rect.fill.a() < 255
+                    || rect.fill == Color32::TRANSPARENT
+            }
+            _ => true,
+        }));
+        assert_eq!(
+            ctx.style().visuals.window_fill,
+            material.fill(glass::CHROME_OPACITY)
+        );
     }
     Ok(())
 }
@@ -484,10 +507,10 @@ fn layout_renders_both_themes_and_collapsed_cards() -> io::Result<()> {
         drv.app.settings.theme = theme;
         theme.apply(&drv.ctx);
         drv.app.colors_open = false;
-        drv.app.history_open = false;
+        drv.app.dock.close();
         drv.step();
         drv.app.colors_open = true;
-        drv.app.history_open = true;
+        drv.app.dock.show(DockMode::History);
         drv.step();
     }
     Ok(())
@@ -573,7 +596,10 @@ fn color_ribbon_switches_swatches_and_paints_with_their_opacity() -> io::Result<
     let ribbon = egui::containers::panel::PanelState::load(&drv.ctx, egui::Id::new("color_ribbon"))
         .unwrap()
         .rect;
-    let at = |x| pos2(ribbon.left() + x, ribbon.center().y);
+    // The ribbon floats on its glass bar: its contents start after the gap
+    // and the bar's padding, 9 points further right than on the old bar.
+    let top = ribbon.top() + 4.0;
+    let at = |x| pos2(ribbon.left() + 9.0 + x, (top + ribbon.bottom()) * 0.5);
     let opacity_start = at(80.0);
     let opacity_midpoint = at(133.0);
     let opacity_drag_end = at(191.0);
@@ -675,26 +701,23 @@ fn color_dropdown_closes_on_escape_or_outside_click_without_shifting_canvas() {
 }
 
 #[test]
-fn inspector_cards_stay_within_right_panel_bounds() -> io::Result<()> {
+fn the_canvas_spans_the_window_under_the_dock() -> io::Result<()> {
     let mut drv = TestDriver::with_screen(Document::new(640, 480)?, 1120.0, 760.0);
-    drv.step();
-    let output = drv.step();
-    let inspector_left = drv.screen.right() - 246.0;
-    let max_allowed_right = drv.screen.right() - f32::from(CARD_GAP) + 2.0;
-    for clipped in &output.shapes {
-        let bounds = clipped.shape.visual_bounding_rect();
-        // Skip the SidePanel's full-width background rect (874..1120) and inspect the cards inside.
-        if bounds.is_positive()
-            && bounds.left() >= inspector_left
-            && (bounds.width() < 245.0 || bounds.left() > inspector_left + 1.0)
-            && bounds.top() > 100.0
-            && bounds.bottom() < drv.screen.bottom() - 30.0
-        {
-            assert!(
-                bounds.right() <= max_allowed_right,
-                "inspector shape overflows right panel bound: {bounds:?} > {max_allowed_right}"
-            );
+    for open in [None, Some(DockMode::Layers), Some(DockMode::History)] {
+        drv.app.dock.open = open;
+        for _ in 0..12 {
+            drv.step();
         }
+        // No panel takes room from the canvas: it reaches the window's right
+        // gap whatever the dock shows.
+        // The canvas's clip reaches 3 points into the panel's margin.
+        let area = drv.app.dock.area;
+        assert!(
+            (drv.screen.right() - f32::from(FLOAT_GAP) + 3.0 - area.right()).abs() < 1.0,
+            "{area:?}"
+        );
+        let dock = drv.app.dock.silhouette.expect("dock").bounds();
+        assert!(area.contains_rect(dock), "{dock:?} outside {area:?}");
     }
     Ok(())
 }
@@ -768,7 +791,7 @@ fn layer_card_shortcuts_require_a_click_and_keep_canvas_delete() -> io::Result<(
 }
 
 #[test]
-fn dialogs_and_window_use_the_layers_card_radius() -> io::Result<()> {
+fn dialogs_are_glass_and_the_window_keeps_its_radius() -> io::Result<()> {
     let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1120.0, 760.0));
     let card_radius = egui::CornerRadius::same(CARD_CORNER_RADIUS);
     for theme in [Theme::Light, Theme::Dark] {
@@ -808,11 +831,12 @@ fn dialogs_and_window_use_the_layers_card_radius() -> io::Result<()> {
             assert!(has_rect(&|rect| rect.rect == screen
                 && rect.corner_radius == card_radius
                 && rect.stroke.color == theme.border_color()));
-            assert!(has_rect(&|rect| rect.rect.right() < screen.right() - 246.0
-                && rect.corner_radius == card_radius
-                && rect.fill == theme.card_fill()
-                && rect.stroke.width > 0.0));
             if modal_open {
+                let dialog_radius = egui::CornerRadius::same(glass::DIALOG_RADIUS);
+                let fill = glass::Material::of(theme).fill(glass::CHROME_OPACITY);
+                assert!(has_rect(&|rect| rect.corner_radius == dialog_radius
+                    && rect.fill == fill
+                    && rect.stroke.width > 0.0));
                 assert!(has_rect(&|rect| rect.rect == screen
                     && rect.corner_radius == card_radius
                     && rect.fill == Color32::from_black_alpha(100)));

@@ -27,6 +27,7 @@ use crate::i18n;
 use crate::i18n::text as tr;
 use crate::mouse_shortcuts;
 use crate::mouse_shortcuts::MouseAction;
+use crate::panels::dock::DockMode;
 use crate::selection::Combine;
 use crate::selection::Region;
 use crate::selection::Selection;
@@ -41,7 +42,6 @@ use crate::text_tool::TextAlign;
 use crate::text_tool::TextParams;
 use crate::text_tool::TextSession;
 use crate::theme::CARD_CORNER_RADIUS;
-use crate::theme::CARD_GAP;
 use crate::theme::Theme;
 use crate::tolerance::AlphaMatchMode;
 use crate::tolerance::FillPattern;
@@ -61,6 +61,7 @@ use crate::vector_tools::ShapeSession;
 use crate::view::ruler_rects;
 use crate::widgets::pixels_to_color_image;
 use crate::window_chrome;
+use crate::{FLOAT_GAP, glass};
 use eframe::egui;
 use eframe::egui::Color32;
 use eframe::egui::PointerButton;
@@ -126,6 +127,7 @@ fn png_with(depth: PngDepth, compression: PngCompression) -> SaveFormat {
 }
 
 mod credits;
+mod dock;
 mod driver;
 mod extension;
 mod file_dialogs;

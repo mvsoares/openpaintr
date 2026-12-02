@@ -3,8 +3,8 @@
 use crate::colors::PaletteAction;
 use crate::file_actions::filter_patterns;
 use crate::file_dialog::{Purpose, Request};
+use crate::glass;
 use crate::i18n::text as tr;
-use crate::theme::CARD_CORNER_RADIUS;
 use crate::{App, Tool, colors, i18n};
 use eframe::egui;
 use eframe::egui::pos2;
@@ -34,11 +34,8 @@ impl App {
             .order(egui::Order::Foreground)
             .fixed_pos(pos2(x, y))
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(theme.card_fill())
-                    .stroke(egui::Stroke::new(1.0_f32, theme.border_color()))
-                    .corner_radius(CARD_CORNER_RADIUS)
-                    .shadow(ctx.style().visuals.popup_shadow)
+                glass::Material::of(theme)
+                    .frame(glass::BAR_RADIUS)
                     .inner_margin(egui::Margin::same(10))
                     .show(ui, |ui| {
                         ui.set_width(card_w - 20.0);

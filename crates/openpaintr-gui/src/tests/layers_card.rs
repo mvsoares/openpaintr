@@ -312,9 +312,10 @@ fn card_rect(drv: &TestDriver) -> Rect {
 fn the_header_and_bar_buttons_open_the_layer_menus() -> io::Result<()> {
     let mut drv = three_layers()?;
     let card = card_rect(&drv);
-    // The ⋯ button is the rightmost of the header.
+    // The ⋯ button is the header's third from the right, after the close
+    // and pin buttons.
     drv.click(
-        card.right_top() + vec2(-20.0, 15.0),
+        card.right_top() + vec2(-56.0, 15.0),
         PointerButton::Primary,
         egui::Modifiers::NONE,
     );

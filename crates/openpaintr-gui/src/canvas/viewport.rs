@@ -111,7 +111,8 @@ impl App {
         let panel_rect = ui.available_rect_before_wrap();
         if !modal_open {
             let hover_pos = ui.input(|input| input.pointer.hover_pos());
-            if hover_pos.is_some_and(|pos| panel_rect.contains(pos)) {
+            // The wheel over the dock scrolls the dock, not the image.
+            if hover_pos.is_some_and(|pos| panel_rect.contains(pos) && !self.dock.contains(pos)) {
                 let line_scroll_speed = ui
                     .ctx()
                     .options(|options| options.input_options.line_scroll_speed);

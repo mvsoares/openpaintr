@@ -3,10 +3,14 @@
 use eframe::egui::{self, TextureHandle, TextureOptions};
 use openpaintr_core::{Document, Pixel, ThumbnailGrid};
 
-use super::{editor::LayerChanges, widgets::pixels_to_color_image};
+use super::{editor::LayerChanges, glass, widgets::pixels_to_color_image};
 
 const TAB_SIDE: u32 = 24;
 const LAYER_SIDE: u32 = 28;
+/// The longer side of the blurred copy of the image behind glass panels.
+const BACKDROP_SIDE: u32 = 48;
+/// What a transparent pixel shows behind glass: the checkerboard's average.
+const BACKDROP_MATTE: f32 = 194.0 / 255.0;
 /// Shortest interval between redraws while the pointer or a session is busy.
 const BUSY_INTERVAL: f64 = 0.25;
 
@@ -14,6 +18,10 @@ const BUSY_INTERVAL: f64 = 0.25;
 pub struct Thumbnails {
     pub tab: Option<TextureHandle>,
     pub layers: Vec<Option<TextureHandle>>,
+    /// A small, blurred copy of the image, which shows through glass panels.
+    pub backdrop: Option<TextureHandle>,
+    backdrop_samples: Vec<Pixel>,
+    backdrop_grid: Option<ThumbnailGrid>,
     /// The state of the layer each of `layers` was drawn from.
     drawn: Vec<Option<u64>>,
     /// The tab thumbnail's pixels, taken from the composites on display.
@@ -39,10 +47,21 @@ impl Thumbnails {
             self.grid = Some(grid);
             self.samples = vec![Pixel::default(); (grid.width * grid.height) as usize];
         }
+        let backdrop = ThumbnailGrid::new(size.0, size.1, BACKDROP_SIDE);
+        if self.backdrop_grid != Some(backdrop) {
+            self.backdrop_grid = Some(backdrop);
+            self.backdrop_samples =
+                vec![Pixel::default(); (backdrop.width * backdrop.height) as usize];
+        }
         let stride = (max.0 - min.0 + 1) as usize;
-        for (sample, (x, y)) in self.samples.iter_mut().zip(grid.positions()) {
-            if (min.0..=max.0).contains(&x) && (min.1..=max.1).contains(&y) {
-                *sample = pixels[(y - min.1) as usize * stride + (x - min.0) as usize];
+        for (samples, grid) in [
+            (&mut self.samples, grid),
+            (&mut self.backdrop_samples, backdrop),
+        ] {
+            for (sample, (x, y)) in samples.iter_mut().zip(grid.positions()) {
+                if (min.0..=max.0).contains(&x) && (min.1..=max.1).contains(&y) {
+                    *sample = pixels[(y - min.1) as usize * stride + (x - min.0) as usize];
+                }
             }
         }
         self.tab_changed = true;
@@ -76,6 +95,11 @@ impl Thumbnails {
         {
             let size = (grid.width, grid.height);
             update(ctx, &mut self.tab, "tab_thumb", size, &self.samples);
+            if let Some(grid) = self.backdrop_grid {
+                let size = (grid.width, grid.height);
+                let pixels = backdrop_pixels(size, &self.backdrop_samples);
+                update(ctx, &mut self.backdrop, "glass_backdrop", size, &pixels);
+            }
         }
         let changes = std::mem::take(&mut self.changed_layers);
         let count = document.layer_count();
@@ -126,4 +150,31 @@ fn update(
         Some(texture) => texture.set(image, TextureOptions::LINEAR),
         None => *texture = Some(ctx.load_texture(name, image, TextureOptions::LINEAR)),
     }
+}
+
+/// The image's samples over the checkerboard's average, blurred and a little
+/// more saturated, as glass shows them.
+fn backdrop_pixels((width, height): (u32, u32), samples: &[Pixel]) -> Vec<Pixel> {
+    let mut colors: Vec<[f32; 3]> = samples
+        .iter()
+        .map(|Pixel([r, g, b, a])| {
+            let alpha = f32::from(*a) / 255.0;
+            let over = |c: u8| f32::from(c) / 255.0 * alpha + BACKDROP_MATTE * (1.0 - alpha);
+            [over(*r), over(*g), over(*b)]
+        })
+        .collect();
+    glass::soften(
+        &mut colors,
+        width as usize,
+        height as usize,
+        1,
+        glass::BACKDROP_SATURATION,
+    );
+    colors
+        .into_iter()
+        .map(|[r, g, b]| {
+            let byte = |c: f32| (c * 255.0).round() as u8;
+            Pixel([byte(r), byte(g), byte(b), 255])
+        })
+        .collect()
 }

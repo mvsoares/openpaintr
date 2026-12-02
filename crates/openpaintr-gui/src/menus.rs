@@ -208,12 +208,18 @@ impl App {
             (Fullscreen, self.fullscreen),
             (Grid, self.tab().view.grid),
             (Rulers, self.tab().view.rulers),
+            (
+                ToggleHistory,
+                self.dock.open == Some(crate::panels::dock::DockMode::History),
+            ),
         ] {
             let hint = self.shortcuts.hint(command);
             if menu_check_item(ui, enabled, command.label(), &hint) {
                 self.execute_command(ui.ctx(), command);
             }
         }
+        // Opens the Layers panel and gives it the keyboard.
+        self.shortcut_item(ui, FocusLayers, true);
         ui.separator();
         for unit in [Unit::Pixels, Unit::Inches, Unit::Centimeters] {
             let selected = self.tab().view.unit == unit;

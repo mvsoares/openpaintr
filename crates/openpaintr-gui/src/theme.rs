@@ -1,7 +1,8 @@
-use eframe::egui::{self, Color32, CornerRadius, Frame, Margin, Shadow, Stroke, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, Frame, Margin, Painter, Rect, Stroke, Vec2};
 use serde::{Deserialize, Serialize};
 
-pub const CARD_GAP: i8 = 6;
+use super::glass::{self, Material};
+
 pub const CARD_CORNER_RADIUS: u8 = 8;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -44,8 +45,9 @@ impl Theme {
         let active_fg = self.pill_active_fg();
         let accent = self.accent();
 
+        let material = Material::of(self);
         visuals.panel_fill = panel;
-        visuals.window_fill = self.card_fill();
+        visuals.window_fill = material.fill(glass::CHROME_OPACITY);
         visuals.extreme_bg_color = match self {
             Self::Light => rgb(255, 255, 255),
             Self::Dark => rgb(18, 20, 29),
@@ -54,9 +56,10 @@ impl Theme {
             Self::Light => rgb(238, 239, 249),
             Self::Dark => rgb(36, 39, 54),
         };
-        visuals.window_stroke = Stroke::new(1.0_f32, border);
-        visuals.window_corner_radius = CornerRadius::same(CARD_CORNER_RADIUS);
-        visuals.menu_corner_radius = CornerRadius::same(2);
+        visuals.window_stroke = Stroke::new(1.0_f32, material.border);
+        visuals.window_corner_radius = CornerRadius::same(glass::DIALOG_RADIUS);
+        visuals.window_shadow = material.shadow;
+        visuals.menu_corner_radius = CornerRadius::same(glass::MENU_RADIUS);
         visuals.override_text_color = Some(fg);
         visuals.selection.bg_fill = active;
         visuals.selection.stroke = Stroke::new(1.0_f32, accent);
@@ -82,7 +85,7 @@ impl Theme {
             set_widget_state(state, bg, stroke, Some(text_fg), Some(5));
         }
 
-        visuals.popup_shadow = self.shadow(3, 8, [28, 90]);
+        visuals.popup_shadow = material.shadow;
 
         style.visuals = visuals;
         ctx.set_style(style);
@@ -107,16 +110,8 @@ impl Theme {
 
     pub fn menu_popup_style(style: &mut egui::Style) {
         let dark = style.visuals.dark_mode;
-        let bg = if dark {
-            rgb(37, 39, 57)
-        } else {
-            rgb(255, 255, 255)
-        };
-        let border = if dark {
-            rgb(62, 66, 94)
-        } else {
-            rgb(212, 213, 234)
-        };
+        let theme = if dark { Self::Dark } else { Self::Light };
+        let material = Material::of(theme);
         let hover = if dark {
             rgb(62, 58, 102)
         } else {
@@ -124,45 +119,62 @@ impl Theme {
         };
         style.spacing.button_padding = Vec2::new(10.0, 4.0);
         style.spacing.item_spacing = Vec2::new(6.0, 2.0);
-        style.visuals.menu_corner_radius = CornerRadius::same(2);
-        style.visuals.window_corner_radius = CornerRadius::same(2);
-        style.visuals.window_fill = bg;
-        style.visuals.window_stroke = Stroke::new(1.0_f32, border);
-        style_menu_widgets(&mut style.visuals.widgets, hover, hover, 2);
+        style.visuals.menu_corner_radius = CornerRadius::same(glass::MENU_RADIUS);
+        style.visuals.window_corner_radius = CornerRadius::same(glass::MENU_RADIUS);
+        style.visuals.window_fill = material.fill(glass::CHROME_OPACITY);
+        style.visuals.window_stroke = Stroke::new(1.0_f32, material.border);
+        style.visuals.popup_shadow = material.shadow;
+        style_menu_widgets(&mut style.visuals.widgets, hover, hover, 6);
     }
 
     pub fn workspace(self) -> Color32 {
         match self {
-            Self::Light => rgb(245, 246, 252),
-            Self::Dark => rgb(23, 25, 36),
+            Self::Light => rgb(232, 232, 243),
+            Self::Dark => rgb(17, 16, 30),
         }
     }
 
-    pub fn menubar_fill(self) -> Color32 {
-        match self {
-            Self::Light => rgb(235, 236, 248),
-            Self::Dark => rgb(28, 30, 44),
+    /// The window's background: a deep, slightly tinted gradient that the
+    /// glass bars and panels float over, never a flat gray.
+    pub fn paint_workspace(self, painter: &Painter, rect: Rect, radius: f32) {
+        let (top_left, top_right, bottom_right, bottom_left) = match self {
+            Self::Light => (
+                rgb(238, 236, 250),
+                rgb(228, 232, 246),
+                rgb(222, 224, 240),
+                rgb(232, 226, 246),
+            ),
+            Self::Dark => (
+                rgb(27, 22, 52),
+                rgb(17, 18, 36),
+                rgb(12, 12, 24),
+                rgb(22, 16, 42),
+            ),
+        };
+        let outline = glass::Silhouette::rect(rect, radius).outline();
+        let mix = |a: Color32, b: Color32, t: f32| {
+            let channel = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t) as u8;
+            rgb(
+                channel(a.r(), b.r()),
+                channel(a.g(), b.g()),
+                channel(a.b(), b.b()),
+            )
+        };
+        let mut mesh = egui::Mesh::default();
+        for &pos in &outline {
+            let u = ((pos.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+            let v = ((pos.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0);
+            let color = mix(
+                mix(top_left, top_right, u),
+                mix(bottom_left, bottom_right, u),
+                v,
+            );
+            mesh.colored_vertex(pos, color);
         }
-    }
-
-    /// Downward drop shadow; `alpha` holds the black alpha for [light, dark].
-    fn shadow(self, offset_y: i8, blur: u8, alpha: [u8; 2]) -> Shadow {
-        Shadow {
-            offset: [0, offset_y],
-            blur,
-            spread: 0,
-            color: Color32::from_black_alpha(match self {
-                Self::Light => alpha[0],
-                Self::Dark => alpha[1],
-            }),
+        for [a, b, c] in glass::triangulate(&outline) {
+            mesh.add_triangle(a, b, c);
         }
-    }
-
-    pub fn toolbar_fill(self) -> Color32 {
-        match self {
-            Self::Light => rgb(241, 242, 250),
-            Self::Dark => rgb(32, 34, 49),
-        }
+        painter.add(mesh);
     }
 
     pub fn status_fill(self) -> Color32 {
@@ -205,13 +217,6 @@ impl Theme {
         match self {
             Self::Light => rgb(255, 255, 255),
             Self::Dark => rgb(34, 37, 52),
-        }
-    }
-
-    pub fn card_header_fill(self) -> Color32 {
-        match self {
-            Self::Light => rgb(236, 236, 249),
-            Self::Dark => rgb(43, 46, 66),
         }
     }
 
@@ -274,41 +279,35 @@ impl Theme {
             .inner_margin(margin)
     }
 
-    pub fn styled_card(
+    /// A card drawn on a glass panel: a header with `title` and, at its
+    /// right, `header_right`, a faint divider, and `body`.
+    pub fn glass_card(
         self,
         ui: &mut egui::Ui,
         title: &str,
         header_right: impl FnOnce(&mut egui::Ui),
         body: impl FnOnce(&mut egui::Ui),
     ) -> egui::Response {
-        let radius = CornerRadius::same(CARD_CORNER_RADIUS);
         let card_width = ui.available_width();
-        let inner_width = (card_width - 2.0).max(0.0);
         Frame::new()
-            .fill(self.card_fill())
-            .stroke(Stroke::new(1.0_f32, self.border_color()))
-            .corner_radius(radius)
-            .shadow(self.shadow(1, 4, [10, 45]))
             .show(ui, |ui| {
-                ui.set_min_width(inner_width);
-                ui.set_max_width(inner_width);
+                ui.set_min_width(card_width);
+                ui.set_max_width(card_width);
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 Frame::new()
-                    .fill(self.card_header_fill())
-                    .corner_radius(CornerRadius {
-                        nw: CARD_CORNER_RADIUS - 1,
-                        ne: CARD_CORNER_RADIUS - 1,
-                        sw: 0,
-                        se: 0,
+                    .inner_margin(Margin {
+                        left: 8,
+                        right: 2,
+                        top: 4,
+                        bottom: 6,
                     })
-                    .inner_margin(Margin::symmetric(10, 5))
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.horizontal(|ui| {
                             ui.label(
                                 egui::RichText::new(title)
                                     .strong()
-                                    .size(12.5)
+                                    .size(13.5)
                                     .color(self.text_primary()),
                             );
                             ui.with_layout(
@@ -322,12 +321,14 @@ impl Theme {
                     .0;
                 ui.painter().line_segment(
                     [line.left_center(), line.right_center()],
-                    Stroke::new(1.0_f32, self.border_color()),
+                    Stroke::new(1.0_f32, Material::of(self).border),
                 );
-                Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = Vec2::splat(6.0);
-                    body(ui);
-                });
+                Frame::new()
+                    .inner_margin(Margin::symmetric(4, 8))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+                        body(ui);
+                    });
             })
             .response
     }

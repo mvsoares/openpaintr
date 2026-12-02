@@ -198,7 +198,11 @@ impl App {
             RenameLayer | PanelRename => self.start_layer_rename(),
             PanelMenu => self.layer_card.open_menu = true,
             PanelRelease => self.release_layers_card(ctx),
-            FocusLayers => self.focus_layers_card(ctx),
+            FocusLayers => {
+                self.dock.show(crate::panels::dock::DockMode::Layers);
+                self.focus_layers_card(ctx);
+            }
+            ToggleHistory => self.toggle_history_panel(),
             MoveLayerTop | MoveLayerUp | MoveLayerDown | MoveLayerBottom | PanelMoveTop
             | PanelMoveUp | PanelMoveDown | PanelMoveBottom => {
                 self.run_layer_op(|ed| {

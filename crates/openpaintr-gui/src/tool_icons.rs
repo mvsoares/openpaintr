@@ -6,7 +6,7 @@ use eframe::egui::{
 
 use super::{Tool, icon_atlas::Icon, selection::Shape, shortcuts::Command, theme::Theme};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionIcon {
     NewDoc,
     OpenFolder,
@@ -30,7 +30,6 @@ pub enum ActionIcon {
     LayerGeometry,
     ChevronUp,
     ChevronDown,
-    ChevronRight,
     Swap,
     ZoomOut,
     ZoomIn,
@@ -41,6 +40,19 @@ pub enum ActionIcon {
     MaximizeWindow,
     RestoreWindow,
     CloseWindow,
+    /// Stacked sheets: the Layers panel.
+    Layers,
+    /// A clock with a turning arrow: the History panel.
+    History,
+    /// A pushpin: keeps a panel open.
+    Pin,
+    Crop,
+    Cut,
+    Paste,
+    /// A four-pointed star: an effect.
+    Sparkle,
+    /// A ringed dot: an action without its own icon.
+    Generic,
 }
 
 pub fn paint_logo(ui: &mut egui::Ui) {
@@ -308,6 +320,9 @@ impl ActionIcon {
             Self::ZoomOut => Icon::ZoomOut,
             Self::ZoomIn => Icon::ZoomIn,
             Self::Move => Icon::Move,
+            Self::Crop => Icon::Crop,
+            Self::Cut => Icon::Cut,
+            Self::Paste => Icon::Paste,
             _ => return None,
         })
     }
@@ -356,7 +371,42 @@ pub fn command_image(ui: &egui::Ui, command: Command) -> Option<egui::Image<'sta
     icon.image(ui, 16.0)
 }
 
-fn paint_action_icon(painter: &Painter, rect: Rect, color: Color32, icon: ActionIcon) {
+/// Paints `icon` in `rect`, as an icon button would.
+pub fn paint_icon(
+    painter: &Painter,
+    rect: Rect,
+    theme: Theme,
+    icon: ActionIcon,
+    enabled: bool,
+    active: bool,
+) {
+    if let Some(atlas) = icon.atlas() {
+        let size = rect.width().min(rect.height()).clamp(10.0, 24.0) - 3.0;
+        atlas.paint(
+            painter,
+            Rect::from_center_size(rect.center(), vec2(size, size)),
+            theme == Theme::Dark,
+            enabled,
+        );
+    } else {
+        let color = if !enabled {
+            theme.text_muted().gamma_multiply(0.45)
+        } else if active {
+            theme.pill_active_fg()
+        } else {
+            theme.text_primary()
+        };
+        paint_action_icon(painter, rect, color, icon);
+    }
+}
+
+/// Paints the symbol of `tool` in `rect`.
+pub fn paint_tool(painter: &Painter, rect: Rect, theme: Theme, enabled: bool, tool: Tool) {
+    paint_tool_symbol(painter, rect, theme, enabled, tool);
+}
+
+/// Paints one of the drawn icons, those without a picture in the atlas.
+pub fn paint_action_icon(painter: &Painter, rect: Rect, color: Color32, icon: ActionIcon) {
     let c = rect.center();
     let stroke = Stroke::new(1.5_f32, color);
     let thin = Stroke::new(1.3_f32, color);
@@ -423,10 +473,6 @@ fn paint_action_icon(painter: &Painter, rect: Rect, color: Color32, icon: Action
             painter.line_segment([c + vec2(-4.0, -2.0), c + vec2(0.0, 2.2)], thin);
             painter.line_segment([c + vec2(0.0, 2.2), c + vec2(4.0, -2.0)], thin);
         }
-        ActionIcon::ChevronRight => {
-            painter.line_segment([c + vec2(-2.0, -4.0), c + vec2(2.2, 0.0)], thin);
-            painter.line_segment([c + vec2(2.2, 0.0), c + vec2(-2.0, 4.0)], thin);
-        }
         ActionIcon::Sun => {
             painter.circle_stroke(c, 3.0, thin);
             for spoke in 0..8 {
@@ -474,6 +520,70 @@ fn paint_action_icon(painter: &Painter, rect: Rect, color: Color32, icon: Action
         ActionIcon::CloseWindow => {
             painter.line_segment([c + vec2(-4.5, -4.5), c + vec2(4.5, 4.5)], thin);
             painter.line_segment([c + vec2(4.5, -4.5), c + vec2(-4.5, 4.5)], thin);
+        }
+        ActionIcon::Layers => {
+            let sheet = |dy: f32| {
+                vec![
+                    c + vec2(0.0, -4.5 + dy),
+                    c + vec2(7.0, -1.0 + dy),
+                    c + vec2(0.0, 2.5 + dy),
+                    c + vec2(-7.0, -1.0 + dy),
+                ]
+            };
+            painter.add(PaintShape::closed_line(sheet(-1.5), thin));
+            for dy in [2.0, 5.0] {
+                painter.add(PaintShape::line(
+                    vec![
+                        c + vec2(-7.0, -1.0 + dy),
+                        c + vec2(0.0, 2.5 + dy),
+                        c + vec2(7.0, -1.0 + dy),
+                    ],
+                    thin,
+                ));
+            }
+        }
+        ActionIcon::History => {
+            // Most of a circle, from the left round to the top left, with
+            // the arrow's head at its start.
+            let points: Vec<egui::Pos2> = (0..=20)
+                .map(|step| {
+                    let angle = (200.0 - 290.0 * step as f32 / 20.0).to_radians();
+                    c + 6.5 * vec2(angle.cos(), -angle.sin())
+                })
+                .collect();
+            let start = points[0];
+            painter.add(PaintShape::line(points, thin));
+            painter.line_segment([start, start + vec2(-0.5, -3.2)], thin);
+            painter.line_segment([start, start + vec2(3.0, -0.8)], thin);
+            painter.line_segment([c, c + vec2(0.0, -3.6)], thin);
+            painter.line_segment([c, c + vec2(2.6, 1.8)], thin);
+        }
+        ActionIcon::Pin => {
+            let head = [
+                c + vec2(-3.5, -7.0),
+                c + vec2(3.5, -7.0),
+                c + vec2(2.5, -1.5),
+                c + vec2(5.0, 1.5),
+                c + vec2(-5.0, 1.5),
+                c + vec2(-2.5, -1.5),
+            ];
+            painter.add(PaintShape::closed_line(head.to_vec(), thin));
+            painter.line_segment([c + vec2(0.0, 1.5), c + vec2(0.0, 7.5)], thin);
+        }
+        ActionIcon::Sparkle => {
+            let (long, short) = (7.0, 2.0);
+            let points = (0..8)
+                .map(|step| {
+                    let angle = step as f32 * std::f32::consts::FRAC_PI_4;
+                    let radius = if step % 2 == 0 { long } else { short };
+                    c + radius * vec2(angle.cos(), angle.sin())
+                })
+                .collect();
+            painter.add(PaintShape::closed_line(points, thin));
+        }
+        ActionIcon::Generic => {
+            painter.circle_stroke(c, 6.0, thin);
+            painter.circle_filled(c, 2.2, color);
         }
         _ => unreachable!("icon has an atlas texture"),
     }

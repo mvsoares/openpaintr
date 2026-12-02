@@ -1,0 +1,617 @@
+//! The Liquid Glass material: translucent surfaces with a lit border, a soft
+//! shadow, a faint glow, and, over the image, a blurred copy of what lies
+//! behind them.
+//!
+//! A surface is a [`Silhouette`]: one rounded rectangle, or a content bar
+//! fused with the mode bar on its right into a single outline whose junctions
+//! curve inward.
+
+use eframe::egui::{self, Color32, Mesh, Painter, Pos2, Rect, Shadow, TextureId, Vec2, pos2, vec2};
+
+use super::theme::Theme;
+
+/// How opaque a panel over the image is.
+pub const PANEL_OPACITY: f32 = 0.80;
+/// How opaque the window's bars, menus, and dialogs are.
+pub const CHROME_OPACITY: f32 = 0.85;
+/// How much more saturated what shows through is.
+pub const BACKDROP_SATURATION: f32 = 1.3;
+/// The radius of dialogs.
+pub const DIALOG_RADIUS: u8 = 18;
+/// The radius of toolbars and panels.
+pub const BAR_RADIUS: u8 = 12;
+/// The radius of menus and other popups.
+pub const MENU_RADIUS: u8 = 12;
+
+/// Arc segments in each rounded corner.
+const CORNER_STEPS: usize = 8;
+/// Half the width of the antialiased fringe of an outline, in points.
+const FEATHER: f32 = 0.5;
+
+/// The colors of the material in a theme.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Material {
+    /// The tint, without its opacity.
+    pub tint: Color32,
+    pub border: Color32,
+    pub highlight: Color32,
+    pub shadow: Shadow,
+    pub glow: Shadow,
+}
+
+impl Material {
+    pub fn of(theme: Theme) -> Self {
+        match theme {
+            Theme::Dark => Self {
+                tint: Color32::from_rgb(30, 29, 48),
+                border: Color32::from_white_alpha(31),
+                highlight: Color32::from_white_alpha(46),
+                shadow: Shadow {
+                    offset: [0, 10],
+                    blur: 30,
+                    spread: 0,
+                    color: Color32::from_black_alpha(64),
+                },
+                glow: Shadow {
+                    offset: [0, 0],
+                    blur: 20,
+                    spread: 0,
+                    color: Color32::from_rgba_unmultiplied(120, 90, 255, 51),
+                },
+            },
+            Theme::Light => Self {
+                tint: Color32::from_rgb(250, 250, 255),
+                border: Color32::from_rgba_unmultiplied(40, 36, 90, 30),
+                highlight: Color32::from_white_alpha(200),
+                shadow: Shadow {
+                    offset: [0, 10],
+                    blur: 30,
+                    spread: 0,
+                    color: Color32::from_black_alpha(38),
+                },
+                glow: Shadow {
+                    offset: [0, 0],
+                    blur: 20,
+                    spread: 0,
+                    color: Color32::from_rgba_unmultiplied(120, 90, 255, 30),
+                },
+            },
+        }
+    }
+
+    /// The tint at `opacity`.
+    pub fn fill(self, opacity: f32) -> Color32 {
+        self.tint.gamma_multiply(opacity)
+    }
+
+    /// A frame of the material, for the window's bars, menus, and dialogs.
+    pub fn frame(self, radius: u8) -> egui::Frame {
+        egui::Frame::new()
+            .fill(self.fill(CHROME_OPACITY))
+            .stroke(egui::Stroke::new(1.0_f32, self.border))
+            .corner_radius(radius)
+            .shadow(self.shadow)
+    }
+}
+
+/// What shows blurred through a surface: a small, blurred copy of the image,
+/// and where the image is on screen.
+#[derive(Clone, Copy, Debug)]
+pub struct Backdrop {
+    pub texture: TextureId,
+    pub image: Rect,
+}
+
+/// The outline of a surface: a rounded `bar`, and, when it has width, a
+/// `content` rectangle against the bar's left side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Silhouette {
+    pub content: Rect,
+    pub bar: Rect,
+    pub radius: f32,
+    /// The radius of the inward curves where the content meets the bar.
+    pub fillet: f32,
+}
+
+impl Silhouette {
+    /// A single rounded rectangle.
+    pub fn rect(rect: Rect, radius: f32) -> Self {
+        Self {
+            content: Rect::from_min_size(rect.left_top(), Vec2::ZERO),
+            bar: rect,
+            radius,
+            fillet: 0.0,
+        }
+    }
+
+    pub fn bounds(&self) -> Rect {
+        if self.has_content() {
+            self.content.union(self.bar)
+        } else {
+            self.bar
+        }
+    }
+
+    fn has_content(&self) -> bool {
+        self.content.width() >= 1.0 && self.content.height() >= 1.0
+    }
+
+    /// The corners of the outline before rounding, clockwise on screen from
+    /// the top left.
+    fn corners(&self) -> Vec<Pos2> {
+        let b = self.bar;
+        if !self.has_content() {
+            return vec![
+                b.left_top(),
+                b.right_top(),
+                b.right_bottom(),
+                b.left_bottom(),
+            ];
+        }
+        let c = self.content;
+        let join = b.left();
+        let mut corners = vec![c.left_top()];
+        if (b.top() - c.top()).abs() < 0.5 {
+            corners.push(b.right_top());
+        } else {
+            corners.extend([pos2(join, c.top()), pos2(join, b.top()), b.right_top()]);
+        }
+        if (b.bottom() - c.bottom()).abs() < 0.5 {
+            corners.push(b.right_bottom());
+        } else {
+            corners.extend([
+                b.right_bottom(),
+                pos2(join, b.bottom()),
+                pos2(join, c.bottom()),
+            ]);
+        }
+        corners.push(c.left_bottom());
+        corners
+    }
+
+    /// The rounded outline, clockwise on screen.
+    pub fn outline(&self) -> Vec<Pos2> {
+        let corners = self.corners();
+        let n = corners.len();
+        let mut points = Vec::with_capacity(n * (CORNER_STEPS + 1));
+        for i in 0..n {
+            let (prev, v, next) = (corners[(i + n - 1) % n], corners[i], corners[(i + 1) % n]);
+            let (into, out) = (v - prev, next - v);
+            let (len_in, len_out) = (into.length(), out.length());
+            if len_in < f32::EPSILON || len_out < f32::EPSILON {
+                points.push(v);
+                continue;
+            }
+            let (d_in, d_out) = (into / len_in, out / len_out);
+            // Clockwise on screen, a right turn is convex.
+            let convex = d_in.x * d_out.y - d_in.y * d_out.x > 0.0;
+            let wanted = if convex { self.radius } else { self.fillet };
+            let radius = wanted.min(len_in * 0.5).min(len_out * 0.5).max(0.0);
+            if radius < 0.25 {
+                points.push(v);
+                continue;
+            }
+            let center = v - d_in * radius + d_out * radius;
+            let (from, to) = (v - d_in * radius - center, v + d_out * radius - center);
+            let start = from.y.atan2(from.x);
+            let mut sweep = to.y.atan2(to.x) - start;
+            if sweep > std::f32::consts::PI {
+                sweep -= std::f32::consts::TAU;
+            } else if sweep < -std::f32::consts::PI {
+                sweep += std::f32::consts::TAU;
+            }
+            for step in 0..=CORNER_STEPS {
+                let angle = start + sweep * step as f32 / CORNER_STEPS as f32;
+                points.push(center + radius * Vec2::angled(angle));
+            }
+        }
+        points.dedup_by(|a, b| a.distance(*b) < 0.01);
+        if points.len() > 1 && points[0].distance(points[points.len() - 1]) < 0.01 {
+            points.pop();
+        }
+        points
+    }
+
+    /// The pieces of the outline's own shadow: one per rectangle.
+    fn shadow_parts(&self) -> Vec<(Rect, f32)> {
+        let mut parts = vec![(self.bar, self.radius)];
+        if self.has_content() {
+            parts.push((self.content, self.radius));
+        }
+        parts
+    }
+}
+
+/// The outward normal at each point of a clockwise outline, scaled so that
+/// moving along it keeps the edges parallel.
+fn normals(points: &[Pos2]) -> Vec<Vec2> {
+    let n = points.len();
+    (0..n)
+        .map(|i| {
+            let (prev, p, next) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
+            // Clockwise on screen, the outside is on the left of each edge.
+            let edge_normal = |d: Vec2| vec2(d.y, -d.x).normalized();
+            let (a, b) = (edge_normal(p - prev), edge_normal(next - p));
+            let sum = a + b;
+            let len_sq = sum.length_sq();
+            if len_sq < 1e-6 {
+                a
+            } else {
+                // Lengthen the bisector so that the offset edges stay one
+                // unit from the originals, within reason.
+                let bisector = sum / len_sq.sqrt();
+                let cos = bisector.dot(a).max(0.3);
+                bisector / cos
+            }
+        })
+        .collect()
+}
+
+/// Triangles that fill a simple polygon, as index triples, by clipping ears.
+pub fn triangulate(points: &[Pos2]) -> Vec<[u32; 3]> {
+    let n = points.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let area: f32 = (0..n)
+        .map(|i| {
+            let (a, b) = (points[i], points[(i + 1) % n]);
+            a.x * b.y - b.x * a.y
+        })
+        .sum();
+    let orientation = area.signum();
+    let cross = |a: Pos2, b: Pos2, c: Pos2| (b - a).x * (c - a).y - (b - a).y * (c - a).x;
+    let mut remaining: Vec<usize> = (0..n).collect();
+    let mut triangles = Vec::with_capacity(n - 2);
+    let mut guard = 0;
+    while remaining.len() > 3 && guard < n * n {
+        guard += 1;
+        let m = remaining.len();
+        let ear = (0..m).find(|&i| {
+            let (ia, ib, ic) = (
+                remaining[(i + m - 1) % m],
+                remaining[i],
+                remaining[(i + 1) % m],
+            );
+            let (a, b, c) = (points[ia], points[ib], points[ic]);
+            if cross(a, b, c) * orientation <= 1e-6 {
+                return false;
+            }
+            !remaining.iter().any(|&j| {
+                if j == ia || j == ib || j == ic {
+                    return false;
+                }
+                let p = points[j];
+                let inside = |u: Pos2, v: Pos2| cross(u, v, p) * orientation >= 0.0;
+                inside(a, b) && inside(b, c) && inside(c, a)
+            })
+        });
+        // A degenerate outline still gets filled, if roughly.
+        let i = ear.unwrap_or(0);
+        let (ia, ib, ic) = (
+            remaining[(i + m - 1) % m],
+            remaining[i],
+            remaining[(i + 1) % m],
+        );
+        triangles.push([ia as u32, ib as u32, ic as u32]);
+        remaining.remove(i);
+    }
+    if remaining.len() == 3 {
+        triangles.push([
+            remaining[0] as u32,
+            remaining[1] as u32,
+            remaining[2] as u32,
+        ]);
+    }
+    triangles
+}
+
+/// The shapes of a surface of the material, fading with `opacity` from 0 to
+/// 1: those under what shows through it, and those over it.
+fn shapes(
+    silhouette: &Silhouette,
+    outline: &Outline,
+    theme: Theme,
+    fill_opacity: f32,
+    opacity: f32,
+) -> (Vec<egui::Shape>, Vec<egui::Shape>) {
+    let material = Material::of(theme);
+    let mut under = Vec::new();
+    for (rect, radius) in silhouette.shadow_parts() {
+        let radius = radius.round().clamp(0.0, 255.0) as u8;
+        for shadow in [material.glow, material.shadow] {
+            let shadow = Shadow {
+                color: shadow.color.gamma_multiply(opacity),
+                ..shadow
+            };
+            under.push(shadow.as_shape(rect, radius).into());
+        }
+    }
+    let Outline {
+        points,
+        normals,
+        inner,
+        triangles,
+    } = outline;
+
+    // The tint, with an antialiased fringe.
+    let fill = material.fill(fill_opacity * opacity);
+    let mut mesh = Mesh::default();
+    for &pos in inner {
+        mesh.colored_vertex(pos, fill);
+    }
+    for [a, b, c] in triangles {
+        mesh.add_triangle(*a, *b, *c);
+    }
+    let n = points.len() as u32;
+    for (&p, &normal) in points.iter().zip(normals) {
+        mesh.colored_vertex(p + normal * FEATHER, Color32::TRANSPARENT);
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        mesh.add_triangle(i, j, n + i);
+        mesh.add_triangle(j, n + j, n + i);
+    }
+
+    // The lit border, brightest at the top.
+    let bounds = silhouette.bounds();
+    let mut light = Mesh::default();
+    for (&p, &normal) in points.iter().zip(normals) {
+        let t = ((p.y - bounds.top()) / bounds.height().max(1.0)).clamp(0.0, 1.0);
+        let lit = lerp_color(material.highlight, material.border, t.sqrt());
+        let lit = lit.gamma_multiply(opacity);
+        light.colored_vertex(p - normal * 0.5, lit);
+        light.colored_vertex(p + normal * 0.5, lit);
+        light.colored_vertex(p - normal * 1.5, Color32::TRANSPARENT);
+        light.colored_vertex(p + normal * 1.5, Color32::TRANSPARENT);
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let (a, b) = (i * 4, j * 4);
+        // The solid band, then the fringes inside and outside it.
+        light.add_triangle(a, b, a + 1);
+        light.add_triangle(b, b + 1, a + 1);
+        light.add_triangle(a + 2, b + 2, a);
+        light.add_triangle(b + 2, b, a);
+        light.add_triangle(a + 1, b + 1, a + 3);
+        light.add_triangle(b + 1, b + 3, a + 3);
+    }
+    (under, vec![mesh.into(), light.into()])
+}
+
+/// An outline ready to paint.
+struct Outline {
+    points: Vec<Pos2>,
+    normals: Vec<Vec2>,
+    /// The points moved half the fringe inward.
+    inner: Vec<Pos2>,
+    triangles: Vec<[u32; 3]>,
+}
+
+impl Outline {
+    fn of(silhouette: &Silhouette) -> Option<Self> {
+        let points = silhouette.outline();
+        if points.len() < 3 {
+            return None;
+        }
+        let triangles = triangulate(&points);
+        let normals = normals(&points);
+        let inner = points
+            .iter()
+            .zip(&normals)
+            .map(|(&p, &n)| p - n * FEATHER)
+            .collect();
+        Some(Self {
+            points,
+            normals,
+            inner,
+            triangles,
+        })
+    }
+}
+
+/// Paints a surface of the material, fading with `opacity` from 0 to 1.
+pub fn paint(
+    painter: &Painter,
+    silhouette: &Silhouette,
+    theme: Theme,
+    fill_opacity: f32,
+    backdrop: Option<Backdrop>,
+    opacity: f32,
+) {
+    let opacity = opacity.clamp(0.0, 1.0);
+    let Some(outline) = Outline::of(silhouette).filter(|_| opacity > 0.0) else {
+        return;
+    };
+    let (under, over) = shapes(silhouette, &outline, theme, fill_opacity, opacity);
+    painter.extend(under);
+    // What lies behind, blurred, where the image is.
+    if let Some(backdrop) = backdrop
+        && backdrop.image.is_positive()
+    {
+        let clip = painter.clip_rect().intersect(backdrop.image);
+        if clip.is_positive() && clip.intersects(silhouette.bounds()) {
+            let mut mesh = Mesh::with_texture(backdrop.texture);
+            let color = Color32::WHITE.gamma_multiply(opacity);
+            for &pos in &outline.inner {
+                let uv = ((pos - backdrop.image.min) / backdrop.image.size()).to_pos2();
+                mesh.vertices.push(egui::epaint::Vertex { pos, uv, color });
+            }
+            for [a, b, c] in &outline.triangles {
+                mesh.add_triangle(*a, *b, *c);
+            }
+            painter.with_clip_rect(clip).add(mesh);
+        }
+    }
+    painter.extend(over);
+}
+
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let mix = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
+    Color32::from_rgba_premultiplied(
+        mix(a.r(), b.r()),
+        mix(a.g(), b.g()),
+        mix(a.b(), b.b()),
+        mix(a.a(), b.a()),
+    )
+}
+
+/// Shows `contents` on a floating panel of the material, with `margin` inside.
+pub fn show_panel<R>(
+    ui: &mut egui::Ui,
+    theme: Theme,
+    radius: u8,
+    margin: egui::Margin,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let where_to_paint = ui.painter().add(egui::Shape::Noop);
+    let inner = egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        contents(ui)
+    });
+    let silhouette = Silhouette::rect(inner.response.rect, f32::from(radius));
+    if let Some(outline) = Outline::of(&silhouette) {
+        let (mut under, over) = shapes(&silhouette, &outline, theme, CHROME_OPACITY, 1.0);
+        under.extend(over);
+        ui.painter().set(where_to_paint, egui::Shape::Vec(under));
+    }
+    inner
+}
+
+/// Blurs `pixels`, a `width` × `height` image, in place, with three box
+/// passes of `radius` in each direction, and raises their saturation by
+/// `saturation`. Interface-only: it smooths the backdrop of the glass.
+pub fn soften(
+    pixels: &mut [[f32; 3]],
+    width: usize,
+    height: usize,
+    radius: usize,
+    saturation: f32,
+) {
+    if width == 0 || height == 0 || pixels.len() != width * height {
+        return;
+    }
+    let mut scratch = vec![[0.0_f32; 3]; pixels.len()];
+    for _ in 0..3 {
+        box_pass(pixels, &mut scratch, width, height, radius, true);
+        box_pass(&scratch, pixels, width, height, radius, false);
+    }
+    for pixel in pixels.iter_mut() {
+        let luma = 0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2];
+        for channel in pixel.iter_mut() {
+            *channel = (luma + (*channel - luma) * saturation).clamp(0.0, 1.0);
+        }
+    }
+}
+
+fn box_pass(
+    src: &[[f32; 3]],
+    dst: &mut [[f32; 3]],
+    width: usize,
+    height: usize,
+    radius: usize,
+    horizontal: bool,
+) {
+    let (lines, length) = if horizontal {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    let index = |line: usize, at: usize| {
+        if horizontal {
+            line * width + at
+        } else {
+            at * width + line
+        }
+    };
+    for line in 0..lines {
+        for at in 0..length {
+            let from = at.saturating_sub(radius);
+            let to = (at + radius).min(length - 1);
+            let mut sum = [0.0_f32; 3];
+            for k in from..=to {
+                let p = src[index(line, k)];
+                sum[0] += p[0];
+                sum[1] += p[1];
+                sum[2] += p[2];
+            }
+            let count = (to - from + 1) as f32;
+            dst[index(line, at)] = [sum[0] / count, sum[1] / count, sum[2] / count];
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn area(points: &[Pos2]) -> f32 {
+        let n = points.len();
+        (0..n)
+            .map(|i| {
+                let (a, b) = (points[i], points[(i + 1) % n]);
+                a.x * b.y - b.x * a.y
+            })
+            .sum::<f32>()
+            .abs()
+            * 0.5
+    }
+
+    fn triangles_area(points: &[Pos2], triangles: &[[u32; 3]]) -> f32 {
+        triangles
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|i| points[i as usize]);
+                ((b - a).x * (c - a).y - (b - a).y * (c - a).x).abs() * 0.5
+            })
+            .sum()
+    }
+
+    #[test]
+    fn a_fused_outline_is_one_shape_with_inward_curves() {
+        let bar = Rect::from_min_size(pos2(200.0, 0.0), vec2(48.0, 90.0));
+        for content_height in [90.0, 200.0, 60.0] {
+            let silhouette = Silhouette {
+                content: Rect::from_min_size(pos2(148.0, 0.0), vec2(52.0, content_height)),
+                bar,
+                radius: 16.0,
+                fillet: 10.0,
+            };
+            let outline = silhouette.outline();
+            let triangles = triangulate(&outline);
+            let (outline_area, filled) = (area(&outline), triangles_area(&outline, &triangles));
+            assert!(
+                (outline_area - filled).abs() < 0.5,
+                "{content_height}: {outline_area} vs {filled}"
+            );
+            let bounds = silhouette.bounds();
+            assert!(outline.iter().all(|p| bounds.expand(0.01).contains(*p)));
+            // The rounded union is a little smaller than the two rectangles.
+            let boxes = 52.0 * content_height + 48.0 * 90.0;
+            assert!(outline_area < boxes && outline_area > boxes * 0.9);
+        }
+    }
+
+    #[test]
+    fn a_lone_bar_is_a_rounded_rectangle() {
+        let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(48.0, 80.0));
+        let outline = Silhouette::rect(rect, 12.0).outline();
+        let expected = 48.0 * 80.0 - (4.0 - std::f32::consts::PI) * 144.0;
+        assert!((area(&outline) - expected).abs() < 3.0);
+    }
+
+    #[test]
+    fn softening_keeps_flat_color_and_spreads_a_dot() {
+        let mut flat = vec![[0.25, 0.5, 0.75]; 16];
+        soften(&mut flat, 4, 4, 1, 1.0);
+        for pixel in flat {
+            for (got, want) in pixel.iter().zip([0.25, 0.5, 0.75]) {
+                assert!((got - want).abs() < 1e-5);
+            }
+        }
+        let mut dot = vec![[0.0; 3]; 25];
+        dot[12] = [1.0; 3];
+        soften(&mut dot, 5, 5, 1, 1.0);
+        assert!(dot[0][0] > 0.0 && dot[12][0] < 1.0);
+    }
+}

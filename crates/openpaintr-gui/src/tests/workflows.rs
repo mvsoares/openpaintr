@@ -96,6 +96,7 @@ fn language_switch_updates_an_open_document_and_keeps_its_history_and_layer_name
         .document
         .set_layer_name(1, "My saved layer")?;
     let shortcut = drv.app.shortcuts.hint(Command::Save);
+    drv.app.dock.show(DockMode::History);
     for locale in i18n::Locale::all() {
         drv.app.locale = locale;
         drv.ctx.set_fonts(i18n::fonts(locale));

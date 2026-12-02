@@ -86,6 +86,8 @@ impl App {
             egui::Stroke::new(1.0_f32, self.settings.theme.border_color()),
             egui::StrokeKind::Outside,
         );
+        self.dock.image = rect;
+        self.dock.area = canvas_clip;
         let painter = ui.painter_at(rect);
         let viewport = CanvasViewport { rect, zoom };
         paint_checker(&painter, &self.checker, rect, pixels / 16.0);
