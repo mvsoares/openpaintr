@@ -638,5 +638,14 @@
   "mouse.layer.mouse_rename": "Имя слоя · переименовать",
   "file-dialog-lost": "Диалог выбора файла открыт, но может быть скрыт за этим окном.",
   "file-dialog-cancel": "Отменить диалог",
-  "file-dialog-wait": "Продолжить ожидание"
+  "file-dialog-wait": "Продолжить ожидание",
+  "preferences": "Параметры",
+  "preferences-general": "Общие",
+  "preferences-appearance": "Оформление",
+  "preferences-canvas": "Холст",
+  "preferences-performance": "Производительность",
+  "preferences-shortcuts": "Сочетания клавиш",
+  "preferences-theme": "Тема",
+  "preferences-shortcuts-hint": "Сочетания клавиш и мыши настраиваются в отдельном окне.",
+  "preview": "Предпросмотр"
 }

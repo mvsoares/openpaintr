@@ -10,6 +10,7 @@ mod colors;
 mod command_bar;
 mod commands;
 mod credits;
+mod dialog_chrome;
 mod dialogs;
 mod file_actions;
 mod file_dialog;
@@ -24,6 +25,7 @@ mod mouse_shortcuts;
 mod operation_ui;
 mod panels;
 mod platform;
+mod preferences;
 mod preview;
 mod session;
 mod session_handles;
@@ -198,6 +200,7 @@ struct App {
     active_tab: usize,
     shortcuts: Shortcuts,
     shortcut_dialog: Option<ShortcutDialog>,
+    preferences: Option<preferences::Preferences>,
     /// Whether the Credits window is open.
     credits_open: bool,
     recent: RecentFiles,
@@ -266,6 +269,7 @@ impl App {
             active_tab: 0,
             shortcuts: Shortcuts::with_operations(OperationAction::from_registry(&operations)),
             shortcut_dialog: None,
+            preferences: None,
             credits_open: false,
             recent: RecentFiles::default(),
             clipboard: clipboard::Clipboard::new(),
@@ -524,6 +528,7 @@ impl App {
             || self.save_dialog.is_some()
             || self.layer_dialog.is_some()
             || self.shortcut_dialog.is_some()
+            || self.preferences.is_some()
             || self.credits_open
             || matches!(self.tab().session, Some(ActiveSession::Operation(_)))
     }
@@ -1051,6 +1056,7 @@ impl App {
         if self.credits_open {
             self.credits_open = credits::show(ctx);
         }
+        self.preferences_dialog(ctx);
         if let Some(mut dialog) = self.shortcut_dialog.take()
             && !self.shortcuts.settings(ctx, &mut dialog)
         {

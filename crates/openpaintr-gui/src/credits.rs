@@ -1,8 +1,9 @@
 //! The Credits window: what OpenPaintR is built from, and under which licenses.
 
 use eframe::egui;
-use eframe::egui::{Align, Layout, RichText};
+use eframe::egui::RichText;
 
+use super::dialog_chrome::{Button, Chrome};
 use super::dialogs::modal;
 use super::i18n::{self, text as tr};
 
@@ -155,8 +156,10 @@ fn license_links(ui: &mut egui::Ui, expression: &str) {
 pub(super) fn show(ctx: &egui::Context) -> bool {
     let response = modal(ctx, "credits").show(ctx, |ui| {
         let screen = ctx.content_rect();
-        ui.set_width((screen.width() - 80.0).clamp(300.0, 620.0));
-        ui.heading(tr("credits"));
+        let width = (screen.width() - 80.0).clamp(300.0, 620.0);
+        ui.set_width(width);
+        let chrome = Chrome::new(ui, "credits", width);
+        let close = chrome.header(ui, tr("credits"));
         ui.label(i18n::format(
             "credits-version",
             &[&env!("CARGO_PKG_VERSION")],
@@ -168,11 +171,9 @@ pub(super) fn show(ctx: &egui::Context) -> bool {
             .max_height((screen.height() - 220.0).max(120.0))
             .auto_shrink([false, true])
             .show(ui, body);
-        ui.separator();
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.button(tr("credits-close")).clicked()
-        })
-        .inner
+        let clicked = chrome.footer(ui, |_| {}, &[Button::primary(tr("credits-close"))]);
+        chrome.end(ui);
+        close || clicked.is_some()
     });
     !(response.inner || response.should_close())
 }

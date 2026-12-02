@@ -638,5 +638,14 @@
   "mouse.layer.mouse_rename": "レイヤー名 · 名前を変更",
   "file-dialog-lost": "ファイルダイアログが開いていますが、このウィンドウの後ろに隠れている可能性があります。",
   "file-dialog-cancel": "ダイアログをキャンセル",
-  "file-dialog-wait": "待ち続ける"
+  "file-dialog-wait": "待ち続ける",
+  "preferences": "環境設定",
+  "preferences-general": "一般",
+  "preferences-appearance": "外観",
+  "preferences-canvas": "キャンバス",
+  "preferences-performance": "パフォーマンス",
+  "preferences-shortcuts": "ショートカット",
+  "preferences-theme": "テーマ",
+  "preferences-shortcuts-hint": "キーボードとマウスのショートカットは専用のウィンドウで編集します。",
+  "preview": "プレビュー"
 }

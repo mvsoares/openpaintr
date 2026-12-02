@@ -219,6 +219,10 @@ impl Locale {
     }
 
     pub fn save(self) -> io::Result<()> {
+        // Tests change the language without touching the person's choice.
+        if cfg!(test) {
+            return Ok(());
+        }
         self.save_at(&Self::settings_path()?)
     }
 

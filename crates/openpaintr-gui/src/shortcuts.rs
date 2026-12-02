@@ -1,3 +1,4 @@
+use super::dialog_chrome::{Button, Chrome};
 use super::i18n::text as tr;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -207,6 +208,7 @@ actions! {
     SwapColors: "color.swap", "toggle-colors", ["X"], ["X"];
     ResetColors: "color.reset", "reset-colors", [], ["D"];
     RepeatOperation: "effects.repeat", "repeat-operation", ["Ctrl+F"], ["Ctrl+Alt+F"];
+    Preferences: "settings.preferences", "preferences", [], ["Ctrl+K"];
     Settings: "settings.shortcuts", "configure-shortcuts", ["Alt+X"], ["Ctrl+Alt+Shift+K"];
     About: "help.about", "about", [], [];
 }
@@ -1042,8 +1044,10 @@ impl Shortcuts {
 
     pub fn settings(&mut self, ctx: &egui::Context, dialog: &mut ShortcutDialog) -> bool {
         let response = modal(ctx, "configure_shortcuts").show(ctx, |ui| {
-            ui.set_width((ctx.content_rect().width() - 36.0).clamp(320.0, 560.0));
-            ui.heading(tr("shortcuts"));
+            let width = (ctx.content_rect().width() - 36.0).clamp(320.0, 560.0);
+            ui.set_width(width);
+            let chrome = Chrome::new(ui, "configure_shortcuts", width);
+            let close = chrome.header(ui, tr("shortcuts"));
             if let Some(path) = &self.path {
                 ui.weak(path.display().to_string());
             }
@@ -1146,13 +1150,16 @@ impl Shortcuts {
                     super::i18n::display(problem).into_owned(),
                 );
             }
-            ui.horizontal(|ui| {
-                (
-                    ui.button(tr("save-profiles")).clicked(),
-                    ui.button(tr("cancel")).clicked(),
-                )
-            })
-            .inner
+            let clicked = chrome.footer(
+                ui,
+                |_| {},
+                &[
+                    Button::new(tr("cancel")),
+                    Button::primary(tr("save-profiles")),
+                ],
+            );
+            chrome.end(ui);
+            (clicked == Some(1), close || clicked == Some(0))
         });
         if response.inner.0 {
             match self.save_draft(dialog.draft.clone()) {

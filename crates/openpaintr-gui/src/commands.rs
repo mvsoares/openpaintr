@@ -241,6 +241,12 @@ impl App {
             RepeatOperation => self.repeat_operation(),
             SwapColors => self.palette.swap(),
             ResetColors => self.palette.reset(),
+            Preferences => {
+                self.preferences = Some(super::preferences::Preferences::new(
+                    self.settings,
+                    self.locale,
+                ));
+            }
             Settings => self.shortcut_dialog = Some(self.shortcuts.dialog()),
             About => self.credits_open = true,
         }

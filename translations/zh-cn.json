@@ -638,5 +638,14 @@
   "mouse.layer.mouse_rename": "图层名称 · 重命名",
   "file-dialog-lost": "文件对话框已打开，但可能被隐藏在此窗口后面。",
   "file-dialog-cancel": "取消对话框",
-  "file-dialog-wait": "继续等待"
+  "file-dialog-wait": "继续等待",
+  "preferences": "首选项",
+  "preferences-general": "常规",
+  "preferences-appearance": "外观",
+  "preferences-canvas": "画布",
+  "preferences-performance": "性能",
+  "preferences-shortcuts": "快捷键",
+  "preferences-theme": "主题",
+  "preferences-shortcuts-hint": "键盘和鼠标快捷键在单独的窗口中编辑。",
+  "preview": "预览"
 }

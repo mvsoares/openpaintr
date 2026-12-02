@@ -638,5 +638,14 @@
   "mouse.layer.mouse_rename": "Nom du calque · renommer",
   "file-dialog-lost": "Une boîte de dialogue de fichier est ouverte, mais elle est peut-être cachée derrière cette fenêtre.",
   "file-dialog-cancel": "Annuler la boîte de dialogue",
-  "file-dialog-wait": "Continuer à attendre"
+  "file-dialog-wait": "Continuer à attendre",
+  "preferences": "Préférences",
+  "preferences-general": "Général",
+  "preferences-appearance": "Apparence",
+  "preferences-canvas": "Canevas",
+  "preferences-performance": "Performances",
+  "preferences-shortcuts": "Raccourcis",
+  "preferences-theme": "Thème",
+  "preferences-shortcuts-hint": "Les raccourcis clavier et souris se modifient dans leur propre fenêtre.",
+  "preview": "Aperçu"
 }

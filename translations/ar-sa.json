@@ -638,5 +638,14 @@
   "mouse.layer.mouse_rename": "اسم الطبقة · إعادة التسمية",
   "file-dialog-lost": "نافذة اختيار الملفات مفتوحة، لكنها قد تكون مخفية خلف هذه النافذة.",
   "file-dialog-cancel": "إلغاء النافذة",
-  "file-dialog-wait": "متابعة الانتظار"
+  "file-dialog-wait": "متابعة الانتظار",
+  "preferences": "التفضيلات",
+  "preferences-general": "عام",
+  "preferences-appearance": "المظهر",
+  "preferences-canvas": "اللوحة",
+  "preferences-performance": "الأداء",
+  "preferences-shortcuts": "الاختصارات",
+  "preferences-theme": "السمة",
+  "preferences-shortcuts-hint": "تُحرَّر اختصارات لوحة المفاتيح والفأرة في نافذة خاصة بها.",
+  "preview": "معاينة"
 }

@@ -28,6 +28,10 @@ impl GlobalSettings {
     }
 
     pub fn save(&self) -> io::Result<()> {
+        // Tests change settings without touching the person's own.
+        if cfg!(test) {
+            return Ok(());
+        }
         self.save_at(&Self::settings_path()?)
     }
 

@@ -638,5 +638,14 @@
   "mouse.layer.mouse_rename": "Nome del livello · rinomina",
   "file-dialog-lost": "Una finestra di dialogo dei file è aperta, ma potrebbe essere nascosta dietro questa finestra.",
   "file-dialog-cancel": "Annulla la finestra di dialogo",
-  "file-dialog-wait": "Continua ad attendere"
+  "file-dialog-wait": "Continua ad attendere",
+  "preferences": "Preferenze",
+  "preferences-general": "Generale",
+  "preferences-appearance": "Aspetto",
+  "preferences-canvas": "Tela",
+  "preferences-performance": "Prestazioni",
+  "preferences-shortcuts": "Scorciatoie",
+  "preferences-theme": "Tema",
+  "preferences-shortcuts-hint": "Le scorciatoie da tastiera e mouse si modificano in una finestra apposita.",
+  "preview": "Anteprima"
 }

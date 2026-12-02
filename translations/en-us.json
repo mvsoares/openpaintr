@@ -638,5 +638,14 @@
   "mouse.layer.mouse_rename": "Layer name · rename",
   "file-dialog-lost": "A file dialog is open, but it may be hidden behind this window.",
   "file-dialog-cancel": "Cancel the dialog",
-  "file-dialog-wait": "Keep waiting"
+  "file-dialog-wait": "Keep waiting",
+  "preferences": "Preferences",
+  "preferences-general": "General",
+  "preferences-appearance": "Appearance",
+  "preferences-canvas": "Canvas",
+  "preferences-performance": "Performance",
+  "preferences-shortcuts": "Shortcuts",
+  "preferences-theme": "Theme",
+  "preferences-shortcuts-hint": "Keyboard and mouse shortcuts are edited in their own window.",
+  "preview": "Preview"
 }

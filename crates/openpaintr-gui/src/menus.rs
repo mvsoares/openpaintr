@@ -1,10 +1,7 @@
-use super::app_settings::{AaMode, TextStyle};
-use super::dialogs::format_bytes;
 use super::file_actions::display_name;
 use super::history_budget::HistoryMemory;
 use super::i18n::text as tr;
 use super::shortcuts::Command;
-use super::text_tool::FontCatalog;
 use super::theme::Theme;
 use super::view::Unit;
 use super::workspace::Action;
@@ -78,12 +75,15 @@ impl App {
     pub(super) fn menu_bar(&mut self, ui: &mut egui::Ui) {
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             let previous = self.settings.theme;
-            let close = window_chrome::controls(ui, &mut self.settings.theme, self.fullscreen);
+            let requests = window_chrome::controls(ui, &mut self.settings.theme, self.fullscreen);
             if self.settings.theme != previous {
                 self.save_settings();
             }
-            if close {
+            if requests.close {
                 self.request(ui.ctx(), Action::Close);
+            }
+            if requests.preferences {
+                self.execute_command(ui.ctx(), Command::Preferences);
             }
             ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
                 let menus_width = ui.available_width() - 24.0;
@@ -113,100 +113,9 @@ impl App {
                         .color(self.settings.theme.text_primary())
                         .size(13.5),
                 );
-                ui.add_space(8.0);
+                window_chrome::divider(ui, self.settings.theme);
                 ui.menu_button(tr("file"), |ui| self.file_menu(ui));
                 self.phase2_menus(ui);
-                ui.menu_button(tr("settings"), |ui| {
-                    self.shortcut_item(ui, Command::Settings, true);
-                    ui.menu_button(i18n::text("language"), |ui| {
-                        for locale in i18n::Locale::all() {
-                            if ui
-                                .selectable_label(self.locale == locale, locale.name())
-                                .clicked()
-                            {
-                                if self.locale.prefers_simplified_chinese()
-                                    != locale.prefers_simplified_chinese()
-                                {
-                                    ui.ctx().set_fonts(i18n::fonts(locale));
-                                    self.font_catalog = FontCatalog::preferring(
-                                        locale.prefers_simplified_chinese(),
-                                    );
-                                }
-                                self.locale = locale;
-                                self.notice = None;
-                                let error = locale.with(|| {
-                                    locale
-                                        .save()
-                                        .err()
-                                        .map(|error| i18n::format("language-save-error", &[&error]))
-                                });
-                                if let Some(message) = error {
-                                    self.show_error(message);
-                                }
-                                ui.close();
-                                ui.ctx().request_repaint();
-                            }
-                        }
-                    });
-                    ui.menu_button(tr("antialiasing"), |ui| {
-                        for mode in AaMode::ALL {
-                            if ui
-                                .selectable_label(
-                                    self.settings.antialiasing == mode,
-                                    tr(mode.label_key()),
-                                )
-                                .clicked()
-                            {
-                                if self.settings.antialiasing != mode {
-                                    self.settings.antialiasing = mode;
-                                    self.save_settings();
-                                    self.tab_mut().editor.mark_full_refresh();
-                                }
-                                ui.close();
-                                ui.ctx().request_repaint();
-                            }
-                        }
-                    });
-                    ui.menu_button(tr("history-memory"), |ui| {
-                        for choice in HistoryMemory::ALL {
-                            let label = choice.fixed_size().map_or_else(
-                                || {
-                                    let size = format_bytes(choice.budget().limit);
-                                    i18n::format("history-memory-auto", &[&size])
-                                },
-                                str::to_owned,
-                            );
-                            let chosen = self.settings.history_memory == choice;
-                            if ui.selectable_label(chosen, label).clicked() {
-                                if !chosen {
-                                    self.set_history_memory(choice);
-                                    self.save_settings();
-                                }
-                                ui.close();
-                                ui.ctx().request_repaint();
-                            }
-                        }
-                    });
-                    ui.menu_button(tr("text-style"), |ui| {
-                        for style in TextStyle::ALL {
-                            if ui
-                                .selectable_label(
-                                    self.settings.text_style == style,
-                                    tr(style.label_key()),
-                                )
-                                .clicked()
-                            {
-                                if self.settings.text_style != style {
-                                    self.settings.text_style = style;
-                                    self.save_settings();
-                                    self.tab_mut().editor.mark_full_refresh();
-                                }
-                                ui.close();
-                                ui.ctx().request_repaint();
-                            }
-                        }
-                    });
-                });
                 ui.menu_button(tr("help"), |ui| {
                     self.shortcut_item(ui, Command::About, true);
                 });

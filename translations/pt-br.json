@@ -638,5 +638,14 @@
   "mouse.layer.mouse_rename": "Nome da camada · renomear",
   "file-dialog-lost": "Há um diálogo de arquivo aberto, mas ele pode estar escondido atrás desta janela.",
   "file-dialog-cancel": "Cancelar o diálogo",
-  "file-dialog-wait": "Continuar esperando"
+  "file-dialog-wait": "Continuar esperando",
+  "preferences": "Preferências",
+  "preferences-general": "Geral",
+  "preferences-appearance": "Aparência",
+  "preferences-canvas": "Tela",
+  "preferences-performance": "Desempenho",
+  "preferences-shortcuts": "Atalhos",
+  "preferences-theme": "Tema",
+  "preferences-shortcuts-hint": "Os atalhos de teclado e mouse são editados em uma janela própria.",
+  "preview": "Pré-visualizar"
 }

@@ -678,8 +678,9 @@ fn an_operation_dialog_moves_with_its_title() {
     let output = driver.step();
     let title = text_rects(&output, tr("levels"))[0];
     let ok = text_rects(&output, tr("ok"))[0];
-    let to = title.center() + vec2(-200.0, 80.0);
-    driver.drag(title.center(), to);
+    // From the empty part of the header, beside the title.
+    let from = title.right_center() + vec2(30.0, 0.0);
+    super::driver::drag_slowly(&mut driver, from, from + vec2(-200.0, 80.0));
     driver.step();
     let output = driver.step();
     let moved = text_rects(&output, tr("ok"))[0];
@@ -693,4 +694,67 @@ fn an_operation_dialog_moves_with_its_title() {
         Some(ActiveSession::Operation(_))
     ));
     assert!(!driver.app.tab().editor.has_edits());
+}
+
+/// The layer's pixels as the canvas shows them while the session is open.
+fn shown(driver: &mut TestDriver) -> Vec<Pixel> {
+    let size = driver.app.tab().editor.document.dimensions();
+    let Some(ActiveSession::Operation(session)) = &driver.app.tab().session else {
+        panic!("no operation session");
+    };
+    session
+        .region(size, ((0, 0), (size.0 - 1, size.1 - 1)))
+        .expect("region")
+}
+
+#[test]
+fn preview_switches_between_the_result_and_the_layer_as_it_was() {
+    let mut driver = driver();
+    let before = driver
+        .app
+        .tab()
+        .editor
+        .active_pixels()
+        .expect("layer")
+        .to_vec();
+    driver.send_key(egui::Key::T, ctrl_alt_shift());
+    wait_for_preview(&mut driver);
+    let result = shown(&mut driver);
+    assert_ne!(result, before);
+    click_text(&mut driver, tr("preview"));
+    driver.step();
+    assert_eq!(shown(&mut driver), before);
+    click_text(&mut driver, tr("preview"));
+    driver.step();
+    assert_eq!(shown(&mut driver), result);
+    // OK applies the result whether or not it is shown.
+    click_text(&mut driver, tr("preview"));
+    click_text(&mut driver, tr("ok"));
+    driver.step();
+    assert_eq!(
+        driver.app.tab().editor.active_pixels().expect("layer"),
+        result.as_slice()
+    );
+}
+
+#[test]
+fn a_number_shows_its_label_and_value_on_one_row_above_its_slider() {
+    let mut driver = driver();
+    driver.send_key(egui::Key::T, ctrl_alt_shift());
+    driver.step();
+    let output = driver.step();
+    let label = *text_rects(&output, "test-amount")
+        .first()
+        .expect("the label is shown");
+    let value = *text_rects(&output, "0.50")
+        .first()
+        .expect("the value is shown");
+    assert!(
+        (label.center().y - value.center().y).abs() < 4.0,
+        "{label:?} {value:?}"
+    );
+    assert!(
+        value.left() > label.right() + 100.0,
+        "the value is at the right"
+    );
 }

@@ -17,7 +17,8 @@ use openpaintr_core::{CancelToken, Pixel};
 
 use super::{
     App,
-    dialogs::{escaped, modal_over_preview, movable_title},
+    dialog_chrome::{Button, Chrome},
+    dialogs::{escaped, modal_over_preview},
     i18n::{self, text as tr},
     levels_dialog::LevelsState,
     operations::{
@@ -53,6 +54,9 @@ pub struct OperationSession {
     pub error: Option<String>,
     /// The state of the Levels dialog, where the entry opens it.
     levels: Option<LevelsState>,
+    /// Whether the picture shows the result; otherwise it shows the layer as
+    /// it was, for comparison.
+    pub preview: bool,
 }
 
 impl OperationSession {
@@ -77,6 +81,7 @@ impl OperationSession {
             running: None,
             pending: false,
             error: None,
+            preview: true,
         }
     }
 
@@ -93,8 +98,8 @@ impl OperationSession {
     /// the first render arrives.
     pub fn region(&self, size: Point, region: Bounds) -> io::Result<Vec<Pixel>> {
         let layer = match &self.rendered {
-            Some((_, pixels)) => pixels.as_slice(),
-            None => &self.source,
+            Some((_, pixels)) if self.preview => pixels.as_slice(),
+            _ => &self.source,
         };
         crop(layer, size, region)
     }
@@ -210,6 +215,8 @@ impl Drop for OperationSession {
 enum DialogResponse {
     None,
     Changed,
+    /// The picture switched between the result and the layer as it was.
+    Redraw,
     Commit,
     Cancel,
 }
@@ -435,6 +442,10 @@ impl App {
         match response {
             DialogResponse::None => {}
             DialogResponse::Changed => session.start_render(ctx),
+            DialogResponse::Redraw => {
+                self.tab_mut().editor.mark_full_refresh();
+                ctx.request_repaint();
+            }
             DialogResponse::Commit => {
                 if let Some(ActiveSession::Operation(session)) = self.tab_mut().session.take() {
                     self.commit_operation(session);
@@ -452,8 +463,8 @@ impl App {
 fn operation_dialog(ctx: &egui::Context, session: &mut OperationSession) -> DialogResponse {
     let schema = session.operation.schema().clone();
     let response = modal_over_preview(ctx, "operation_dialog").show(ctx, |ui| {
-        ui.set_min_width(320.0);
-        movable_title(ui, "operation_dialog", tr(session.label_key()));
+        let chrome = Chrome::new(ui, "operation_dialog", 340.0);
+        let close = chrome.header(ui, tr(session.label_key()));
         let mut changed = match &mut session.levels {
             Some(levels) => levels.ui(ui, &mut session.params),
             None => schema_ui(ui, &schema, &mut session.params),
@@ -461,33 +472,49 @@ fn operation_dialog(ctx: &egui::Context, session: &mut OperationSession) -> Dial
         if let Some(error) = &session.error {
             ui.colored_label(ui.visuals().error_fg_color, error.as_str());
         }
-        ui.horizontal(|ui| {
-            if let Some(levels) = &session.levels
-                && ui.button(tr("levels-auto")).clicked()
-            {
-                levels.auto(&mut session.params);
-                changed = true;
-            }
-            let reset = ui.button(tr("reset")).clicked();
-            if reset {
-                session.params = schema.defaults();
-            }
-            let ok = ui.button(tr("ok")).clicked();
-            let cancel = ui.button(tr("cancel")).clicked();
-            if session.rendering() {
-                ui.spinner();
-            }
-            (changed || reset, ok, cancel)
-        })
-        .inner
+        let rendering = session.rendering();
+        let mut redraw = false;
+        let clicked = chrome.footer(
+            ui,
+            |ui| {
+                redraw = ui.checkbox(&mut session.preview, tr("preview")).changed();
+                if let Some(levels) = &session.levels
+                    && ui.button(tr("levels-auto")).clicked()
+                {
+                    levels.auto(&mut session.params);
+                    changed = true;
+                }
+                if rendering {
+                    ui.spinner();
+                }
+            },
+            &[
+                Button::new(tr("reset")),
+                Button::new(tr("cancel")),
+                Button::primary(tr("ok")),
+            ],
+        );
+        chrome.end(ui);
+        let reset = clicked == Some(0);
+        if reset {
+            session.params = schema.defaults();
+        }
+        (
+            changed || reset,
+            clicked == Some(2),
+            close || clicked == Some(1),
+            redraw,
+        )
     });
-    let (changed, ok, cancel) = response.inner;
+    let (changed, ok, cancel, redraw) = response.inner;
     if ok {
         DialogResponse::Commit
     } else if cancel || escaped(&response) {
         DialogResponse::Cancel
     } else if changed {
         DialogResponse::Changed
+    } else if redraw {
+        DialogResponse::Redraw
     } else {
         DialogResponse::None
     }
@@ -566,33 +593,108 @@ pub(super) fn link(children: &[UiNode], before: &ParamBag, params: &mut ParamBag
     }
 }
 
+/// The width of a number control's row: its label and value, then its slider.
+const NUMBER_ROW_WIDTH: f32 = 300.0;
+
+/// A number control as a row with its label at the left and its value and a
+/// button that restores the default at the right, above a slider as wide as
+/// the row; `None` for other controls, or whether the value changed.
+fn number_row(
+    ui: &mut egui::Ui,
+    control: &ControlSpec,
+    value: &mut ParamValue,
+    default: ParamValue,
+) -> Option<bool> {
+    let before = *value;
+    let label = tr(&control.label_key);
+    let row = |ui: &mut egui::Ui, add_value: &mut dyn FnMut(&mut egui::Ui)| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(NUMBER_ROW_WIDTH, ui.spacing().interact_size.y),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.label(egui::RichText::new(label).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add_value);
+            },
+        );
+    };
+    let slider_width = |ui: &mut egui::Ui| ui.spacing_mut().slider_width = NUMBER_ROW_WIDTH;
+    match (&control.kind, &mut *value) {
+        (
+            ControlKind::Float {
+                min, max, decimals, ..
+            },
+            ParamValue::Float(number),
+        ) => {
+            let decimals = usize::from(*decimals);
+            let default = match default {
+                ParamValue::Float(default) => default,
+                _ => *number,
+            };
+            row(ui, &mut |ui| {
+                reset_button(ui, number, default);
+                ui.add(
+                    egui::DragValue::new(number)
+                        .range(*min..=*max)
+                        .fixed_decimals(decimals)
+                        .speed(f64::from(*max - *min) / 300.0),
+                );
+            });
+            slider_width(ui);
+            ui.add(
+                egui::Slider::new(number, *min..=*max)
+                    .show_value(false)
+                    .clamping(egui::SliderClamping::Always),
+            );
+        }
+        (ControlKind::Int { min, max, .. }, ParamValue::Int(number)) => {
+            let default = match default {
+                ParamValue::Int(default) => default,
+                _ => *number,
+            };
+            row(ui, &mut |ui| {
+                reset_button(ui, number, default);
+                ui.add(egui::DragValue::new(number).range(*min..=*max));
+            });
+            slider_width(ui);
+            ui.add(
+                egui::Slider::new(number, *min..=*max)
+                    .show_value(false)
+                    .clamping(egui::SliderClamping::Always),
+            );
+        }
+        _ => return None,
+    }
+    Some(before != *value)
+}
+
+/// A button that restores `number` to `default`.
+fn reset_button<T: Copy + PartialEq>(ui: &mut egui::Ui, number: &mut T, default: T) {
+    if ui
+        .add_enabled(*number != default, egui::Button::new(tr("reset-glyph")))
+        .on_hover_text(tr("reset-to-default"))
+        .clicked()
+    {
+        *number = default;
+    }
+}
+
 /// One control with its label above it and a button that restores its default.
 fn control_ui(ui: &mut egui::Ui, control: &ControlSpec, params: &mut ParamBag) -> bool {
     let default = control.kind.default_value();
     let mut value = params.get(&control.key).unwrap_or(default);
     let before = value;
+    if let Some(changed) = number_row(ui, control, &mut value, default) {
+        if !changed {
+            return false;
+        }
+        params.set(control.key.clone(), value);
+        return true;
+    }
     if !control.label_key.is_empty() && !matches!(control.kind, ControlKind::Checkbox { .. }) {
         ui.label(tr(&control.label_key));
     }
     ui.horizontal(|ui| {
         match (&control.kind, &mut value) {
-            (
-                ControlKind::Float {
-                    min, max, decimals, ..
-                },
-                ParamValue::Float(number),
-            ) => {
-                ui.add(
-                    egui::Slider::new(number, *min..=*max)
-                        .fixed_decimals(usize::from(*decimals))
-                        .clamping(egui::SliderClamping::Always),
-                );
-            }
-            (ControlKind::Int { min, max, .. }, ParamValue::Int(number)) => {
-                ui.add(
-                    egui::Slider::new(number, *min..=*max).clamping(egui::SliderClamping::Always),
-                );
-            }
             (ControlKind::Checkbox { .. }, ParamValue::Bool(checked)) => {
                 ui.checkbox(checked, tr(&control.label_key));
             }

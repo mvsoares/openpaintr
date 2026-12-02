@@ -228,10 +228,11 @@ fn save_dialogs_show_the_same_controls() -> io::Result<()> {
                 .iter()
                 .position(|(_, _, text)| text.contains(name))
                 .expect("dialog");
-            let (top, left) = (found[title].0 - 40, found[title].1 - 4);
+            // The title sits higher above the path since dialogs have a header.
+            let (top, left) = (found[title].0 - 60, found[title].1 - 4);
             let dialog: Vec<_> = found
                 .iter()
-                .filter(|(y, x, _)| *y >= top && *y < top + 330 && *x >= left && *x < left + 480)
+                .filter(|(y, x, _)| *y >= top && *y < top + 380 && *x >= left && *x < left + 480)
                 .map(|(_, _, text)| text.as_str())
                 .collect();
             results.push_str(&format!(
@@ -276,9 +277,10 @@ new as pdn: Some((\"new.pdn\", false))\n\
 with.dot as pdn: None\n\
 ";
 
+// Since the shared dialog footer, Cancel comes before the main button, Save.
 const DIALOGS: &str = "\
-a.pdn confirm=false: Save options (.pdn) | a.pdn | Dimensions: 24 × 16 px | Layers: 2 | Estimated size: 3.3 KiB | Layer compression (DEFLATE) | 1 | Level | Save | Cancel\n\
-a.pdn confirm=true: Save options (.pdn) | a.pdn | Dimensions: 24 × 16 px | Layers: 2 | Estimated size: 3.3 KiB | Layer compression (DEFLATE) | 1 | Level | The destination file already exists. Confirm replacement. | Save | Cancel\n\
-a.png confirm=false: Export options (.png) | a.png | Dimensions: 24 × 16 px | Estimated size: 128 B | 32-bit RGBA (with transparency) | Color depth | Balanced | PNG compression | The visible layers will be merged into one. | Save | Cancel\n\
-a.png confirm=true: Export options (.png) | a.png | Dimensions: 24 × 16 px | Estimated size: 128 B | 32-bit RGBA (with transparency) | Color depth | Balanced | PNG compression | The visible layers will be merged into one. | The destination file already exists. Confirm replacement. | Save | Cancel\n\
+a.pdn confirm=false: Save options (.pdn) | a.pdn | Dimensions: 24 × 16 px | Layers: 2 | Estimated size: 3.3 KiB | Layer compression (DEFLATE) | 1 | Level | Cancel | Save\n\
+a.pdn confirm=true: Save options (.pdn) | a.pdn | Dimensions: 24 × 16 px | Layers: 2 | Estimated size: 3.3 KiB | Layer compression (DEFLATE) | 1 | Level | The destination file already exists. Confirm replacement. | Cancel | Save\n\
+a.png confirm=false: Export options (.png) | a.png | Dimensions: 24 × 16 px | Estimated size: 128 B | 32-bit RGBA (with transparency) | Color depth | Balanced | PNG compression | The visible layers will be merged into one. | Cancel | Save\n\
+a.png confirm=true: Export options (.png) | a.png | Dimensions: 24 × 16 px | Estimated size: 128 B | 32-bit RGBA (with transparency) | Color depth | Balanced | PNG compression | The visible layers will be merged into one. | The destination file already exists. Confirm replacement. | Cancel | Save\n\
 ";

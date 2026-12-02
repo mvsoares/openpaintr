@@ -360,6 +360,9 @@
             "color.reset": {
               "$ref": "#/$defs/combinações"
             },
+            "settings.preferences": {
+              "$ref": "#/$defs/combinações"
+            },
             "settings.shortcuts": {
               "$ref": "#/$defs/combinações"
             },

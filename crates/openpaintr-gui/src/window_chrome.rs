@@ -45,8 +45,10 @@ fn caption_button(
     label: &str,
     selected: Option<bool>,
 ) -> bool {
+    // The theme pill's margin and border take 2 px on each side, and the
+    // title bar keeps its height of 26 px.
     let size = if selected.is_some() {
-        vec2(26.0, 26.0)
+        vec2(26.0, 22.0)
     } else {
         vec2(32.0, 26.0)
     };
@@ -68,15 +70,37 @@ fn caption_button(
     response.clicked()
 }
 
-pub fn controls(ui: &mut egui::Ui, theme: &mut Theme, fullscreen: bool) -> bool {
-    let maximized = is_maximized(ui.ctx());
-    let close = caption_button(
-        ui,
-        *theme,
-        ActionIcon::CloseWindow,
-        tr("window-close"),
-        None,
+/// What the person asked for in the title bar's right side.
+#[derive(Default)]
+pub struct Requests {
+    pub close: bool,
+    pub preferences: bool,
+}
+
+/// A short vertical line between groups of the title bar.
+pub fn divider(ui: &mut egui::Ui, theme: Theme) {
+    let (rect, _) = ui.allocate_exact_size(vec2(9.0, 18.0), Sense::hover());
+    ui.painter().vline(
+        rect.center().x,
+        rect.y_range(),
+        Stroke::new(1.0_f32, theme.border_color()),
     );
+}
+
+/// The title bar's right side, drawn right to left: the window's buttons, a
+/// divider, the theme as a sun and moon pill, and the preferences gear.
+pub fn controls(ui: &mut egui::Ui, theme: &mut Theme, fullscreen: bool) -> Requests {
+    let maximized = is_maximized(ui.ctx());
+    let mut requests = Requests {
+        close: caption_button(
+            ui,
+            *theme,
+            ActionIcon::CloseWindow,
+            tr("window-close"),
+            None,
+        ),
+        ..Requests::default()
+    };
     let (size_icon, size_label) = if fullscreen || maximized {
         (ActionIcon::RestoreWindow, "window-restore")
     } else {
@@ -101,21 +125,31 @@ pub fn controls(ui: &mut egui::Ui, theme: &mut Theme, fullscreen: bool) -> bool 
         ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(true));
     }
 
-    ui.add_space(4.0);
+    divider(ui, *theme);
     let previous = *theme;
-    for (mode, icon, label) in [
-        (Theme::Dark, ActionIcon::Moon, "dark"),
-        (Theme::Light, ActionIcon::Sun, "light"),
-    ] {
-        if caption_button(ui, previous, icon, tr(label), Some(previous == mode)) {
-            *theme = mode;
-        }
-    }
+    egui::Frame::new()
+        .fill(previous.card_fill())
+        .stroke(Stroke::new(1.0_f32, previous.border_color()))
+        .corner_radius(CornerRadius::same(14))
+        .inner_margin(egui::Margin::same(1))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (mode, icon, label) in [
+                (Theme::Dark, ActionIcon::Moon, "dark"),
+                (Theme::Light, ActionIcon::Sun, "light"),
+            ] {
+                if caption_button(ui, previous, icon, tr(label), Some(previous == mode)) {
+                    *theme = mode;
+                }
+            }
+        });
     if previous != *theme {
         theme.apply(ui.ctx());
         ui.ctx().request_repaint();
     }
-    close
+    ui.add_space(2.0);
+    requests.preferences = caption_button(ui, *theme, ActionIcon::Gear, tr("preferences"), None);
+    requests
 }
 
 pub fn drag_space(ui: &mut egui::Ui, fullscreen: bool) {

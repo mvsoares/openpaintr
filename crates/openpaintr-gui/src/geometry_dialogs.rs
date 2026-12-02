@@ -1,5 +1,6 @@
 //! Cropping, and the dialogs that resize the image or the canvas.
 
+use super::dialog_chrome::{Button, Chrome};
 use super::dialogs::modal;
 use super::geometry::{Resampling, anchor_offset, constrained_size};
 use super::i18n::text as tr;
@@ -96,11 +97,15 @@ impl App {
         if let Some(mut dialog) = self.size_dialog.take() {
             let limit = max_canvas_side(ctx);
             let response = modal(ctx, "dimensions").show(ctx, |ui| {
-                ui.heading(if dialog.kind == SizeKind::Resize {
-                    tr("resize")
-                } else {
-                    tr("canvas-size")
-                });
+                let chrome = Chrome::new(ui, "dimensions", 320.0);
+                let close = chrome.header(
+                    ui,
+                    if dialog.kind == SizeKind::Resize {
+                        tr("resize")
+                    } else {
+                        tr("canvas-size")
+                    },
+                );
                 ui.horizontal(|ui| {
                     let (w, h) = dimension_inputs(
                         ui,
@@ -141,13 +146,13 @@ impl App {
                         });
                     }
                 }
-                ui.horizontal(|ui| {
-                    (
-                        ui.button(tr("apply")).clicked(),
-                        ui.button(tr("cancel")).clicked(),
-                    )
-                })
-                .inner
+                let clicked = chrome.footer(
+                    ui,
+                    |_| {},
+                    &[Button::new(tr("cancel")), Button::primary(tr("apply"))],
+                );
+                chrome.end(ui);
+                (clicked == Some(1), close || clicked == Some(0))
             });
             if response.inner.0 {
                 let selected = self.tab().editor.selected;

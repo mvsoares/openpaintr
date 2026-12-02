@@ -8,6 +8,7 @@
 //! not give it back.
 
 use super::App;
+use super::dialog_chrome::{Button, Chrome};
 use super::dialogs::modal;
 use super::file_actions::SaveAim;
 use super::i18n::text as tr;
@@ -188,13 +189,21 @@ impl App {
         }
         let mut cancel = false;
         modal(ctx, "file-dialog-lost").show(ctx, |ui| {
+            let chrome = Chrome::new(ui, "file-dialog-lost", 360.0);
             ui.label(tr("file-dialog-lost"));
-            ui.horizontal(|ui| {
-                cancel = ui.button(tr("file-dialog-cancel")).clicked();
-                if ui.button(tr("file-dialog-wait")).clicked() {
-                    pending.lost = false;
-                }
-            });
+            let clicked = chrome.footer(
+                ui,
+                |_| {},
+                &[
+                    Button::new(tr("file-dialog-cancel")),
+                    Button::primary(tr("file-dialog-wait")),
+                ],
+            );
+            chrome.end(ui);
+            cancel = clicked == Some(0);
+            if clicked == Some(1) {
+                pending.lost = false;
+            }
         });
         if cancel {
             // The dialog's answer, if it ever comes, finds nobody to hear it.

@@ -1,3 +1,4 @@
+use super::dialog_chrome::{Button, Chrome};
 use super::file_actions::SaveAim;
 use super::file_actions::new_document;
 use super::i18n::text as tr;
@@ -29,7 +30,7 @@ const LEGACY_RECENT_FILE: &str = "recentes.json";
 const MAX_RECENT: usize = 10;
 
 pub(super) fn modal(ctx: &egui::Context, id: &str) -> egui::Modal {
-    let modal = egui::Modal::new(egui::Id::new(id));
+    let modal = movable(ctx, id);
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
     let radius = window_chrome::corner_radius(ctx, fullscreen);
     // Keep the shaded area inside the rounded window while retaining the modal's input blocker.
@@ -42,43 +43,38 @@ pub(super) fn modal(ctx: &egui::Context, id: &str) -> egui::Modal {
 }
 
 /// A modal dialog that leaves what is behind it as it is, for dialogs whose
-/// preview the picture shows, as Paint.NET's adjustments and effects do. It
-/// sits where its title was dragged, so that it can uncover any part of the
-/// picture; see [`movable_title`].
+/// preview the picture shows, as Paint.NET's adjustments and effects do.
 pub(super) fn modal_over_preview(ctx: &egui::Context, id: &str) -> egui::Modal {
+    unshaded(movable(ctx, id), ctx)
+}
+
+/// The modal dialog `id`, where its header was dragged to; see [`drag`].
+fn movable(ctx: &egui::Context, id: &str) -> egui::Modal {
     let id = egui::Id::new(id);
     let offset = ctx
         .data(|data| data.get_temp::<egui::Vec2>(offset_id(id)))
         .unwrap_or_default();
     let area = egui::Modal::default_area(id).anchor(egui::Align2::CENTER_CENTER, offset);
-    unshaded(egui::Modal::new(id).area(area), ctx)
+    egui::Modal::new(id).area(area)
 }
 
-/// Where a movable dialog sits, as an offset from the window's center.
+/// Where a dialog sits, as an offset from the window's center.
 fn offset_id(id: egui::Id) -> egui::Id {
     id.with("offset")
 }
 
-/// The heading of the dialog `id` from [`modal_over_preview`]: dragging it
-/// moves the dialog, which stays within the window.
-pub(super) fn movable_title(ui: &mut egui::Ui, id: &str, title: &str) {
-    let response = ui
-        .add(egui::Label::new(egui::RichText::new(title).heading()).sense(egui::Sense::drag()))
-        .on_hover_cursor(egui::CursorIcon::Grab);
-    if response.dragged() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-    }
-    let delta = response.drag_delta();
+/// Moves the dialog `id` by `delta`, keeping it within the window.
+pub(super) fn drag(ctx: &egui::Context, id: &str, delta: egui::Vec2) {
     if delta == egui::Vec2::ZERO {
         return;
     }
     let id = offset_id(egui::Id::new(id));
-    let limit = ui.ctx().content_rect().size() / 2.0;
-    ui.ctx().data_mut(|data| {
+    let limit = ctx.content_rect().size() / 2.0;
+    ctx.data_mut(|data| {
         let offset = data.get_temp_mut_or_default::<egui::Vec2>(id);
         *offset = (*offset + delta).clamp(-limit, limit);
     });
-    ui.ctx().request_repaint();
+    ctx.request_repaint();
 }
 
 /// Whether the person left the dialog with Escape. Unlike egui's
@@ -357,7 +353,9 @@ impl SaveOptionsDialog {
         let document = self.snapshot.clone();
         let mut changed = false;
         let response = modal(ctx, "save_options").show(ctx, |ui| {
-            ui.set_width((ctx.content_rect().width() - 40.0).clamp(320.0, 480.0));
+            let width = (ctx.content_rect().width() - 40.0).clamp(320.0, 480.0);
+            ui.set_width(width);
+            let chrome = Chrome::new(ui, "save_options", width);
             let format = self.format.codec.format();
             let key = if self.for_document {
                 "save-format-title"
@@ -365,9 +363,8 @@ impl SaveOptionsDialog {
                 "export-format-title"
             };
             let extension = format.extensions.first().copied().unwrap_or_default();
-            ui.heading(super::i18n::format(key, &[&extension]));
+            let close = chrome.header(ui, &super::i18n::format(key, &[&extension]));
             ui.weak(self.path.display().to_string());
-            ui.separator();
 
             let (w, h) = document
                 .as_ref()
@@ -416,17 +413,17 @@ impl SaveOptionsDialog {
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
-            ui.horizontal(|ui| {
-                let save = ui
-                    .add_enabled(
-                        self.error.is_none() && self.overwrite_confirmed,
-                        egui::Button::new(tr("save")),
-                    )
-                    .clicked();
-                let cancel = ui.button(tr("cancel")).clicked();
-                (save, cancel)
-            })
-            .inner
+            let clicked = chrome.footer(
+                ui,
+                |_| {},
+                &[
+                    Button::new(tr("cancel")),
+                    Button::primary(tr("save"))
+                        .enabled(self.error.is_none() && self.overwrite_confirmed),
+                ],
+            );
+            chrome.end(ui);
+            (clicked == Some(1), close || clicked == Some(0))
         });
 
         if changed {
@@ -483,9 +480,10 @@ impl LayerPropertiesDialog {
     pub fn show(&mut self, ctx: &egui::Context) -> LayerDialogAction {
         let mut live_changed = false;
         let response = modal(ctx, "layer_properties").show(ctx, |ui| {
-            ui.set_width((ctx.content_rect().width() - 40.0).clamp(280.0, 380.0));
-            ui.heading(tr("layer-properties"));
-            ui.separator();
+            let width = (ctx.content_rect().width() - 40.0).clamp(280.0, 380.0);
+            ui.set_width(width);
+            let chrome = Chrome::new(ui, "layer_properties", width);
+            let close = chrome.header(ui, tr("layer-properties"));
             ui.horizontal(|ui| {
                 ui.label(tr("name"));
                 if ui.text_edit_singleline(&mut self.draft.name).changed() {
@@ -509,8 +507,13 @@ impl LayerPropertiesDialog {
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
-            ui.horizontal(|ui| (ui.button("OK").clicked(), ui.button(tr("cancel")).clicked()))
-                .inner
+            let clicked = chrome.footer(
+                ui,
+                |_| {},
+                &[Button::new(tr("cancel")), Button::primary(tr("ok"))],
+            );
+            chrome.end(ui);
+            (clicked == Some(1), close || clicked == Some(0))
         });
         let (ok, cancel) = response.inner;
         if ok {
@@ -573,21 +576,29 @@ impl App {
             let doc_name = self.tabs[tab_index].title();
             let needs_document = pending.needs_document;
             let response = modal(ctx, "discard").show(ctx, |ui| {
-                ui.heading(i18n::format("save-changes", &[&doc_name]));
+                let chrome = Chrome::new(ui, "discard", 360.0);
+                let close = chrome.header(ui, &i18n::format("save-changes", &[&doc_name]));
                 let save = if needs_document {
                     ui.label(tr("close-not-kept"));
                     tr("save-as-document")
                 } else {
                     tr("save-continue")
                 };
-                ui.horizontal(|ui| {
-                    (
-                        ui.button(save).clicked(),
-                        ui.button(tr("discard-continue")).clicked(),
-                        ui.button(tr("cancel")).clicked(),
-                    )
-                })
-                .inner
+                let clicked = chrome.footer(
+                    ui,
+                    |_| {},
+                    &[
+                        Button::primary(save),
+                        Button::new(tr("discard-continue")),
+                        Button::new(tr("cancel")),
+                    ],
+                );
+                chrome.end(ui);
+                (
+                    clicked == Some(0),
+                    clicked == Some(1),
+                    close || clicked == Some(2),
+                )
             });
             let (save, discard, cancel) = response.inner;
             if discard {
@@ -682,17 +693,18 @@ impl App {
         if let Some((mut width, mut height)) = self.new_size {
             let limit = max_canvas_side(ctx);
             let response = modal(ctx, "new").show(ctx, |ui| {
-                ui.heading(tr("new-image"));
+                let chrome = Chrome::new(ui, "new", 320.0);
+                let close = chrome.header(ui, tr("new-image"));
                 ui.horizontal(|ui| {
                     dimension_inputs(ui, &mut width, &mut height, limit, true);
                 });
-                ui.horizontal(|ui| {
-                    (
-                        ui.button(tr("create")).clicked(),
-                        ui.button(tr("cancel")).clicked(),
-                    )
-                })
-                .inner
+                let clicked = chrome.footer(
+                    ui,
+                    |_| {},
+                    &[Button::new(tr("cancel")), Button::primary(tr("create"))],
+                );
+                chrome.end(ui);
+                (clicked == Some(1), close || clicked == Some(0))
             });
             if response.inner.0 {
                 match new_document(width, height) {

@@ -179,6 +179,14 @@ impl Theme {
         }
     }
 
+    /// The fill of a dialog's main button, under white text.
+    pub fn primary_fill(self) -> Color32 {
+        match self {
+            Self::Light => rgb(103, 75, 195),
+            Self::Dark => rgb(112, 84, 230),
+        }
+    }
+
     pub fn error(self) -> Color32 {
         match self {
             Self::Light => rgb(180, 35, 45),

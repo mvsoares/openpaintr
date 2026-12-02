@@ -638,5 +638,14 @@
   "mouse.layer.mouse_rename": "Nombre de la capa · cambiar nombre",
   "file-dialog-lost": "Hay un diálogo de archivos abierto, pero puede estar oculto detrás de esta ventana.",
   "file-dialog-cancel": "Cancelar el diálogo",
-  "file-dialog-wait": "Seguir esperando"
+  "file-dialog-wait": "Seguir esperando",
+  "preferences": "Preferencias",
+  "preferences-general": "General",
+  "preferences-appearance": "Apariencia",
+  "preferences-canvas": "Lienzo",
+  "preferences-performance": "Rendimiento",
+  "preferences-shortcuts": "Atajos",
+  "preferences-theme": "Tema",
+  "preferences-shortcuts-hint": "Los atajos de teclado y ratón se editan en su propia ventana.",
+  "preview": "Vista previa"
 }

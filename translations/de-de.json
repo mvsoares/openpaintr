@@ -638,5 +638,14 @@
   "mouse.layer.mouse_rename": "Ebenenname · umbenennen",
   "file-dialog-lost": "Ein Dateidialog ist geöffnet, könnte aber hinter diesem Fenster verborgen sein.",
   "file-dialog-cancel": "Dialog abbrechen",
-  "file-dialog-wait": "Weiter warten"
+  "file-dialog-wait": "Weiter warten",
+  "preferences": "Einstellungen",
+  "preferences-general": "Allgemein",
+  "preferences-appearance": "Darstellung",
+  "preferences-canvas": "Leinwand",
+  "preferences-performance": "Leistung",
+  "preferences-shortcuts": "Tastenkürzel",
+  "preferences-theme": "Design",
+  "preferences-shortcuts-hint": "Tastatur- und Mauskürzel werden in einem eigenen Fenster bearbeitet.",
+  "preview": "Vorschau"
 }
