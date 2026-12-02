@@ -259,6 +259,8 @@ struct App {
     palette: ColorPalette,
     colors_open: bool,
     history_open: bool,
+    inspector_open: bool,
+    tool_rail_open: bool,
     tool: Tool,
     last_paint_tool: Tool,
     tool_size_popup: bool,
@@ -322,6 +324,8 @@ impl App {
             palette: ColorPalette::new(DEFAULT_PRIMARY, DEFAULT_SECONDARY),
             colors_open: false,
             history_open: true,
+            inspector_open: true,
+            tool_rail_open: true,
             tool: Tool::Brush,
             last_paint_tool: Tool::Brush,
             tool_size_popup: false,
@@ -1044,8 +1048,9 @@ impl App {
                 });
             });
 
+        let tool_rail_width = if self.tool_rail_open { 78.0 } else { 30.0 };
         egui::SidePanel::left("tool_rail")
-            .exact_width(78.0)
+            .exact_width(tool_rail_width)
             .show_separator_line(false)
             .frame(workspace_frame.inner_margin(egui::Margin {
                 left: CARD_GAP,
@@ -1053,10 +1058,33 @@ impl App {
                 top: CARD_GAP,
                 bottom: CARD_GAP,
             }))
-            .show(ctx, |ui| self.tool_rail(ui));
+            .show(ctx, |ui| {
+                if self.tool_rail_open {
+                    self.tool_rail(ui);
+                } else {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(4.0);
+                        if tool_icons::icon_button(
+                            ui,
+                            self.settings.theme,
+                            tool_icons::ActionIcon::ChevronRight,
+                            true,
+                            false,
+                            vec2(22.0, 22.0),
+                            tr("expand-tools-panel"),
+                        )
+                        .clicked()
+                        {
+                            self.tool_rail_open = true;
+                            ui.ctx().request_repaint();
+                        }
+                    });
+                }
+            });
 
+        let inspector_width = if self.inspector_open { 246.0 } else { 30.0 };
         egui::SidePanel::right("inspector")
-            .exact_width(246.0)
+            .exact_width(inspector_width)
             .show_separator_line(false)
             .frame(workspace_frame.inner_margin(egui::Margin {
                 left: 0,
@@ -1066,7 +1094,27 @@ impl App {
             }))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = f32::from(CARD_GAP);
-                self.inspector(ui);
+                if self.inspector_open {
+                    self.inspector(ui);
+                } else {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(4.0);
+                        if tool_icons::icon_button(
+                            ui,
+                            self.settings.theme,
+                            tool_icons::ActionIcon::ChevronLeft,
+                            true,
+                            false,
+                            vec2(22.0, 22.0),
+                            tr("expand-layers-panel"),
+                        )
+                        .clicked()
+                        {
+                            self.inspector_open = true;
+                            ui.ctx().request_repaint();
+                        }
+                    });
+                }
             });
 
         egui::CentralPanel::default()

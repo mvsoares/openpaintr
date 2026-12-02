@@ -32,6 +32,7 @@ impl App {
             Tool::LineCurve,
             Tool::DrawShape,
         ];
+        let mut collapse_rail = false;
         ui.vertical_centered(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             if tool_icons::move_button(
@@ -107,7 +108,23 @@ impl App {
                         }
                     }
                 });
+            ui.add_space(4.0);
+            if tool_icons::rail_collapse_button(
+                ui,
+                self.settings.theme,
+                vec2(32.0, 32.0),
+                false,
+                crate::i18n::text("collapse-tools-panel"),
+            )
+            .clicked()
+            {
+                collapse_rail = true;
+            }
         });
+        if collapse_rail {
+            self.tool_rail_open = false;
+            ui.ctx().request_repaint();
+        }
         if let Some(cmd) = run_cmd {
             self.execute_command(ui.ctx(), cmd);
         } else if let Some(tool) = clicked_tool {

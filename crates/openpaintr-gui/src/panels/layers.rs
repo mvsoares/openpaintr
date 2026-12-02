@@ -437,6 +437,7 @@ impl App {
         use tool_icons::{ActionIcon, icon_button};
         let theme = self.settings.theme;
         let mut add_layer = false;
+        let mut collapse_inspector = false;
         let list_max = (height - 135.0).max(48.0);
         let mut move_pair: Option<(usize, usize)> = None;
         let mut double_clicked_layer = None;
@@ -489,6 +490,17 @@ impl App {
                 .clicked()
                 {
                     add_layer = true;
+                }
+                if tool_icons::rail_collapse_button(
+                    ui,
+                    theme,
+                    vec2(20.0, 20.0),
+                    true,
+                    tr("collapse-layers-panel"),
+                )
+                .clicked()
+                {
+                    collapse_inspector = true;
                 }
                 if card_focused {
                     ui.label(
@@ -864,6 +876,9 @@ impl App {
             self.finish_geometry(result);
         } else if let Some(layer) = double_clicked_layer {
             self.open_layer_properties(layer);
+        } else if collapse_inspector {
+            self.inspector_open = false;
+            ui.ctx().request_repaint();
         }
     }
 }

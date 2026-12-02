@@ -323,6 +323,14 @@ impl App {
                 self.execute_command(ui.ctx(), command);
             }
         }
+        if menu_check_item(ui, self.tool_rail_open, tr("tools-panel"), "") {
+            self.tool_rail_open = !self.tool_rail_open;
+            ui.ctx().request_repaint();
+        }
+        if menu_check_item(ui, self.inspector_open, tr("layers-panel"), "") {
+            self.inspector_open = !self.inspector_open;
+            ui.ctx().request_repaint();
+        }
         ui.separator();
         for unit in [Unit::Pixels, Unit::Inches, Unit::Centimeters] {
             let selected = self.tab().view.unit == unit;

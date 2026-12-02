@@ -709,6 +709,70 @@ fn inspector_cards_stay_within_right_panel_bounds() -> io::Result<()> {
 }
 
 #[test]
+fn inspector_panel_collapses_and_expands_freeing_canvas_space() -> io::Result<()> {
+    let mut drv = TestDriver::with_screen(Document::new(640, 480)?, 1120.0, 760.0);
+    drv.step();
+    drv.step();
+    assert!(drv.app.inspector_open);
+    let expanded_canvas = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .unwrap()
+        .rect;
+    let inspector_top = drv
+        .ctx
+        .read_response(egui::Id::new(LAYERS_ID))
+        .unwrap()
+        .rect
+        .top();
+
+    drv.app.inspector_open = false;
+    drv.step();
+    drv.step();
+    let collapsed_canvas = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .unwrap()
+        .rect;
+    assert!(
+        collapsed_canvas.center().x > expanded_canvas.center().x + 80.0,
+        "collapsing inspector should expand available canvas area: expanded={expanded_canvas:?}, collapsed={collapsed_canvas:?}"
+    );
+
+    // Clicking the expand button in the collapsed right strip reopens the inspector.
+    drv.click(
+        pos2(drv.screen.right() - 18.0, inspector_top + 14.0),
+        PointerButton::Primary,
+        egui::Modifiers::NONE,
+    );
+    drv.step();
+    assert!(drv.app.inspector_open);
+
+    // Collapsing the left tool rail also widens the central workspace and reopens on click.
+    assert!(drv.app.tool_rail_open);
+    drv.app.tool_rail_open = false;
+    drv.step();
+    drv.step();
+    let left_collapsed_canvas = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .unwrap()
+        .rect;
+    assert!(
+        left_collapsed_canvas.center().x < expanded_canvas.center().x,
+        "collapsing left tool rail should shift canvas left: expanded={expanded_canvas:?}, collapsed={left_collapsed_canvas:?}"
+    );
+    drv.click(
+        pos2(18.0, inspector_top + 14.0),
+        PointerButton::Primary,
+        egui::Modifiers::NONE,
+    );
+    drv.step();
+    assert!(drv.app.tool_rail_open);
+    Ok(())
+}
+
+#[test]
 fn layer_card_shortcuts_require_a_click_and_keep_canvas_delete() -> io::Result<()> {
     let mut doc = new_document(32, 24)?;
     doc.add_layer("Top")?;

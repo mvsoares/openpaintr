@@ -30,6 +30,7 @@ pub enum ActionIcon {
     LayerGeometry,
     ChevronUp,
     ChevronDown,
+    ChevronLeft,
     ChevronRight,
     Swap,
     ZoomOut,
@@ -87,6 +88,60 @@ fn button_fill(theme: Theme, enabled: bool, active: bool, hot: bool, close: bool
     } else {
         Color32::TRANSPARENT
     }
+}
+
+pub fn rail_collapse_button(
+    ui: &mut egui::Ui,
+    theme: Theme,
+    size: Vec2,
+    pointing_right: bool,
+    tooltip: &str,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let hot = response.hovered() || response.has_focus();
+    let mut mesh = egui::Mesh::default();
+    if hot && ui.is_enabled() {
+        let fill = theme.hover_fill();
+        let i0 = mesh.vertices.len() as u32;
+        mesh.colored_vertex(rect.left_top(), fill);
+        mesh.colored_vertex(rect.right_top(), fill);
+        mesh.colored_vertex(rect.right_bottom(), fill);
+        mesh.colored_vertex(rect.left_bottom(), fill);
+        mesh.add_triangle(i0, i0 + 1, i0 + 2);
+        mesh.add_triangle(i0, i0 + 2, i0 + 3);
+    }
+    let color = if ui.is_enabled() {
+        theme.text_primary()
+    } else {
+        theme.text_muted().gamma_multiply(0.45)
+    };
+    let c = rect.center();
+    let add_bar = |mesh: &mut egui::Mesh, a: egui::Pos2, b: egui::Pos2, half_w: f32| {
+        let dir = (b - a).normalized();
+        let n = vec2(-dir.y, dir.x) * half_w;
+        let i0 = mesh.vertices.len() as u32;
+        mesh.colored_vertex(a + n, color);
+        mesh.colored_vertex(a - n, color);
+        mesh.colored_vertex(b - n, color);
+        mesh.colored_vertex(b + n, color);
+        mesh.add_triangle(i0, i0 + 1, i0 + 2);
+        mesh.add_triangle(i0, i0 + 2, i0 + 3);
+    };
+    let sign = if pointing_right { 1.0 } else { -1.0 };
+    add_bar(
+        &mut mesh,
+        c + vec2(-2.2 * sign, -4.2),
+        c + vec2(2.2 * sign, 0.0),
+        0.75,
+    );
+    add_bar(
+        &mut mesh,
+        c + vec2(2.2 * sign, 0.0),
+        c + vec2(-2.2 * sign, 4.2),
+        0.75,
+    );
+    ui.painter().add(PaintShape::mesh(mesh));
+    tool_tooltip(response, ui, tooltip)
 }
 
 pub fn shape_tool_button(
@@ -504,6 +559,10 @@ fn paint_action_icon(painter: &Painter, rect: Rect, color: Color32, icon: Action
         ActionIcon::ChevronDown => {
             painter.line_segment([c + vec2(-4.0, -2.0), c + vec2(0.0, 2.2)], thin);
             painter.line_segment([c + vec2(0.0, 2.2), c + vec2(4.0, -2.0)], thin);
+        }
+        ActionIcon::ChevronLeft => {
+            painter.line_segment([c + vec2(2.0, -4.0), c + vec2(-2.2, 0.0)], thin);
+            painter.line_segment([c + vec2(-2.2, 0.0), c + vec2(2.0, 4.0)], thin);
         }
         ActionIcon::ChevronRight => {
             painter.line_segment([c + vec2(-2.0, -4.0), c + vec2(2.2, 0.0)], thin);
