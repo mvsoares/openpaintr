@@ -17,7 +17,7 @@ use openpaintr_core::{CancelToken, Pixel};
 
 use super::{
     App,
-    dialogs::{escaped, modal_over_preview},
+    dialogs::{escaped, modal_over_preview, movable_title},
     i18n::{self, text as tr},
     levels_dialog::LevelsState,
     operations::{
@@ -453,7 +453,7 @@ fn operation_dialog(ctx: &egui::Context, session: &mut OperationSession) -> Dial
     let schema = session.operation.schema().clone();
     let response = modal_over_preview(ctx, "operation_dialog").show(ctx, |ui| {
         ui.set_min_width(320.0);
-        ui.heading(tr(session.label_key()));
+        movable_title(ui, "operation_dialog", tr(session.label_key()));
         let mut changed = match &mut session.levels {
             Some(levels) => levels.ui(ui, &mut session.params),
             None => schema_ui(ui, &schema, &mut session.params),

@@ -668,3 +668,29 @@ fn an_operation_dialog_waits_for_an_answer() {
     assert!(driver.app.tab().session.is_none());
     assert!(!driver.app.tab().editor.has_edits());
 }
+
+#[test]
+fn an_operation_dialog_moves_with_its_title() {
+    let mut driver = TestDriver::new(gray_document());
+    driver.step();
+    driver.send_key(egui::Key::L, ctrl());
+    driver.step();
+    let output = driver.step();
+    let title = text_rects(&output, tr("levels"))[0];
+    let ok = text_rects(&output, tr("ok"))[0];
+    let to = title.center() + vec2(-200.0, 80.0);
+    driver.drag(title.center(), to);
+    driver.step();
+    let output = driver.step();
+    let moved = text_rects(&output, tr("ok"))[0];
+    assert!(
+        (moved.center() - ok.center() - vec2(-200.0, 80.0)).length() < 1.0,
+        "{ok:?} -> {moved:?}"
+    );
+    // Dragging changes nothing else and closes nothing.
+    assert!(matches!(
+        driver.app.tab().session,
+        Some(ActiveSession::Operation(_))
+    ));
+    assert!(!driver.app.tab().editor.has_edits());
+}

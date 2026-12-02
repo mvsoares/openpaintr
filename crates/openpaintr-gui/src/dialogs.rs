@@ -42,9 +42,43 @@ pub(super) fn modal(ctx: &egui::Context, id: &str) -> egui::Modal {
 }
 
 /// A modal dialog that leaves what is behind it as it is, for dialogs whose
-/// preview the picture shows, as Paint.NET's adjustments and effects do.
+/// preview the picture shows, as Paint.NET's adjustments and effects do. It
+/// sits where its title was dragged, so that it can uncover any part of the
+/// picture; see [`movable_title`].
 pub(super) fn modal_over_preview(ctx: &egui::Context, id: &str) -> egui::Modal {
-    unshaded(egui::Modal::new(egui::Id::new(id)), ctx)
+    let id = egui::Id::new(id);
+    let offset = ctx
+        .data(|data| data.get_temp::<egui::Vec2>(offset_id(id)))
+        .unwrap_or_default();
+    let area = egui::Modal::default_area(id).anchor(egui::Align2::CENTER_CENTER, offset);
+    unshaded(egui::Modal::new(id).area(area), ctx)
+}
+
+/// Where a movable dialog sits, as an offset from the window's center.
+fn offset_id(id: egui::Id) -> egui::Id {
+    id.with("offset")
+}
+
+/// The heading of the dialog `id` from [`modal_over_preview`]: dragging it
+/// moves the dialog, which stays within the window.
+pub(super) fn movable_title(ui: &mut egui::Ui, id: &str, title: &str) {
+    let response = ui
+        .add(egui::Label::new(egui::RichText::new(title).heading()).sense(egui::Sense::drag()))
+        .on_hover_cursor(egui::CursorIcon::Grab);
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    }
+    let delta = response.drag_delta();
+    if delta == egui::Vec2::ZERO {
+        return;
+    }
+    let id = offset_id(egui::Id::new(id));
+    let limit = ui.ctx().content_rect().size() / 2.0;
+    ui.ctx().data_mut(|data| {
+        let offset = data.get_temp_mut_or_default::<egui::Vec2>(id);
+        *offset = (*offset + delta).clamp(-limit, limit);
+    });
+    ui.ctx().request_repaint();
 }
 
 /// Whether the person left the dialog with Escape. Unlike egui's
