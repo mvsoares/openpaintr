@@ -15,6 +15,7 @@
   4. **Discard** the worktrees whose work is complete.
   5. **Sync** `main` with the GitHub repository.
   6. **Ask** the project owner whether this is a *major checkpoint*. Create a GitHub release only if the owner approves it.
+- Make changes in a git worktree. If none is active, or the session's worktree no longer exists, create a new one from `main` instead of editing the main checkout directly.
 - Run performance tests and benchmarks only within the sign-off process, never during development or before requesting sign-off. Integration tests and the other verification commands still run as usual.
 - Keep repository documentation and GitHub project descriptions in English.
 - Use stable translation keys for every new or changed user-facing text, label, or feature. Update every bundled catalog in `translations/` in the same change. The bundled languages are English, French, Spanish, German, Brazilian Portuguese, Italian, Russian, Arabic, Simplified Chinese, and Japanese. Verify matching keys and placeholders across the catalogs before requesting sign-off. The command-line interface is the exception: its usage, help, and messages stay in English.

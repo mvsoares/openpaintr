@@ -85,12 +85,9 @@ impl Chrome {
     pub fn header(&self, ui: &mut egui::Ui, title: &str) -> bool {
         // Registered before what the header holds, so that the close button
         // gets its clicks and the rest of the row the drags.
+        // Like a window's title bar, it keeps the ordinary pointer.
         let (rect, handle) =
             ui.allocate_exact_size(vec2(self.width, BUTTON_HEIGHT), egui::Sense::drag());
-        let handle = handle.on_hover_cursor(egui::CursorIcon::Grab);
-        if handle.dragged() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-        }
         // The frame a drag starts counts the pointer's move from wherever it
         // was before; the dialog follows only moves made while dragging.
         if !handle.drag_started() {

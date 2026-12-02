@@ -120,6 +120,13 @@ fn every_dialog_moves_with_its_header_and_its_cross_closes_it() -> io::Result<()
         };
         let before = button(&output);
         let from = header.right_center() + vec2(24.0, 0.0);
+        // The header keeps the ordinary pointer, as a window's title bar does.
+        let hovered = driver.run(egui::Modifiers::NONE, vec![egui::Event::PointerMoved(from)]);
+        assert_eq!(
+            hovered.platform_output.cursor_icon,
+            egui::CursorIcon::Default,
+            "{title}: the pointer over the header"
+        );
         super::driver::drag_slowly(&mut driver, from, from + vec2(150.0, -60.0));
         let output = driver.step();
         let moved = button(&output);
