@@ -41,6 +41,12 @@ allow = ["IJG"]
 crate = "jflib-img-tiff"
 allow = ["libtiff"]
 
+# Public-domain dedication, needing no notice; wgpu's shader compiler (naga)
+# uses it. Approved by the project owner on December 2, 2026.
+[[licenses.exceptions]]
+crate = "hexf-parse"
+allow = ["CC0-1.0"]
+
 [licenses.private]
 # OpenPaintR itself is not published to a registry and has no license field.
 ignore = true
