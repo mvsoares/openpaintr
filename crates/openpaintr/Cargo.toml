@@ -48,8 +48,8 @@ assets = [
 
 [package.metadata.generate-rpm]
 name = "openpaintr"
-version = "0.1.0"
-release = "0.alpha_bugfix_001"
+version = "0.2.0"
+release = "0.alpha"
 summary = "Layered raster image editor with Paint.NET file support"
 group = "Applications/Multimedia"
 requires = { libxkbcommon = "*" }
