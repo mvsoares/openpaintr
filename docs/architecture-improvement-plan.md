@@ -446,6 +446,8 @@ crates/openpaintr          # thin binary: main() dispatches to the CLI or, with 
 
 This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend"). Decision 7 makes `wgpu` the target renderer.
 
+*Status, December 2, 2026:* implemented through the roadmap's **Renderer: wgpu** item, which holds its acceptance criteria and evidence. It differs from the change below in one point: instead of probing the adapter before opening the window, a renderer that fails before the editor starts is retried with the other on eframe's reusable event loop, which also catches a surface that cannot be created.
+
 - **Why.** With the UI on `wgpu`, WGSL plugin previews render into egui textures on the same device, without copying results back to the CPU.
 - **Current state.** The application uses only egui's texture API, with no direct OpenGL calls or paint callbacks, so most of the code does not depend on the renderer.
 - **Change.**

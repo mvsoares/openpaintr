@@ -8,6 +8,7 @@ use super::dialog_chrome::{Button, Chrome};
 use super::dialogs::{escaped, modal};
 use super::history_budget::HistoryMemory;
 use super::i18n::{self, Locale, text as tr};
+use super::renderer::RendererChoice;
 use super::shortcuts::Command;
 use super::theme::Theme;
 use super::{App, dialogs::format_bytes, text_tool::FontCatalog};
@@ -165,6 +166,12 @@ impl Preferences {
                     );
                     ui.radio_value(&mut self.settings.history_memory, choice, label);
                 }
+                ui.add_space(6.0);
+                ui.label(tr("renderer"));
+                for choice in RendererChoice::ALL {
+                    ui.radio_value(&mut self.settings.renderer, choice, tr(choice.label_key()));
+                }
+                ui.weak(tr("renderer-restart"));
             }
             Section::Shortcuts => {
                 ui.label(tr("preferences-shortcuts-hint"));

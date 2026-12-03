@@ -76,9 +76,7 @@ pub(crate) fn configure_event_loop(options: &mut eframe::NativeOptions) {
         .or_else(|| std::env::var("OPENPAINT_BACKEND").ok())
         .or_else(|| std::env::var("RUSTPDN_BACKEND").ok())
         .or_else(|| std::env::var("WINIT_UNIX_BACKEND").ok());
-    let is_wsl = std::env::var_os("WSL_INTEROP").is_some()
-        || std::env::var_os("WSL_DISTRO_NAME").is_some()
-        || std::env::var_os("WSL2_GUI_APPS_ENABLED").is_some();
+    let is_wsl = is_wsl();
     let has_x11 = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
     if let Some(use_x11) = backend_choice(explicit.as_deref(), is_wsl, has_x11) {
         options.event_loop_builder = Some(Box::new(move |builder| {
@@ -88,6 +86,31 @@ pub(crate) fn configure_event_loop(options: &mut eframe::NativeOptions) {
                 builder.with_wayland();
             }
         }));
+    }
+}
+
+/// Whether the program runs under WSL, whose graphics go through a translation
+/// layer of their own.
+fn is_wsl() -> bool {
+    std::env::var_os("WSL_INTEROP").is_some()
+        || std::env::var_os("WSL_DISTRO_NAME").is_some()
+        || std::env::var_os("WSL2_GUI_APPS_ENABLED").is_some()
+}
+
+/// Whether *Automatic* starts with OpenGL rather than the native renderer:
+/// under WSL, where WSLg's OpenGL is the better-tested path.
+pub(crate) fn prefers_opengl() -> bool {
+    is_wsl()
+}
+
+/// The graphics interface of the native renderer: Vulkan, which Mesa and
+/// NVIDIA's driver provide. `WGPU_BACKEND` overrides it, to diagnose a driver.
+pub(crate) fn graphics_instance() -> wgpu::InstanceDescriptor {
+    wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::from_env().unwrap_or(wgpu::Backends::VULKAN),
+        flags: wgpu::InstanceFlags::from_build_config().with_env(),
+        backend_options: wgpu::BackendOptions::from_env_or_default(),
+        memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
     }
 }
 
@@ -124,6 +147,13 @@ pub(crate) fn dialog_pattern(extension: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_native_renderer_uses_vulkan() {
+        if std::env::var_os("WGPU_BACKEND").is_none() {
+            assert_eq!(graphics_instance().backends, wgpu::Backends::VULKAN);
+        }
+    }
 
     #[test]
     fn wslg_prefers_x11() {

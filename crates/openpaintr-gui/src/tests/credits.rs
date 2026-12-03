@@ -39,6 +39,10 @@ fn about_shows_the_credits_with_links_to_pages_and_licenses() -> io::Result<()> 
             .any(|(text, _)| text == tr("help")),
         "no help menu"
     );
+    driver.app.renderer = crate::renderer::ActiveRenderer {
+        interface: "Vulkan",
+        device: Some("Test card".into()),
+    };
     let context = driver.ctx.clone();
     driver.app.execute_command(&context, Command::About);
     let mut output = driver.step();
@@ -50,6 +54,7 @@ fn about_shows_the_credits_with_links_to_pages_and_licenses() -> io::Result<()> 
     for expected in [
         tr("credits"),
         tr("credits-intro"),
+        &i18n::format("credits-renderer", &[&"Vulkan · Test card"]),
         "egui and eframe",
         "JFLib",
         "MIT",

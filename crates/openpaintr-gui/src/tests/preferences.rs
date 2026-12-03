@@ -4,6 +4,7 @@
 use super::driver::{TestDriver, text_rects};
 use super::*;
 use crate::app_settings::AaMode;
+use crate::renderer::RendererChoice;
 use crate::shortcuts::Command;
 
 fn click_text(driver: &mut TestDriver, text: &str) {
@@ -56,6 +57,30 @@ fn ok_applies_what_the_sections_changed() -> io::Result<()> {
     click_text(&mut driver, tr("ok"));
     assert_eq!(driver.app.settings.antialiasing, other);
     assert!(driver.app.preferences.is_none());
+    Ok(())
+}
+
+#[test]
+fn the_performance_section_chooses_the_renderer_for_the_next_start() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(8, 6)?);
+    driver.step();
+    assert_eq!(driver.app.settings.renderer, RendererChoice::Automatic);
+    let started_with = driver.app.renderer.clone();
+    open(&mut driver);
+    click_text(&mut driver, tr("preferences-performance"));
+    let output = driver.step();
+    for choice in RendererChoice::ALL {
+        assert!(!text_rects(&output, tr(choice.label_key())).is_empty());
+    }
+    // The section fits above the dialog's buttons.
+    let hint = text_rects(&output, tr("renderer-restart"))[0];
+    let ok = *text_rects(&output, tr("ok")).last().expect("an OK button");
+    assert!(hint.bottom() < ok.top() - 8.0, "{hint:?} reaches {ok:?}");
+    click_text(&mut driver, tr(RendererChoice::OpenGl.label_key()));
+    click_text(&mut driver, tr("ok"));
+    assert_eq!(driver.app.settings.renderer, RendererChoice::OpenGl);
+    // The window keeps the renderer it started with.
+    assert_eq!(driver.app.renderer, started_with);
     Ok(())
 }
 

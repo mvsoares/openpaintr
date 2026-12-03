@@ -28,6 +28,7 @@ mod panels;
 mod platform;
 mod preferences;
 mod preview;
+mod renderer;
 mod session;
 mod session_handles;
 mod shortcuts;
@@ -91,43 +92,63 @@ const DEFAULT_SECONDARY: [u8; 3] = [255, 255, 255];
 const MAX_BRUSH_DIAMETER: u32 = 96;
 const MAX_OUTLINE_THICKNESS: u32 = 64;
 
-/// Opens the editor and runs it until its window closes.
+/// Opens the editor and runs it until its window closes, with the renderer
+/// chosen in Preferences or the other one when it cannot start.
 pub fn run() -> io::Result<()> {
     let locale = i18n::Locale::load();
     let document = locale.with(|| new_document(DEFAULT_SIZE.0, DEFAULT_SIZE.1))?;
-    let mut options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_inner_size([1120.0, 760.0])
-            .with_min_inner_size([720.0, 480.0]),
-        ..Default::default()
+    let settings = GlobalSettings::load();
+    let options = || {
+        let mut options = eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_decorations(false)
+                .with_transparent(true)
+                .with_inner_size([1120.0, 760.0])
+                .with_min_inner_size([720.0, 480.0]),
+            ..Default::default()
+        };
+        platform::configure_event_loop(&mut options);
+        options
     };
-    platform::configure_event_loop(&mut options);
-    eframe::run_native(
+    renderer::run_native(
         APP_NAME,
+        settings.renderer,
         options,
-        Box::new(move |creation| {
-            let mut app = App::with_settings(&creation.egui_ctx, document, GlobalSettings::load());
-            app.history_budget = app.settings.history_memory.budget();
-            app.clipboard.attach_window(creation);
-            app.locale = locale;
-            creation.egui_ctx.set_fonts(i18n::fonts(locale));
-            app.font_catalog = FontCatalog::preferring(locale.prefers_simplified_chinese());
-            app.locale.with(|| {
-                app.shortcuts =
-                    Shortcuts::from_user_files(OperationAction::from_registry(&app.operations));
-                if let Some(error) = &app.shortcuts.storage_error {
-                    let message = i18n::format("shortcuts-error", &[error]);
-                    app.show_error(message);
-                }
-                app.recent = RecentFiles::from_user_files();
-                app.palette = ColorPalette::from_user_files(DEFAULT_PRIMARY, DEFAULT_SECONDARY);
-            });
-            Ok(Box::new(app))
-        }),
+        move |creation, failure| Box::new(start(creation, document, settings, locale, failure)),
     )
-    .map_err(|error| io::Error::other(error.to_string()))
+}
+
+/// The editor once its window and renderer exist. `failure` is the renderer
+/// that could not start before this one, and why, if one could not.
+fn start(
+    creation: &eframe::CreationContext<'_>,
+    document: Document,
+    settings: GlobalSettings,
+    locale: i18n::Locale,
+    failure: Option<renderer::Failure>,
+) -> App {
+    let mut app = App::with_settings(&creation.egui_ctx, document, settings);
+    app.history_budget = app.settings.history_memory.budget();
+    app.clipboard.attach_window(creation);
+    app.renderer = renderer::ActiveRenderer::of(creation);
+    app.locale = locale;
+    creation.egui_ctx.set_fonts(i18n::fonts(locale));
+    app.font_catalog = FontCatalog::preferring(locale.prefers_simplified_chinese());
+    app.locale.with(|| {
+        // Set first, so that an error found below replaces it.
+        if let Some((failed, why)) = failure {
+            let message = i18n::format(renderer::fallback_key(failed), &[&why]);
+            app.notice = Some((message, false));
+        }
+        app.shortcuts = Shortcuts::from_user_files(OperationAction::from_registry(&app.operations));
+        if let Some(error) = &app.shortcuts.storage_error {
+            let message = i18n::format("shortcuts-error", &[error]);
+            app.show_error(message);
+        }
+        app.recent = RecentFiles::from_user_files();
+        app.palette = ColorPalette::from_user_files(DEFAULT_PRIMARY, DEFAULT_SECONDARY);
+    });
+    app
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -236,6 +257,8 @@ struct App {
     recolor_target: Option<Pixel>,
     font_catalog: FontCatalog,
     settings: GlobalSettings,
+    /// The renderer drawing the window, for the Credits window.
+    renderer: renderer::ActiveRenderer,
     checker: TextureHandle,
     history_budget: HistoryBudget,
     notice: Option<(String, bool)>,
@@ -299,6 +322,7 @@ impl App {
             recolor_target: None,
             font_catalog: FontCatalog::new(),
             settings,
+            renderer: renderer::ActiveRenderer::default(),
             checker,
             history_budget: HistoryBudget::default(),
             notice: None,
@@ -1091,7 +1115,7 @@ impl App {
         self.file_dialog_blocker(ctx);
         self.operation_dialog(ctx);
         if self.credits_open {
-            self.credits_open = credits::show(ctx);
+            self.credits_open = credits::show(ctx, &self.renderer);
         }
         self.preferences_dialog(ctx);
         if let Some(mut dialog) = self.shortcut_dialog.take()

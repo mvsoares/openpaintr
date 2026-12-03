@@ -34,7 +34,8 @@ section = "graphics"
 priority = "optional"
 maintainer = "Paulo Teixeira"
 depends = "$auto, libegl1 | libgl1"
-recommends = "xdg-desktop-portal"
+# Vulkan lets the interface use its native renderer; without it, OpenGL draws.
+recommends = "xdg-desktop-portal, libvulkan1"
 extended-description = "OpenPaintR is a layered raster image editor with Paint.NET inspired workflows. It opens and saves Paint.NET documents with their layers, and includes a command line for batch work."
 assets = [
     ["target/release/openpaintr", "usr/bin/", "755"],

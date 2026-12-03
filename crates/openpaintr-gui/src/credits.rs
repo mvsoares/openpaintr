@@ -6,6 +6,7 @@ use eframe::egui::RichText;
 use super::dialog_chrome::{Button, Chrome};
 use super::dialogs::modal;
 use super::i18n::{self, text as tr};
+use super::renderer::ActiveRenderer;
 
 /// Between the sections of the window.
 const SPACE: f32 = 8.0;
@@ -152,8 +153,8 @@ fn license_links(ui: &mut egui::Ui, expression: &str) {
     }
 }
 
-/// Draws the window; returns whether it stays open.
-pub(super) fn show(ctx: &egui::Context) -> bool {
+/// Draws the window, naming the renderer in use; returns whether it stays open.
+pub(super) fn show(ctx: &egui::Context, renderer: &ActiveRenderer) -> bool {
     let response = modal(ctx, "credits").show(ctx, |ui| {
         let screen = ctx.content_rect();
         let width = (screen.width() - 80.0).clamp(300.0, 620.0);
@@ -164,6 +165,7 @@ pub(super) fn show(ctx: &egui::Context) -> bool {
             "credits-version",
             &[&env!("CARGO_PKG_VERSION")],
         ));
+        ui.label(i18n::format("credits-renderer", &[&renderer.describe()]));
         ui.label(tr("credits-intro"));
         ui.weak(tr("credits-links"));
         ui.separator();

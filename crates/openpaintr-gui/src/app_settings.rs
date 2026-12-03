@@ -6,7 +6,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 pub use super::render_settings::{AaMode, TextStyle};
-use super::{history_budget::HistoryMemory, theme::Theme};
+use super::{history_budget::HistoryMemory, renderer::RendererChoice, theme::Theme};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GlobalSettings {
@@ -18,6 +18,9 @@ pub struct GlobalSettings {
     pub text_style: TextStyle,
     #[serde(default)]
     pub history_memory: HistoryMemory,
+    /// Takes effect on the next start.
+    #[serde(default)]
+    pub renderer: RendererChoice,
 }
 
 impl GlobalSettings {
@@ -63,15 +66,26 @@ mod tests {
         let path = dir.path().join("openpaintr").join("settings.json");
 
         for mode in AaMode::ALL {
-            for (theme, text_style, history_memory) in [
-                (Theme::Light, TextStyle::Smooth, HistoryMemory::Gib2),
-                (Theme::Dark, TextStyle::Sharp, HistoryMemory::Mib512),
+            for (theme, text_style, history_memory, renderer) in [
+                (
+                    Theme::Light,
+                    TextStyle::Smooth,
+                    HistoryMemory::Gib2,
+                    RendererChoice::OpenGl,
+                ),
+                (
+                    Theme::Dark,
+                    TextStyle::Sharp,
+                    HistoryMemory::Mib512,
+                    RendererChoice::Native,
+                ),
             ] {
                 let saved = GlobalSettings {
                     antialiasing: mode,
                     theme,
                     text_style,
                     history_memory,
+                    renderer,
                 };
                 saved.save_at(&path)?;
                 assert_eq!(GlobalSettings::load_at(&path)?, saved);
@@ -88,6 +102,7 @@ mod tests {
                 theme: Theme::Light,
                 text_style: TextStyle::Sharp,
                 history_memory: HistoryMemory::Automatic,
+                renderer: RendererChoice::Automatic,
             }
         );
         Ok(())
