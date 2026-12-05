@@ -25,6 +25,7 @@ pub(super) struct Chrome {
     width: f32,
     min_width: f32,
     theme: Theme,
+    had_focus: bool,
 }
 
 /// A button of the footer.
@@ -84,12 +85,14 @@ impl Chrome {
         } else {
             Theme::Light
         };
+        let had_focus = ui.ctx().memory(|memory| memory.focused().is_some());
         Self {
             id,
             name,
             width,
             min_width,
             theme,
+            had_focus,
         }
     }
 
@@ -163,6 +166,27 @@ impl Chrome {
                         if self.button(ui, *button).clicked() {
                             clicked = Some(index);
                         }
+                    }
+                    let seen_id = self.id.with("footer_seen_frame");
+                    let frame = ui.ctx().cumulative_frame_nr();
+                    let armed = ui.ctx().data_mut(|data| {
+                        let prev = data.get_temp::<u64>(seen_id);
+                        data.insert_temp(seen_id, frame);
+                        prev.is_some_and(|p| p + 1 == frame)
+                    });
+                    if clicked.is_none()
+                        && armed
+                        && !self.had_focus
+                        && ui.ctx().memory(|memory| memory.focused().is_none())
+                        && !egui::Popup::is_any_open(ui.ctx())
+                        && let Some(primary) = buttons
+                            .iter()
+                            .position(|button| button.primary && button.enabled)
+                        && ui
+                            .ctx()
+                            .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+                    {
+                        clicked = Some(primary);
                     }
                     clicked
                 })

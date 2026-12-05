@@ -1173,3 +1173,66 @@ fn notice_with_action_renders_clickable_link_and_invokes_action_once() -> io::Re
     );
     Ok(())
 }
+
+#[test]
+fn color_swatch_overlap_hits_foreground_and_fullscreen_restore_clears_state() -> io::Result<()> {
+    let mut drv = TestDriver::new(Document::new(32, 32)?);
+    drv.step();
+
+    // 1. Primary/Secondary swatch overlap hit-testing matches foreground paint order.
+    let mut palette = crate::colors::ColorPalette::new([0, 0, 0], [255, 255, 255]);
+    let mouse = crate::mouse_shortcuts::MouseBindings::default();
+    let checker = drv.app.checker.clone();
+    let ctx = egui::Context::default();
+    let mut overlap = egui::Pos2::ZERO;
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let origin = ui.cursor().min;
+            overlap = origin + vec2(18.0, 18.0);
+            crate::colors::picker(ui, &mut palette, &mouse, Theme::Dark, &checker);
+        });
+    });
+    // Primary is in front (`editing_secondary == false`): clicking the overlap keeps Primary active.
+    for pressed in [true, false] {
+        let _ = ctx.run(
+            egui::RawInput {
+                events: vec![
+                    egui::Event::PointerMoved(overlap),
+                    egui::Event::PointerButton {
+                        pos: overlap,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    crate::colors::picker(ui, &mut palette, &mouse, Theme::Dark, &checker);
+                });
+            },
+        );
+    }
+    assert!(
+        !palette.editing_secondary,
+        "clicking overlapping foreground Primary swatch must not switch to Secondary"
+    );
+
+    // 2. Fullscreen Restore button clears `app.fullscreen` even when OS reports None.
+    drv.app.fullscreen = true;
+    drv.step();
+    drv.step();
+    let menubar_rect =
+        egui::containers::panel::PanelState::load(&drv.ctx, egui::Id::new("menubar"))
+            .expect("menubar rect")
+            .rect;
+    // Title bar right-to-left: 10px margin, 26px Close button, 8px item spacing, 26px Restore button.
+    let pos = pos2(
+        menubar_rect.right() - 10.0 - 26.0 - 8.0 - 13.0,
+        menubar_rect.center().y,
+    );
+    drv.click(pos, PointerButton::Primary, egui::Modifiers::NONE);
+    assert!(!drv.app.fullscreen);
+    Ok(())
+}

@@ -79,6 +79,9 @@ impl App {
             if self.settings.theme != previous {
                 self.save_settings();
             }
+            if requests.exit_fullscreen {
+                self.fullscreen = false;
+            }
             if requests.close {
                 self.request(ui.ctx(), Action::Close);
             }

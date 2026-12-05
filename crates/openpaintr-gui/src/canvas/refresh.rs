@@ -4,8 +4,14 @@ use crate::App;
 use crate::i18n::text as tr;
 use crate::session::ActiveSession;
 use crate::widgets::pixels_to_color_image;
-use eframe::egui;
-use eframe::egui::TextureOptions;
+use eframe::egui::{self, TextureFilter, TextureOptions};
+
+/// Crisp pixels when zoomed in, smooth downsampling when zoomed out.
+const CANVAS_TEXTURE: TextureOptions = TextureOptions {
+    magnification: TextureFilter::Nearest,
+    minification: TextureFilter::Linear,
+    ..TextureOptions::NEAREST
+};
 
 impl App {
     /// Redraws the thumbnails of what changed in the active document.
@@ -45,11 +51,7 @@ impl App {
                     let rw = (max.0 - min.0 + 1) as usize;
                     let rh = (max.1 - min.1 + 1) as usize;
                     let sub = pixels_to_color_image(rw, rh, &pixels);
-                    texture.set_partial(
-                        [min.0 as usize, min.1 as usize],
-                        sub,
-                        TextureOptions::NEAREST,
-                    );
+                    texture.set_partial([min.0 as usize, min.1 as usize], sub, CANVAS_TEXTURE);
                 }
                 Err(error) => {
                     self.report(Err(error), "");
@@ -86,15 +88,12 @@ impl App {
                         Some(texture) if texture.size() == size => texture.set_partial(
                             [min.0 as usize, min.1 as usize],
                             image,
-                            TextureOptions::NEAREST,
+                            CANVAS_TEXTURE,
                         ),
                         // The first frame covers the whole canvas.
                         _ => {
-                            tab.image = Some(ctx.load_texture(
-                                tr("document"),
-                                image,
-                                TextureOptions::NEAREST,
-                            ));
+                            tab.image =
+                                Some(ctx.load_texture(tr("document"), image, CANVAS_TEXTURE));
                         }
                     }
                 }
@@ -115,10 +114,9 @@ impl App {
                     .composited((width, height), (0, 0), last, &pixels);
                 let image = pixels_to_color_image(width as usize, height as usize, &pixels);
                 if let Some(texture) = &mut tab.image {
-                    texture.set(image, TextureOptions::NEAREST);
+                    texture.set(image, CANVAS_TEXTURE);
                 } else {
-                    tab.image =
-                        Some(ctx.load_texture(tr("document"), image, TextureOptions::NEAREST));
+                    tab.image = Some(ctx.load_texture(tr("document"), image, CANVAS_TEXTURE));
                 }
             }
             Err(error) => {

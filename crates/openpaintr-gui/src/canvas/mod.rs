@@ -182,7 +182,7 @@ impl App {
         };
         // A navigating tool answers the pointer on its own, ahead of the others.
         if !modal_open && tool.navigates() {
-            if let Some(icon) = tool.cursor(&event) {
+            if let Some(icon) = tool.cursor(&event, &self.shortcuts.mouse) {
                 ui.ctx().set_cursor_icon(icon);
             }
             tool.on_pointer(&event, &mut ToolContext { app: self });
@@ -200,7 +200,7 @@ impl App {
         } else if modal_open {
             event.crosshair()
         } else {
-            tool.cursor(&event)
+            tool.cursor(&event, &self.shortcuts.mouse)
         };
         if let Some(icon) = cursor {
             ui.ctx().set_cursor_icon(icon);

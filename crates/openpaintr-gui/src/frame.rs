@@ -180,6 +180,19 @@ impl App {
 
     fn localized_frame(&mut self, ctx: &egui::Context) {
         self.poll_file_dialog(ctx);
+        if !self.has_modal_open() && self.file_dialog.is_none() {
+            let dropped: Vec<_> = ctx.input(|input| {
+                input
+                    .raw
+                    .dropped_files
+                    .iter()
+                    .filter_map(|file| file.path.clone())
+                    .collect()
+            });
+            for path in dropped {
+                self.open_path(ctx, path);
+            }
+        }
         if let Some(error) = self.palette.take_save_error() {
             self.show_error(i18n::format("palette-save-error", &[&error]));
         }

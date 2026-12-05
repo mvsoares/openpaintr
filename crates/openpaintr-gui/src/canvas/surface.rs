@@ -57,7 +57,7 @@ impl App {
             if active_session {
                 egui::Sense::hover()
             } else {
-                egui::Sense::click()
+                egui::Sense::click_and_drag()
             },
         );
         let response = ui.interact(

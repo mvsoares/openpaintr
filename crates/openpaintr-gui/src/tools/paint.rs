@@ -106,6 +106,21 @@ impl ToolController for PaintTool {
         let painter = event.painter;
         let pointer = event.pointer;
         let document_point = |position| event.document_point(position);
+        if self.0 != Tool::Pencil
+            && (event.response.hovered() || event.response.dragged())
+            && !event.ui.input(|input| {
+                app.shortcuts
+                    .mouse
+                    .wheel_chord_down(MouseAction::WheelStrokeSize, input)
+            })
+            && let Some(pos) = pointer
+        {
+            let radius = app.tool_settings.diameter as f32 * zoom * 0.5;
+            if radius > 1.5 {
+                painter.circle_stroke(pos, radius, egui::Stroke::new(2.0_f32, Color32::BLACK));
+                painter.circle_stroke(pos, radius, egui::Stroke::new(1.0_f32, Color32::WHITE));
+            }
+        }
         if self.0 == Tool::CloneStamp
             && let Some(anchor) = app.tab().clone_anchor
         {

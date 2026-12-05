@@ -1277,3 +1277,124 @@ fn canvas_corner_under_dock_does_not_start_canvas_resize() -> io::Result<()> {
     assert!(!drv.app.has_active_session());
     Ok(())
 }
+
+#[test]
+fn brush_hover_draws_circle_zoom_alt_cursor_pan_overscroll_and_resize_outside_click()
+-> io::Result<()> {
+    let mut drv = TestDriver::new(Document::new(100, 80)?);
+    drv.step();
+    drv.step();
+    let canvas_rect = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect;
+
+    // 1. Brush hover paints live radius circle outline centered at pointer with exact radius.
+    drv.app.tool = Tool::Brush;
+    drv.app.tool_settings.diameter = 20;
+    let center_pos = canvas_rect.center();
+    let expected_radius = 20.0 * drv.app.tab().display_zoom * 0.5;
+    let out = drv.run(
+        egui::Modifiers::NONE,
+        vec![egui::Event::PointerMoved(center_pos)],
+    );
+    fn has_brush_circle(shape: &egui::Shape, center: egui::Pos2, radius: f32) -> bool {
+        match shape {
+            egui::Shape::Circle(c) => {
+                (c.center - center).length() < 1.0 && (c.radius - radius).abs() < 1.0
+            }
+            egui::Shape::Vec(v) => v.iter().any(|s| has_brush_circle(s, center, radius)),
+            _ => false,
+        }
+    }
+    assert!(
+        out.shapes
+            .iter()
+            .any(|c| has_brush_circle(&c.shape, center_pos, expected_radius)),
+        "expected live brush outline circle at {center_pos:?} with radius {expected_radius}"
+    );
+
+    // 2. Zoom tool cursor follows the active mouse shortcut profile (ZoomIn on Paint.NET, ZoomOut on Adobe Alt).
+    drv.app.tool = Tool::Zoom;
+    let out_pdn = drv.run(
+        egui::Modifiers::ALT,
+        vec![egui::Event::PointerMoved(center_pos)],
+    );
+    assert_eq!(
+        out_pdn.platform_output.cursor_icon,
+        egui::CursorIcon::ZoomIn
+    );
+    let adobe_bindings = MouseAction::ALL
+        .iter()
+        .map(|action| {
+            let gestures = action
+                .defaults(shortcuts::Base::Adobe)
+                .iter()
+                .map(|&g| g.to_owned())
+                .collect();
+            (action.id().to_owned(), gestures)
+        })
+        .collect();
+    drv.app.shortcuts.mouse =
+        crate::mouse_shortcuts::MouseBindings::compile(&adobe_bindings).expect("adobe bindings");
+    let out_adobe = drv.run(
+        egui::Modifiers::ALT,
+        vec![egui::Event::PointerMoved(center_pos)],
+    );
+    assert_eq!(
+        out_adobe.platform_output.cursor_icon,
+        egui::CursorIcon::ZoomOut
+    );
+
+    // 3. Hand tool can start panning in the overscroll backdrop outside the image.
+    drv.app.tool = Tool::Pan;
+    drv.step();
+    let outside = pos2(canvas_rect.left() - 30.0, canvas_rect.center().y);
+    let before = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect;
+    drv.drag(outside, outside + vec2(25.0, 15.0));
+    drv.step();
+    let after = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect;
+    assert!(
+        (after.min.x - (before.min.x + 25.0)).abs() < 2.0
+            && (after.min.y - (before.min.y + 15.0)).abs() < 2.0,
+        "pan from overscroll backdrop failed: before={:?}, after={:?}",
+        before.min,
+        after.min
+    );
+
+    // 4. Canvas resize ignores clicks far from handles instead of snapping size.
+    drv.app.tab_mut().session = Some(ActiveSession::CanvasResize(CanvasResizeSession {
+        original: (100, 80),
+        preview_size: (100, 80),
+        dragging: None,
+        prev_ctrl: false,
+    }));
+    drv.step();
+    let center = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect
+        .center();
+    drv.click(center, PointerButton::Primary, egui::Modifiers::NONE);
+    assert_eq!(
+        drv.app
+            .tab()
+            .session
+            .as_ref()
+            .and_then(ActiveSession::as_canvas_resize)
+            .expect("still in resize")
+            .preview_size,
+        (100, 80)
+    );
+    Ok(())
+}

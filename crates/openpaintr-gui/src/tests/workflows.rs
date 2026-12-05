@@ -481,3 +481,51 @@ fn geometry_fill_and_new_tab_preserve_uncommitted_sessions() -> io::Result<()> {
     assert_eq!(driver.app.tab().editor.document.pixel(0, 4, 4), Some(red));
     Ok(())
 }
+
+#[test]
+fn dropped_files_open_and_enter_submits_modal_dialogs() -> io::Result<()> {
+    let fixture = fixture_path("pdn/pdn52_roundtrip_layers.pdn");
+    let mut driver = TestDriver::new(Document::new(8, 8)?);
+    driver.step();
+
+    // Drag-and-drop opens the dropped PDN file.
+    let _ = driver.ctx.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(1280.0, 800.0),
+            )),
+            dropped_files: vec![egui::DroppedFile {
+                path: Some(fixture),
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+        |ctx| driver.app.ui_frame(ctx),
+    );
+    assert_eq!(driver.app.tab().editor.document.dimensions(), (96, 64));
+
+    // Pressing Enter submits an open Resize modal dialog via Chrome::footer when unfocused.
+    driver.app.execute_command(&driver.ctx, Command::Resize);
+    driver.step();
+    driver.step();
+    assert!(driver.app.size_dialog.is_some());
+    driver.send_key(egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(driver.app.size_dialog.is_none());
+
+    // Pressing Enter while a dialog control has focus must NOT silently confirm/close the dialog.
+    driver.app.execute_command(&driver.ctx, Command::Resize);
+    driver.step();
+    driver.step();
+    // Tab moves keyboard focus onto a dialog control.
+    driver.send_key(egui::Key::Tab, egui::Modifiers::NONE);
+    assert!(driver.ctx.memory(|m| m.focused().is_some()));
+    driver.send_key(egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(
+        driver.app.size_dialog.is_some(),
+        "Enter on a focused body control must not bypass it to submit the dialog"
+    );
+    driver.send_key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(driver.app.size_dialog.is_none());
+    Ok(())
+}

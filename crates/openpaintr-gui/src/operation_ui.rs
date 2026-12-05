@@ -467,10 +467,16 @@ fn operation_dialog_in_package(
     let response = modal_over_preview(ctx, "operation_dialog").show(ctx, |ui| {
         let chrome = Chrome::with_width_salt(ui, "operation_dialog", &label_key, 340.0);
         let close = chrome.header(ui, &plugin_text::entry_text(&label_key));
-        let mut changed = match &mut session.levels {
-            Some(levels) => levels.ui(ui, &mut session.inner.params),
-            None => schema_ui(ui, &schema, &mut session.inner.params),
-        };
+        let max_body = (ctx.content_rect().height() - 150.0).max(120.0);
+        let mut changed = egui::ScrollArea::vertical()
+            .id_salt(("operation_body", label_key.as_str()))
+            .max_height(max_body)
+            .auto_shrink([false, true])
+            .show(ui, |ui| match &mut session.levels {
+                Some(levels) => levels.ui(ui, &mut session.inner.params),
+                None => schema_ui(ui, &schema, &mut session.inner.params),
+            })
+            .inner;
         if let Some(error) = &error {
             ui.colored_label(ui.visuals().error_fg_color, error.as_str());
         }
