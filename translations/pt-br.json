@@ -443,6 +443,7 @@
   "open-colors": "Abrir seletor de cores completo",
   "open-recent": "Abrir recentes",
   "operation-duplicate": "Já existe uma operação registrada com este identificador",
+  "operation-failed": "A operação foi interrompida inesperadamente",
   "operation-invalid-description": "A operação se descreve de forma incorreta",
   "operation-invalid-parameter": "Parâmetro de operação inválido",
   "operation-reserved-id": "Este identificador é reservado para as operações do próprio OpenPaintR",

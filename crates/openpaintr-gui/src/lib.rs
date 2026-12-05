@@ -492,6 +492,7 @@ impl App {
 
     fn paint_selection(&mut self, erase: bool) {
         self.finish_opacity();
+        self.commit_active_session();
         let color = self.palette.primary();
         let result = if erase {
             self.tab_mut().editor.erase_selection("erase-selection")

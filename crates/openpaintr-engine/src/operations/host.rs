@@ -76,6 +76,9 @@ impl OperationContext {
     /// The area an operation changes: the selection's bounds within the canvas,
     /// or the whole canvas. `None` when the selection lies outside it.
     pub fn area(&self) -> Option<Bounds> {
+        if self.size.0 == 0 || self.size.1 == 0 {
+            return None;
+        }
         let canvas = ((0, 0), (self.size.0 - 1, self.size.1 - 1));
         match self.selection_bounds {
             Some(bounds) => intersect(bounds, canvas),

@@ -397,6 +397,48 @@ fn shift_s_cycles_backward_and_clipboard_release_uses_press_modifiers() -> Resul
     Ok(())
 }
 
+#[test]
+fn command_modifier_resolves_ctrl_shortcuts_and_mouse_gestures() -> Result<(), String> {
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let mut shortcuts = Shortcuts::load(user_file(directory.path().join(FILE_NAME)));
+    let ctx = egui::Context::default();
+
+    // macOS Cmd+Z (command=true, ctrl=false) must resolve Ctrl+Z.
+    let cmd_only = Modifiers {
+        command: true,
+        mac_cmd: true,
+        ..Modifiers::NONE
+    };
+    let mut actions = Vec::new();
+    let _ = ctx.run(
+        egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: Key::Z,
+                physical_key: Some(Key::Z),
+                pressed: true,
+                repeat: false,
+                modifiers: cmd_only,
+            }],
+            time: Some(0.1),
+            modifiers: cmd_only,
+            ..Default::default()
+        },
+        |ctx| {
+            actions = shortcuts.commands(ctx, false);
+        },
+    );
+    assert_eq!(actions, [Command::Undo]);
+
+    let ctrl_flag = super::ModFlags {
+        ctrl: true,
+        alt: false,
+        shift: false,
+    };
+    assert!(ctrl_flag.matches(cmd_only));
+    assert!(ctrl_flag.all_held(cmd_only));
+    Ok(())
+}
+
 fn paint_net_bindings(profiles: &Profiles) -> &BTreeMap<String, Vec<String>> {
     &profiles.profiles[PAINT_NET].bindings
 }

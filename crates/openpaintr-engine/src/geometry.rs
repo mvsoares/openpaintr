@@ -298,6 +298,9 @@ pub fn resample(
     let (x, y) = (f64::from(point.0), f64::from(point.1));
     let nearest = |position| {
         let (sx, sy) = inverse(position);
+        if !sx.is_finite() || !sy.is_finite() {
+            return Pixel::default();
+        }
         at(sx.floor() as i64, sy.floor() as i64)
     };
     match method {
@@ -585,5 +588,19 @@ mod tests {
         let prepared = affine.prepared();
         let (sx, sy) = prepared.inverse((4.0, 4.0));
         assert!(!sx.is_finite() && !sy.is_finite());
+        let red = Pixel([255, 0, 0, 255]);
+        for method in Resampling::ALL {
+            let sampled = resample(
+                |x, y| pixel(&[red], (1, 1), x, y),
+                |pt| prepared.inverse(pt),
+                (0, 0),
+                method,
+            );
+            assert_eq!(
+                sampled,
+                Pixel::default(),
+                "non-finite inverse must return transparent in {method:?}"
+            );
+        }
     }
 }

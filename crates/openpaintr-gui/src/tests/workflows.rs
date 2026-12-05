@@ -401,3 +401,83 @@ fn new_layer_names_and_engine_errors_follow_the_interface_language() -> io::Resu
     }
     Ok(())
 }
+
+#[test]
+fn geometry_fill_and_new_tab_preserve_uncommitted_sessions() -> io::Result<()> {
+    use super::super::vector_tools::{ShapeParams, ShapeSession};
+
+    let red = Pixel([240, 20, 20, 255]);
+    let blue = Pixel([20, 20, 240, 255]);
+    let make_shape = |color: Pixel| {
+        ActiveSession::Shape(ShapeSession::new(
+            egui::vec2(0.0, 0.0),
+            egui::vec2(3.0, 3.0),
+            color,
+            color,
+            ShapeParams::default(),
+        ))
+    };
+
+    // 1. FlipImageX commits active shape before flipping instead of erasing it.
+    let mut driver = TestDriver::new(Document::new(8, 8)?);
+    driver.app.tab_mut().session = Some(make_shape(red));
+    driver.app.execute_command(&driver.ctx, Command::FlipImageX);
+    assert!(driver.app.tab().session.is_none());
+    // Original rect at x=0..3 flipped horizontally lands at x=4..7.
+    assert_eq!(driver.app.tab().editor.document.pixel(0, 6, 1), Some(red));
+
+    // 2. Flatten commits active shape before flattening.
+    let mut driver = TestDriver::new(Document::new(8, 8)?);
+    driver.app.tab_mut().session = Some(make_shape(red));
+    driver.app.execute_command(&driver.ctx, Command::Flatten);
+    assert!(driver.app.tab().session.is_none());
+    assert_eq!(driver.app.tab().editor.document.pixel(0, 1, 1), Some(red));
+
+    // 3. open_in_new_tab keeps Tab 0 and its active session intact instead of overwriting Tab 0.
+    let mut driver = TestDriver::new(Document::new(8, 8)?);
+    driver.app.tab_mut().session = Some(make_shape(red));
+    driver
+        .app
+        .open_in_new_tab(Document::new(4, 4)?, "opened.png".into(), None);
+    assert_eq!(driver.app.tabs.len(), 2);
+    assert!(driver.app.tabs[0].session.is_some());
+
+    // 4. Fill Selection commits active session before filling the selected area.
+    let mut driver = TestDriver::new(Document::new(8, 8)?);
+    driver.app.tab_mut().session = Some(ActiveSession::Shape(ShapeSession::new(
+        egui::vec2(0.0, 0.0),
+        egui::vec2(7.0, 7.0),
+        red,
+        red,
+        ShapeParams::default(),
+    )));
+    driver.app.tab_mut().editor.selection = Some(Selection::new(Shape::Rectangle, (5, 5), (7, 7)));
+    driver.app.palette.set_primary(blue);
+    driver.app.execute_command(&driver.ctx, Command::Fill);
+    assert!(driver.app.tab().session.is_none());
+    assert_eq!(driver.app.tab().editor.document.pixel(0, 6, 6), Some(blue));
+    // Undoing Fill reveals the committed shape that was saved before Fill ran.
+    assert!(driver.app.tab_mut().editor.undo()?);
+    assert_eq!(driver.app.tab().editor.document.pixel(0, 6, 6), Some(red));
+
+    // 5. Resize dialog commits active session before resizing.
+    let mut driver = TestDriver::new(Document::new(8, 8)?);
+    driver.app.tab_mut().session = Some(ActiveSession::Shape(ShapeSession::new(
+        egui::vec2(0.0, 0.0),
+        egui::vec2(7.0, 7.0),
+        red,
+        red,
+        ShapeParams::default(),
+    )));
+    driver.app.execute_command(&driver.ctx, Command::Resize);
+    let output = driver.step();
+    let apply = tr("apply");
+    let rect = text_rects(&output, apply)
+        .into_iter()
+        .last()
+        .expect("resize dialog apply button");
+    driver.click(rect.center(), PointerButton::Primary, egui::Modifiers::NONE);
+    assert!(driver.app.tab().session.is_none());
+    assert_eq!(driver.app.tab().editor.document.pixel(0, 4, 4), Some(red));
+    Ok(())
+}

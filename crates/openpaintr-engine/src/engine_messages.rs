@@ -16,6 +16,7 @@ macro_rules! messages {
 messages! {
     CARRY_TOO_LARGE = "operation-carry-too-large" => "The operation passed more data between strips than allowed";
     DUPLICATE_OPERATION = "operation-duplicate" => "An operation with this identifier is already registered";
+    OPERATION_FAILED = "operation-failed" => "The operation stopped unexpectedly";
     EMPTY_SELECTION = "empty-selection" => "Empty selection";
     INVALID_OPERATION = "operation-invalid-description" => "The operation describes itself incorrectly";
     INVALID_PARAMETER = "operation-invalid-parameter" => "Invalid operation parameter";

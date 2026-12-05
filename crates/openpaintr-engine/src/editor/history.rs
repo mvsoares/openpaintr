@@ -238,9 +238,24 @@ impl Edit {
         match self {
             Self::Restored { paste, edge, cut } => {
                 if redo {
+                    let needed = usize::from(matches!(paste.as_ref(), Self::LayerInserted { .. }))
+                        + usize::from(matches!(edge, Some(EdgeChange::Added { .. })));
+                    if needed > 0 {
+                        editor.document.check_room_for_layers(needed)?;
+                    }
                     paste.apply(editor, true)?;
                     match edge {
                         Some(EdgeChange::Added { index, data }) => {
+                            let Some(candidate) = data.as_ref() else {
+                                paste.apply(editor, false)?;
+                                return Err(io::Error::from(io::ErrorKind::InvalidInput));
+                            };
+                            if let Err(error) =
+                                editor.document.check_insert_layer_data(*index, candidate)
+                            {
+                                paste.apply(editor, false)?;
+                                return Err(error);
+                            }
                             let layer = data.take().expect("edge layer data");
                             if let Err(error) = editor.document.insert_layer_data(*index, layer) {
                                 paste.apply(editor, false)?;

@@ -443,6 +443,7 @@
   "open-colors": "打开完整颜色选择器",
   "open-recent": "打开最近文件",
   "operation-duplicate": "已注册具有此标识符的操作",
+  "operation-failed": "操作意外停止",
   "operation-invalid-description": "操作的自我描述不正确",
   "operation-invalid-parameter": "无效的操作参数",
   "operation-reserved-id": "此标识符保留给 OpenPaintR 自身的操作",

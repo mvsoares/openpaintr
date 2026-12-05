@@ -548,6 +548,7 @@ impl DocumentTab {
     pub(super) fn is_untouched_default(&self) -> bool {
         !self.editor.has_edits()
             && !self.editor.can_redo()
+            && self.session.is_none()
             && self.project_path.is_none()
             && self.name.is_empty()
     }

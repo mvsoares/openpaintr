@@ -326,6 +326,9 @@ impl TextSession {
         style: TextStyle,
     ) -> Vec<Pixel> {
         let mut out = base_layer.to_vec();
+        if size.0 == 0 || size.1 == 0 {
+            return out;
+        }
         let paints = self.paints(catalog, size, aa_mode, style);
         paint::apply(&mut out, paint::whole(size), selection, &paints);
         out
@@ -614,5 +617,25 @@ mod tests {
                 assert!(compared > 10, "{family}: {compared}");
             }
         }
+    }
+
+    #[test]
+    fn zero_dimension_text_render_preview_returns_empty_without_panicking() {
+        let mut catalog = FontCatalog::new();
+        let mut session =
+            TextSession::new(Vec2::ZERO, Pixel([255, 0, 0, 255]), TextParams::default());
+        session.text = "Hello".to_owned();
+        assert!(
+            session
+                .render_preview(
+                    &mut catalog,
+                    &[],
+                    (0, 0),
+                    None,
+                    AaMode::Analytical,
+                    TextStyle::Smooth,
+                )
+                .is_empty()
+        );
     }
 }

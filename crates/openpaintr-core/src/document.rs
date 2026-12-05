@@ -270,6 +270,12 @@ impl Document {
     /// Replaces the metadata, if it is within the limits.
     pub fn set_metadata(&mut self, metadata: Metadata) -> io::Result<()> {
         metadata.check()?;
+        if !self.pdn_items.is_empty() {
+            let updated = pdn_metadata::sync_removed(&self.pdn_items, &self.metadata, &metadata);
+            if updated.len() != self.pdn_items.len() {
+                self.pdn_items = Arc::new(updated);
+            }
+        }
         self.metadata = Arc::new(metadata);
         Ok(())
     }
@@ -518,9 +524,15 @@ impl Document {
         Ok(previous)
     }
 
-    pub fn insert_layer_data(&mut self, index: usize, data: LayerData) -> io::Result<()> {
+    /// Validates that `data` can be inserted at `index` without mutating the
+    /// document.
+    pub fn check_insert_layer_data(&self, index: usize, data: &LayerData) -> io::Result<()> {
         self.check_insert_position(index)?;
-        self.validate_layer_data(&data)?;
+        self.validate_layer_data(data)
+    }
+
+    pub fn insert_layer_data(&mut self, index: usize, data: LayerData) -> io::Result<()> {
+        self.check_insert_layer_data(index, &data)?;
         self.layers.insert(index, Layer::new(data));
         Ok(())
     }

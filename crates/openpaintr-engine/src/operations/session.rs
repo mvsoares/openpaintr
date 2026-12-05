@@ -163,7 +163,17 @@ impl OperationSession {
         let spawned = thread::Builder::new()
             .name("operation-preview".into())
             .spawn(move || {
+                struct NotifyOnDrop(Arc<dyn Fn() + Send + Sync>);
+                impl Drop for NotifyOnDrop {
+                    fn drop(&mut self) {
+                        (self.0)();
+                    }
+                }
                 let (operation, ctx, params, source, selection, spare, cancel, notify) = job;
+                // Declared before `sender` so `sender` drops first on unwind,
+                // guaranteeing `poll()` observes `Disconnected` when woken.
+                let _notify = NotifyOnDrop(notify);
+                let sender = sender;
                 let done = run_worker(
                     operation.as_ref(),
                     ctx,
@@ -175,7 +185,6 @@ impl OperationSession {
                 );
                 let _ = sender.send(done);
                 drop(sender);
-                notify();
             });
         match spawned {
             Ok(_) => self.running = Some((self.generation, cancel, receiver)),
@@ -191,7 +200,15 @@ impl OperationSession {
             let generation = *generation;
             match receiver.try_recv() {
                 Err(TryRecvError::Empty) => return false,
-                Err(TryRecvError::Disconnected) => self.running = None,
+                Err(TryRecvError::Disconnected) => {
+                    self.running = None;
+                    if generation == self.generation {
+                        self.error = Some(crate::engine_messages::failed(
+                            crate::engine_messages::OPERATION_FAILED,
+                        ));
+                        changed = true;
+                    }
+                }
                 Ok(done) => {
                     self.running = None;
                     match done {
@@ -572,5 +589,96 @@ mod tests {
         assert_eq!(params.get("seed"), Some(ParamValue::Seed(s2)));
         assert_eq!(pixels[0], Pixel([0x06, 0x05, 0x04, 255]));
         Ok(())
+    }
+
+    struct PanicOp {
+        descriptor: OperationDescriptor,
+        schema: UiSchema,
+    }
+
+    impl Operation for PanicOp {
+        fn descriptor(&self) -> &OperationDescriptor {
+            &self.descriptor
+        }
+
+        fn schema(&self) -> &UiSchema {
+            &self.schema
+        }
+
+        fn plan(
+            &self,
+            _ctx: &OperationContext,
+            _params: &ParamBag,
+            _cancel: &CancelToken,
+        ) -> io::Result<RenderPlan> {
+            panic!("simulated worker panic");
+        }
+
+        fn render_tile(
+            &self,
+            _ctx: &OperationContext,
+            _params: &ParamBag,
+            _reduction: Option<&[u8]>,
+            _src: &TileView<'_>,
+            _out: &mut [Pixel],
+            _cancel: &CancelToken,
+        ) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn worker_panic_sets_localized_error_instead_of_stalling() {
+        let op = Arc::new(PanicOp {
+            descriptor: OperationDescriptor {
+                id: OperationId::new("test.panic"),
+                label_key: "levels".into(),
+                kind: OperationKind::Adjustment,
+                category_key: None,
+                shortcut_action: None,
+                shortcuts: DefaultShortcuts::default(),
+                dialog: DialogKind::Schema,
+                supports_repeat: true,
+                order: 0,
+            },
+            schema: UiSchema { nodes: Vec::new() },
+        });
+        let source = vec![Pixel([1, 2, 3, 255]); 4];
+        let ctx = OperationContext {
+            size: (2, 2),
+            dpi_x: 96.0,
+            dpi_y: 96.0,
+            primary: Pixel::default(),
+            secondary: Pixel::default(),
+            selection_bounds: None,
+            seed: 0,
+        };
+        assert_eq!(
+            OperationContext {
+                size: (0, 0),
+                ..ctx
+            }
+            .area(),
+            None
+        );
+        let mut session = OperationSession::new(op, ctx, &source, None);
+        let notified = Arc::new(AtomicBool::new(false));
+        let notified_flag = notified.clone();
+        let notify: Arc<dyn Fn() + Send + Sync> =
+            Arc::new(move || notified_flag.store(true, Ordering::Release));
+        session.start_render(notify.clone());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !notified.load(Ordering::Acquire) {
+            assert!(Instant::now() < deadline, "notify not called on panic");
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert!(session.poll(notify.clone()));
+        assert!(!session.rendering());
+        let error = session.error().expect("panic must populate error");
+        let diagnostic = error
+            .get_ref()
+            .and_then(|s| s.downcast_ref::<openpaintr_core::Diagnostic>())
+            .expect("localized diagnostic");
+        assert_eq!(diagnostic.key(), "operation-failed");
     }
 }

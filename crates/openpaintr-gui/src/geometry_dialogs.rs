@@ -160,6 +160,8 @@ impl App {
                     return;
                 }
                 self.switch_tab(dialog.tab);
+                self.finish_opacity();
+                self.commit_active_session();
                 let tab = self.tab();
                 let selected = tab.editor.selected;
                 let size = dialog.dimensions;

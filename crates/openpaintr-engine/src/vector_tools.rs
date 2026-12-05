@@ -676,6 +676,9 @@ impl LineCurveSession {
         aa_mode: AaMode,
     ) -> Vec<Pixel> {
         let mut out = base_layer.to_vec();
+        if size.0 == 0 || size.1 == 0 {
+            return out;
+        }
         let paints = self.paints(size, aa_mode);
         paint::apply(&mut out, paint::whole(size), selection, &paints);
         out
@@ -846,6 +849,9 @@ impl ShapeSession {
         aa_mode: AaMode,
     ) -> Vec<Pixel> {
         let mut out = base_layer.to_vec();
+        if size.0 == 0 || size.1 == 0 {
+            return out;
+        }
         let paints = self.paints(size, aa_mode);
         paint::apply(&mut out, paint::whole(size), selection, &paints);
         out
@@ -1055,5 +1061,32 @@ mod tests {
                 "thickness {thickness} spans differ: Analytical=({a0}, {a1}) Ssaa=({s0}, {s1})"
             );
         }
+    }
+
+    #[test]
+    fn zero_dimension_render_preview_returns_empty_without_panicking() {
+        let line = LineCurveSession::new(
+            vec2(0.0, 0.0),
+            vec2(4.0, 4.0),
+            Pixel([255, 0, 0, 255]),
+            LineCurveParams::default(),
+        );
+        assert!(
+            line.render_preview(&[], (0, 0), None, AaMode::Analytical)
+                .is_empty()
+        );
+
+        let shape = ShapeSession::new(
+            vec2(0.0, 0.0),
+            vec2(4.0, 4.0),
+            Pixel([255, 0, 0, 255]),
+            Pixel([0, 0, 255, 255]),
+            ShapeParams::default(),
+        );
+        assert!(
+            shape
+                .render_preview(&[], (0, 0), None, AaMode::Analytical)
+                .is_empty()
+        );
     }
 }

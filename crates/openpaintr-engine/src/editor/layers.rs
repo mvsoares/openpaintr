@@ -222,12 +222,55 @@ impl Editor {
         let size = self.document.dimensions();
         let source = self.active_pixels()?;
         let mut pixels = try_vec_with_capacity(source.len())?;
+        let (w, h) = (i64::from(size.0), i64::from(size.1));
         for y in 0..size.1 {
             for x in 0..size.0 {
-                let (sx, sy) = operation.source(size, (x, y));
-                pixels.push(geometry::pixel(source, size, i64::from(sx), i64::from(sy)));
+                let (sx, sy) = match operation {
+                    geometry::Orthogonal::Clockwise => (
+                        i64::from(y) + (w - h).div_euclid(2),
+                        (w + h).div_euclid(2) - 1 - i64::from(x),
+                    ),
+                    geometry::Orthogonal::Counterclockwise => (
+                        (w + h).div_euclid(2) - 1 - i64::from(y),
+                        i64::from(x) + (h - w).div_euclid(2),
+                    ),
+                    _ => {
+                        let (sx, sy) = operation.source(size, (x, y));
+                        (i64::from(sx), i64::from(sy))
+                    }
+                };
+                pixels.push(geometry::pixel(source, size, sx, sy));
             }
         }
         self.commit_buffer(pixels, None, operation.label_key())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openpaintr_core::{Document, Pixel};
+
+    #[test]
+    fn orthogonal_layer_rotates_non_square_canvas_without_underflow() -> io::Result<()> {
+        for (w, h, op) in [
+            (4, 2, geometry::Orthogonal::Clockwise),
+            (2, 4, geometry::Orthogonal::Counterclockwise),
+            (3, 2, geometry::Orthogonal::Clockwise),
+            (2, 3, geometry::Orthogonal::Counterclockwise),
+        ] {
+            let mut doc = Document::new(w, h)?;
+            let red = Pixel([255, 0, 0, 255]);
+            doc.set_pixel(0, w / 2, h / 2, red)?;
+            let mut editor = Editor::new(doc);
+            editor.orthogonal_layer(op)?;
+            assert_eq!(editor.document.dimensions(), (w, h));
+            let layer = editor.document.layer_pixels(0).expect("layer");
+            assert!(
+                layer.contains(&red),
+                "centered pixel should survive 90-degree layer rotation for {w}x{h} {op:?}"
+            );
+        }
+        Ok(())
     }
 }
