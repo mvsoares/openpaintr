@@ -580,4 +580,31 @@ mod tests {
             });
         }
     }
+
+    #[test]
+    fn audited_catalog_translations_and_rtl_labels_are_consistent() {
+        let catalogs = Catalogs::bundled();
+        // pt-br translates blend modes and feather-field and uses uppercase XOR.
+        assert_eq!(catalogs.lookup("pt-br", "blend.xor"), "XOR");
+        assert_ne!(catalogs.lookup("pt-br", "blend.multiply"), "Multiply");
+        assert_ne!(catalogs.lookup("pt-br", "feather-field"), "Feather:");
+        // ar-sa disambiguates antialiasing vs feather, restores ellipsis, and avoids leading LTR "RGB".
+        assert_ne!(
+            catalogs.lookup("ar-sa", "antialiasing"),
+            catalogs
+                .lookup("ar-sa", "feather-field")
+                .trim_end_matches(':')
+        );
+        assert!(catalogs.lookup("ar-sa", "placeholder-text").ends_with('…'));
+        assert!(
+            !catalogs.lookup("ar-sa", "png-rgb-black").starts_with("RGB"),
+            "Arabic RGB label must not start with strong LTR"
+        );
+        assert!(
+            !catalogs.lookup("ar-sa", "png-rgb-white").starts_with("RGB"),
+            "Arabic RGB label must not start with strong LTR"
+        );
+        // ja-jp field label ends with a colon.
+        assert!(catalogs.lookup("ja-jp", "transform-field").ends_with(':'));
+    }
 }

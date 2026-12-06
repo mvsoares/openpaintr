@@ -100,6 +100,11 @@ const MAX_OUTLINE_THICKNESS: u32 = 64;
 /// Opens the editor and runs it until its window closes, with the renderer
 /// chosen in Preferences or the other one when it cannot start.
 pub fn run() -> io::Result<()> {
+    run_with_files(Vec::new())
+}
+
+/// Like [`run`], opening each file in `initial_files` once the editor starts.
+pub fn run_with_files(initial_files: Vec<std::path::PathBuf>) -> io::Result<()> {
     let locale = i18n::Locale::load();
     let document = locale.with(|| new_document(DEFAULT_SIZE.0, DEFAULT_SIZE.1))?;
     let settings = GlobalSettings::load();
@@ -119,7 +124,16 @@ pub fn run() -> io::Result<()> {
         APP_NAME,
         settings.renderer,
         options,
-        move |creation, failure| Box::new(start(creation, document, settings, locale, failure)),
+        move |creation, failure| {
+            Box::new(start(
+                creation,
+                document,
+                settings,
+                locale,
+                failure,
+                initial_files,
+            ))
+        },
     )
 }
 
@@ -131,6 +145,7 @@ fn start(
     settings: GlobalSettings,
     locale: i18n::Locale,
     failure: Option<renderer::Failure>,
+    initial_files: Vec<std::path::PathBuf>,
 ) -> App {
     let mut app = App::with_settings(&creation.egui_ctx, document, settings);
     app.history_budget = app.settings.history_memory.budget();
@@ -152,6 +167,9 @@ fn start(
         }
         app.recent = RecentFiles::from_user_files();
         app.palette = ColorPalette::from_user_files(DEFAULT_PRIMARY, DEFAULT_SECONDARY);
+        // Open initial files on the first frame so `egui_ctx` has received
+        // the GPU's real `max_texture_side` instead of its 2048 default.
+        app.pending_initial_files = initial_files;
     });
     app
 }
@@ -210,6 +228,7 @@ struct App {
     notice_action: Option<frame::NoticeAction>,
     error_flash: Option<flash::Flash>,
     pending_close: Option<PendingClose>,
+    pending_initial_files: Vec<std::path::PathBuf>,
     new_size: Option<(u32, u32)>,
     allow_close: bool,
     fullscreen: bool,
@@ -280,6 +299,7 @@ impl App {
             notice_action: None,
             error_flash: None,
             pending_close: None,
+            pending_initial_files: Vec::new(),
             new_size: None,
             allow_close: false,
             fullscreen: false,

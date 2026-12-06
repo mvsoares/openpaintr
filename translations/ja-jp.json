@@ -657,7 +657,7 @@
   "toggle-numeric-color": "RGB、HSV、16 進数、アルファの入力欄を切り替え",
   "tolerance-field": "許容値:",
   "tool-field": "ツール:",
-  "transform-field": "変換する",
+  "transform-field": "変換:",
   "transform-layer": "レイヤーを変形",
   "transform-pixels": "ピクセルを変換する",
   "transform-selection": "選択範囲を変形",

@@ -340,6 +340,27 @@ impl App {
         ok
     }
 
+    pub(super) fn open_paths(
+        &mut self,
+        ctx: &egui::Context,
+        paths: Vec<PathBuf>,
+        preserve_existing: bool,
+    ) {
+        if paths.is_empty() {
+            return;
+        }
+        let mut preserved = preserve_existing.then(|| self.notice.clone()).flatten();
+        for path in paths {
+            self.open_path(ctx, path);
+            if matches!(self.notice, Some((_, true))) && !matches!(preserved, Some((_, true))) {
+                preserved = self.notice.clone();
+            }
+        }
+        if let Some(notice) = preserved {
+            self.notice = Some(notice);
+        }
+    }
+
     pub(super) fn open_path(&mut self, ctx: &egui::Context, path: PathBuf) {
         let result = (|| {
             let Opened {

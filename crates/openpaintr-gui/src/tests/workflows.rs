@@ -529,3 +529,51 @@ fn dropped_files_open_and_enter_submits_modal_dialogs() -> io::Result<()> {
     assert!(driver.app.size_dialog.is_none());
     Ok(())
 }
+
+#[test]
+fn pending_initial_files_open_after_gpu_texture_limit_and_preserve_errors() -> io::Result<()> {
+    let dir = std::env::temp_dir().join(format!(
+        "openpaintr-gui-initial-files-{}",
+        std::process::id()
+    ));
+    struct Guard(PathBuf);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _guard = Guard(dir.clone());
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+
+    // Save a 2100x8 PNG (exceeds egui's pre-first-frame 2048 default) and a corrupt file.
+    let wide_path = dir.join("wide.png");
+    let corrupt_path = dir.join("corrupt.png");
+    let wide_doc = Document::new(2100, 8)?;
+    let png = openpaintr_engine::files::SaveFormat::new(&Registry::builtin(), "openpaintr.png")?
+        .encode(&wide_doc)?;
+    std::fs::write(&wide_path, png)?;
+    std::fs::write(&corrupt_path, b"not a png")?;
+
+    let mut driver = TestDriver::new(Document::new(8, 8)?);
+    driver.app.pending_initial_files = vec![corrupt_path, wide_path];
+    let _ = driver.ctx.run(
+        egui::RawInput {
+            screen_rect: Some(driver.screen),
+            max_texture_side: Some(4096),
+            ..Default::default()
+        },
+        |ctx| driver.app.ui_frame(ctx),
+    );
+    assert!(driver.app.pending_initial_files.is_empty());
+    assert_eq!(
+        driver.app.tab().editor.document.dimensions(),
+        (2100, 8),
+        "initial file wider than 2048px should open using the GPU max_texture_side"
+    );
+    assert!(
+        matches!(driver.app.notice, Some((_, true))),
+        "error from corrupt initial file must not be overwritten by subsequent File opened notice"
+    );
+    Ok(())
+}
