@@ -10,7 +10,9 @@ use std::{
     },
 };
 
-use openpaintr_core::{CancelToken, Document, Pixel, for_each_row_with, try_vec_filled};
+use openpaintr_core::{
+    CancelToken, Document, Pixel, for_each_item_with, for_each_row_with, try_vec_filled,
+};
 
 use super::{
     registry::{Operation, OperationId},
@@ -209,35 +211,61 @@ pub fn prepare<'a>(
         return Err(invalid_input(INVALID_OPERATION));
     }
     let reduction = match (operation.reduction(), ctx.area()) {
-        (None, _) | (_, None) => None,
         (Some(reduction), Some(area)) => {
-            let mut partials = Vec::new();
-            let mut input = Vec::new();
-            let mut coverage = Vec::new();
-            for (origin, size) in tiles(area) {
-                cancel.check()?;
-                read_tile(source, ctx.size, origin, size, plan, &mut input)?;
-                let view = TileView {
-                    origin,
-                    size,
-                    halo: plan.halo,
-                    pixels: &input,
-                    sources: &[],
-                };
-                coverage.clear();
-                if let Some(selection) = selection {
-                    for y in origin.1..origin.1 + size.1 {
-                        coverage.extend(
-                            (origin.0..origin.0 + size.0).map(|x| selection.coverage_u8((x, y))),
-                        );
+            let tile_list: Vec<_> = tiles(area).collect();
+            let mut slots: Vec<Option<Vec<u8>>> = vec![None; tile_list.len()];
+            let abort = AtomicBool::new(false);
+            let failure = Mutex::new(None);
+            for_each_item_with(
+                &mut slots,
+                || (Vec::new(), Vec::new()),
+                |(input, coverage), index, slot| {
+                    if abort.load(Ordering::Relaxed) {
+                        return;
                     }
-                }
-                let coverage = selection.map(|_| coverage.as_slice());
-                partials.push(reduction.reduce_tile(&ctx, &params, &view, coverage, cancel)?);
+                    let (origin, size) = tile_list[index];
+                    let outcome = cancel.check().and_then(|()| {
+                        read_tile(source, ctx.size, origin, size, plan, input)?;
+                        let view = TileView {
+                            origin,
+                            size,
+                            halo: plan.halo,
+                            pixels: input,
+                            sources: &[],
+                        };
+                        coverage.clear();
+                        if let Some(selection) = selection {
+                            for y in origin.1..origin.1 + size.1 {
+                                coverage.extend(
+                                    (origin.0..origin.0 + size.0)
+                                        .map(|x| selection.coverage_u8((x, y))),
+                                );
+                            }
+                        }
+                        let coverage = selection.map(|_| coverage.as_slice());
+                        reduction.reduce_tile(&ctx, &params, &view, coverage, cancel)
+                    });
+                    match outcome {
+                        Ok(partial) => *slot = Some(partial),
+                        Err(error) => {
+                            abort.store(true, Ordering::Relaxed);
+                            failure
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .get_or_insert(error);
+                        }
+                    }
+                },
+            );
+            if let Some(error) = failure.into_inner().unwrap_or_else(PoisonError::into_inner) {
+                return Err(error);
             }
             cancel.check()?;
+            let partials: Vec<Vec<u8>> = slots.into_iter().flatten().collect();
             Some(reduction.finish(&ctx, &params, partials, cancel)?)
         }
+        (None, Some(_)) => operation.precompute(&ctx, &params)?,
+        (_, None) => None,
     };
     Ok(Prepared {
         operation,

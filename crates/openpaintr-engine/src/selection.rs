@@ -143,13 +143,54 @@ impl Mask {
 
     fn bounds(&self, inverted: bool) -> Option<Bounds> {
         let bbox = if inverted {
-            let mut copy = self.inner.clone();
-            copy.invert();
-            copy.bbox()
+            self.inverted_bbox()
         } else {
             self.inner.bbox()
         };
         bbox.map(|[x0, y0, x1, y1]| ((x0 as u32, y0 as u32), ((x1 - 1) as u32, (y1 - 1) as u32)))
+    }
+
+    /// Bounding box `[x0, y0, x1, y1)` (exclusive) of pixels where `255 - v != 0`
+    /// (`v < 255`), scanned directly over tile spans without cloning the mask.
+    fn inverted_bbox(&self) -> Option<[i32; 4]> {
+        let w = self.inner.w as i32;
+        let h = self.inner.h as i32;
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let mut min_x = i32::MAX;
+        let mut min_y = i32::MAX;
+        let mut max_x = -1_i32;
+        let mut max_y = -1_i32;
+        for y in 0..h {
+            let mut x = 0;
+            while x < w {
+                let (span, n) = self.inner.span(x, y, w - x);
+                if n <= 0 {
+                    break;
+                }
+                match span {
+                    gfx::tmask::Span::Full => {}
+                    gfx::tmask::Span::Empty => {
+                        min_x = min_x.min(x);
+                        min_y = min_y.min(y);
+                        max_x = max_x.max(x + n - 1);
+                        max_y = max_y.max(y);
+                    }
+                    gfx::tmask::Span::Bytes(bytes) => {
+                        if let Some(lo) = bytes.iter().position(|&b| b < 255) {
+                            let hi = bytes.iter().rposition(|&b| b < 255).unwrap_or(lo);
+                            min_x = min_x.min(x + lo as i32);
+                            min_y = min_y.min(y);
+                            max_x = max_x.max(x + hi as i32);
+                            max_y = max_y.max(y);
+                        }
+                    }
+                }
+                x += n;
+            }
+        }
+        (max_x >= 0).then_some([min_x, min_y, max_x + 1, max_y + 1])
     }
 }
 
@@ -817,5 +858,44 @@ mod tests {
         inverted_ellipse.inverted = true;
         assert!(inverted_ellipse.coverage_u8((0, 0)) > 0);
         assert_eq!(inverted_ellipse.bounds((1, 1)), Some(((0, 0), (0, 0))));
+    }
+
+    #[test]
+    fn inverted_mask_bounds_matches_clone_invert_bbox() -> io::Result<()> {
+        let sizes = [(1, 1), (16, 16), (130, 130)];
+        for size in sizes {
+            let mut masks = Vec::new();
+            // Empty mask
+            masks.push(Mask::empty(size)?);
+            // Full mask
+            let mut full = Mask::empty(size)?;
+            full.inner.clear(255);
+            masks.push(full);
+            // Single pixel at corner
+            let mut single = Mask::empty(size)?;
+            single.set((0, 0), 255);
+            masks.push(single);
+            // Partial coverage (< 255) on a full mask
+            let mut hole = Mask::empty(size)?;
+            hole.inner.clear(255);
+            hole.set((size.0 / 2, size.1 / 2), 128);
+            masks.push(hole);
+            // Tile boundary mask on larger canvas
+            if size.0 >= 130 {
+                let mut border = Mask::empty(size)?;
+                border.inner.clear(255);
+                border.set((63, 64), 0);
+                border.set((64, 63), 254);
+                border.set((129, 129), 10);
+                masks.push(border);
+            }
+
+            for mask in masks {
+                let mut reference = mask.inner.clone();
+                reference.invert();
+                assert_eq!(mask.inverted_bbox(), reference.bbox(), "size={size:?}");
+            }
+        }
+        Ok(())
     }
 }

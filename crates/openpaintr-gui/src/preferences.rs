@@ -49,6 +49,9 @@ pub(super) struct Preferences {
     pub section: Section,
     pub settings: GlobalSettings,
     pub locale: Locale,
+    /// Cached automatic history limit so opening the Performance tab does not
+    /// query physical memory via `openpaintr-platform` on every frame.
+    auto_history_limit: usize,
 }
 
 /// What the dialog asks the application to do.
@@ -71,6 +74,7 @@ impl Preferences {
             section: Section::default(),
             settings,
             locale,
+            auto_history_limit: HistoryMemory::Automatic.budget().limit,
         }
     }
 
@@ -168,7 +172,7 @@ impl Preferences {
                 for choice in HistoryMemory::ALL {
                     let label = choice.fixed_size().map_or_else(
                         || {
-                            let size = format_bytes(choice.budget().limit);
+                            let size = format_bytes(self.auto_history_limit);
                             i18n::format("history-memory-auto", &[&size])
                         },
                         str::to_owned,

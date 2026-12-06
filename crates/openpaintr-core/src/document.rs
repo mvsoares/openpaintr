@@ -228,6 +228,32 @@ impl Document {
         layer.data.pixels.make_mut().map(drop)
     }
 
+    /// Gives mutable access to `layer`'s pixels in one call, bumping its
+    /// revision and touching its cut edge only when `modify` reports a change.
+    pub fn edit_layer_pixels(
+        &mut self,
+        layer: usize,
+        modify: impl FnOnce(&mut [Pixel]) -> bool,
+    ) -> io::Result<bool> {
+        let layer = self
+            .layers
+            .get_mut(layer)
+            .ok_or_else(|| invalid_input(msg::LAYER_MISSING))?;
+        let pixels = layer.data.pixels.make_mut()?;
+        if modify(pixels) {
+            layer.revision = next_revision();
+            layer.data.touch_cut_edge();
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// A shared handle to `layer`'s pixels, cloned in O(1) without copying.
+    pub fn layer_pixels_shared(&self, layer: usize) -> Option<Pixels> {
+        self.layers.get(layer).map(|layer| layer.pixels.clone())
+    }
+
     pub fn add_layer(&mut self, name: impl Into<String>) -> io::Result<usize> {
         let index = self.layers.len();
         self.insert_blank_layer(index, name)?;
@@ -1158,6 +1184,45 @@ mod tests {
             assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
         }
         assert_eq!(doc.layer_count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn edit_layer_pixels_bumps_revision_only_on_change_and_shares_pixels() -> io::Result<()> {
+        let mut doc = Document::new(4, 4)?;
+        doc.mark_source_picture();
+        doc.set_layer_properties(
+            0,
+            LayerProps {
+                visible: false,
+                opacity: 255,
+            },
+        )?;
+        doc.mark_cut_edge(0)?;
+        doc.mark_source_picture();
+        let before_rev = doc.layer_revision(0).expect("revision");
+        let shared = doc.layer_pixels_shared(0).expect("shared pixels");
+        assert!(shared.shares_buffer(&doc.layer_pixels_shared(0).expect("shared")));
+        assert!(doc.is_cut_edge(0));
+        assert!(doc.has_source_picture());
+        assert!(doc.edit_layer_pixels(9, |_| true).is_err());
+
+        assert!(!doc.edit_layer_pixels(0, |_| false)?);
+        assert_eq!(doc.layer_revision(0), Some(before_rev));
+        assert!(doc.is_cut_edge(0));
+        assert!(doc.has_source_picture());
+
+        let color = Pixel([10, 20, 30, 255]);
+        assert!(doc.edit_layer_pixels(0, |pixels| {
+            pixels[0] = color;
+            true
+        })?);
+        assert_ne!(doc.layer_revision(0), Some(before_rev));
+        assert!(!doc.is_cut_edge(0));
+        assert!(!doc.has_source_picture());
+        assert_eq!(doc.pixel(0, 0, 0), Some(color));
+        // Previously cloned shared handle remains isolated via copy-on-write.
+        assert_eq!(shared[0], Pixel::default());
         Ok(())
     }
 }

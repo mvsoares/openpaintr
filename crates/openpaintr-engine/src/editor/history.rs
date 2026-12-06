@@ -309,11 +309,34 @@ impl Edit {
                 selection,
                 ..
             } => {
-                for &((x, y), before, after) in pixels.iter() {
+                let (width, height) = editor.document.dimensions();
+                if let Some(&((x, y), before, after)) = pixels
+                    .iter()
+                    .find(|((x, y), _, _)| *x >= width || *y >= height)
+                {
                     editor
                         .document
                         .set_pixel(*layer, x, y, if redo { after } else { before })?;
-                    editor.mark_dirty_point((x, y));
+                }
+                let mut bounds: Option<Bounds> = None;
+                if !pixels.is_empty() {
+                    editor.document.edit_layer_pixels(*layer, |layer_pixels| {
+                        for &((x, y), before, after) in pixels.iter() {
+                            let idx = (u64::from(y) * u64::from(width) + u64::from(x)) as usize;
+                            layer_pixels[idx] = if redo { after } else { before };
+                            bounds = Some(match bounds {
+                                Some((min, max)) => {
+                                    ((min.0.min(x), min.1.min(y)), (max.0.max(x), max.1.max(y)))
+                                }
+                                None => ((x, y), (x, y)),
+                            });
+                        }
+                        true
+                    })?;
+                }
+                if let Some((min, max)) = bounds {
+                    editor.mark_dirty_point(min);
+                    editor.mark_dirty_point(max);
                 }
                 editor.selected = *layer;
                 editor.swap_selection(selection);
@@ -550,57 +573,6 @@ impl Editor {
         if let Some(other) = swap {
             mem::swap(&mut self.selection, other);
         }
-    }
-
-    /// Applies and records new pixel values for the active layer, optionally
-    /// replacing the selection too.
-    pub(super) fn commit_changes(
-        &mut self,
-        changes: Vec<PixelChange>,
-        label: impl Into<HistoryLabel>,
-    ) -> io::Result<bool> {
-        let Some(rect) = bounds_of(changes.iter().map(|change| change.0)) else {
-            return Ok(false);
-        };
-        let size = self.document.dimensions();
-        let layer = self.selected;
-        let edit = match Storage::for_change(changes.len(), rect, size) {
-            Storage::Sparse => Edit::Raster {
-                layer,
-                pixels: changes,
-                selection: None,
-            },
-            storage => {
-                let area = match storage {
-                    Storage::Rect => rect,
-                    _ => ((0, 0), (size.0 - 1, size.1 - 1)),
-                };
-                let source = self
-                    .document
-                    .layer_pixels(layer)
-                    .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))?;
-                let mut other = paint::crop(source, size, area)?;
-                let width = bounds_size(area).0;
-                for ((x, y), _, after) in changes {
-                    other[((y - area.0.1) * width + (x - area.0.0)) as usize] = after;
-                }
-                match storage {
-                    Storage::Rect => Edit::RasterRect {
-                        layer,
-                        rect,
-                        other,
-                        selection: None,
-                    },
-                    _ => Edit::LayerPixels {
-                        layer,
-                        other: other.into(),
-                        selection: None,
-                    },
-                }
-            }
-        };
-        self.apply_and_record(label, edit)?;
-        Ok(true)
     }
 
     /// Replaces the active layer's pixels, keeping in the history only what the

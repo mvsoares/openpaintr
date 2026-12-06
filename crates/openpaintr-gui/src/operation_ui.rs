@@ -15,7 +15,7 @@ use std::{
 };
 
 use eframe::egui;
-use openpaintr_core::{CancelToken, Pixel};
+use openpaintr_core::{CancelToken, Pixel, Pixels};
 
 use super::{
     App,
@@ -51,14 +51,14 @@ impl OperationSession {
     fn new(
         operation: Arc<dyn Operation>,
         ctx: OperationContext,
-        source: &[Pixel],
+        source: Pixels,
         selection: Option<&Selection>,
         package: Option<Arc<Catalogs>>,
     ) -> Self {
         let levels = (operation.descriptor().dialog == DialogKind::Native(NativeDialog::Levels))
-            .then(|| LevelsState::new(levels::histogram(&ctx, source, selection)));
+            .then(|| LevelsState::new(levels::histogram(&ctx, &source, selection)));
         Self {
-            inner: EngineOperationSession::new(operation, ctx, source, selection),
+            inner: EngineOperationSession::from_pixels(operation, ctx, source, selection),
             levels,
             package,
         }
@@ -190,7 +190,7 @@ impl App {
                 };
                 let context = self.operation_context(seed);
                 let tab = self.tab();
-                let source = match tab.editor.active_pixels() {
+                let source = match tab.editor.active_pixels_shared() {
                     Ok(source) => source,
                     Err(error) => {
                         self.report(Err(error), "");

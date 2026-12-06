@@ -397,8 +397,36 @@ pub struct CoverageMask<T> {
 }
 
 impl<T: Copy + Default + PartialEq> CoverageMask<T> {
+    fn empty() -> Self {
+        Self {
+            columns: 0..0,
+            rows: 0..0,
+            data: Vec::new(),
+        }
+    }
+
+    fn allocated(columns: Range<u32>, rows: Range<u32>) -> Self {
+        let Some(area) = columns.len().checked_mul(rows.len()) else {
+            return Self::empty();
+        };
+        if area == 0 {
+            return Self::empty();
+        }
+        match openpaintr_core::try_vec_filled(area, T::default()) {
+            Ok(data) => Self {
+                columns,
+                rows,
+                data,
+            },
+            Err(_) => Self::empty(),
+        }
+    }
+
     /// An empty mask for `path`, whose coordinates are `scale` units per pixel.
     fn around(path: &mut GfxPath, scale: f32, size: Point) -> Self {
+        if size.0 == 0 || size.1 == 0 {
+            return Self::empty();
+        }
         let points = path.pts_mut();
         let range = |values: fn(&(f32, f32)) -> f32, limit: u32| {
             if points.is_empty() {
@@ -415,12 +443,7 @@ impl<T: Copy + Default + PartialEq> CoverageMask<T> {
         };
         let columns = range(|point| point.0, size.0);
         let rows = range(|point| point.1, size.1);
-        let area = columns.len() * rows.len();
-        Self {
-            columns,
-            rows,
-            data: vec![T::default(); area],
-        }
+        Self::allocated(columns, rows)
     }
 
     /// The stored values of row `y`, one for each of `self.columns`.
@@ -465,11 +488,10 @@ impl<T: Copy + Default + PartialEq> CoverageMask<T> {
         };
         let columns = span(|mask| &mask.columns);
         let rows = span(|mask| &mask.rows);
-        let mut all = Self {
-            data: vec![T::default(); columns.len() * rows.len()],
-            columns,
-            rows,
-        };
+        let mut all = Self::allocated(columns, rows);
+        if all.data.is_empty() {
+            return all;
+        }
         for mask in &masks {
             let offset = (mask.columns.start.saturating_sub(all.columns.start)) as usize;
             let rows = mask.data.chunks_exact(mask.columns.len().max(1));
@@ -496,18 +518,26 @@ impl<T: Copy + Default + PartialEq> CoverageMask<T> {
         };
         let columns = shrink(&self.columns);
         let rows = shrink(&self.rows);
-        let mut sums = vec![0_u32; columns.len() * rows.len()];
+        let Some(area) = columns.len().checked_mul(rows.len()) else {
+            return CoverageMask::empty();
+        };
+        let Ok(mut sums) = openpaintr_core::try_vec_filled(area, 0_u32) else {
+            return CoverageMask::empty();
+        };
         for ((x, y), value) in self.pixels() {
             let column = (x / factor - columns.start) as usize;
             let row = (y / factor - rows.start) as usize;
             sums[row * columns.len() + column] += u32::from(convert(value));
         }
         let samples = factor * factor;
+        let Ok(mut data) = openpaintr_core::try_vec_with_capacity(area) else {
+            return CoverageMask::empty();
+        };
+        for sum in sums {
+            data.push(((sum + samples / 2) / samples) as u8);
+        }
         CoverageMask {
-            data: sums
-                .into_iter()
-                .map(|sum| ((sum + samples / 2) / samples) as u8)
-                .collect(),
+            data,
             columns,
             rows,
         }
@@ -525,13 +555,18 @@ impl<T: Copy + Default + PartialEq> CoverageMask<T> {
 /// The 4 x 4 subsample bits of each pixel covered by a path in 4x coordinates.
 pub fn rasterize_path_ssaa(path_4x: &mut GfxPath, rule: u32, size: Point) -> CoverageMask<u16> {
     let mut mask = CoverageMask::around(path_4x, 4.0, size);
-    if size.0 == 0 || size.1 == 0 || path_4x.is_empty() {
+    if size.0 == 0 || size.1 == 0 || path_4x.is_empty() || mask.data.is_empty() {
         return mask;
     }
     let mut ras = Raster::default();
     path_4x.fill_lines(&mut ras);
     ras.fill_rows(
-        [0, 0, (size.0 * 4) as i32, (size.1 * 4) as i32],
+        [
+            0,
+            0,
+            size.0.saturating_mul(4).min(i32::MAX as u32) as i32,
+            size.1.saturating_mul(4).min(i32::MAX as u32) as i32,
+        ],
         rule,
         &mut |sub_y, sub_x, covs| {
             let sy = sub_y as u32;
@@ -564,13 +599,18 @@ pub fn rasterize_path_analytical(
     size: Point,
 ) -> CoverageMask<u8> {
     let mut mask = CoverageMask::around(path_1x, 1.0, size);
-    if size.0 == 0 || size.1 == 0 || path_1x.is_empty() {
+    if size.0 == 0 || size.1 == 0 || path_1x.is_empty() || mask.data.is_empty() {
         return mask;
     }
     let mut ras = Raster::default();
     path_1x.fill_lines(&mut ras);
     ras.fill_rows(
-        [0, 0, size.0 as i32, size.1 as i32],
+        [
+            0,
+            0,
+            size.0.min(i32::MAX as u32) as i32,
+            size.1.min(i32::MAX as u32) as i32,
+        ],
         rule,
         &mut |y, x, covs| {
             // The clip keeps spans on the canvas, and each row comes only once.
@@ -1088,5 +1128,28 @@ mod tests {
                 .render_preview(&[], (0, 0), None, AaMode::Analytical)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn coverage_mask_handles_off_canvas_and_overflow_bounds_without_panicking() {
+        let mut off_canvas = GfxPath::default();
+        off_canvas.move_f(500.0, 500.0);
+        off_canvas.line_f(520.0, 500.0);
+        off_canvas.line_f(520.0, 520.0);
+        off_canvas.close();
+        assert!(
+            rasterize_path_analytical(&mut off_canvas, RULE_NONZERO, (16, 16))
+                .bounds()
+                .is_none()
+        );
+        assert!(
+            rasterize_path_ssaa(&mut off_canvas, RULE_NONZERO, (16, 16))
+                .bounds()
+                .is_none()
+        );
+
+        let overflow = CoverageMask::<u8>::allocated(0..u32::MAX, 0..u32::MAX);
+        assert!(overflow.bounds().is_none());
+        assert!(overflow.downsample(2, |v| v).bounds().is_none());
     }
 }

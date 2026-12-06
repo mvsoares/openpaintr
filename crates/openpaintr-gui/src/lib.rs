@@ -208,6 +208,7 @@ struct App {
     file_dialog: Option<file_dialog::Pending>,
     /// What a dialog starts from: the window it belongs to.
     dialog_base: rfd::AsyncFileDialog,
+    dialog_parent_attached: bool,
     palette: ColorPalette,
     colors_open: bool,
     /// The Layers and History dock over the canvas.
@@ -282,6 +283,7 @@ impl App {
             show_file_dialog: file_dialog::system(),
             file_dialog: None,
             dialog_base: rfd::AsyncFileDialog::new(),
+            dialog_parent_attached: false,
             palette: ColorPalette::new(DEFAULT_PRIMARY, DEFAULT_SECONDARY),
             colors_open: false,
             dock: panels::dock::Dock::default(),

@@ -232,7 +232,10 @@ fn text_coverage(
         (TextStyle::Smooth, AaMode::Analytical) => SMOOTH_ANALYTICAL_SCALE,
         (TextStyle::Smooth, AaMode::Ssaa4x4) => SMOOTH_SSAA_SCALE,
     };
-    let fine = (size.0 * resolution, size.1 * resolution);
+    let fine = (
+        size.0.saturating_mul(resolution),
+        size.1.saturating_mul(resolution),
+    );
     let shape = |path: &mut GfxPath| {
         let coverage = match aa_mode {
             AaMode::Analytical => rasterize_path_analytical(path, RULE_NONZERO, fine),

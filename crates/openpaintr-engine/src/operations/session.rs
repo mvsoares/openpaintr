@@ -10,7 +10,7 @@ use std::{
     thread,
 };
 
-use openpaintr_core::{CancelToken, Pixel, try_vec_with_capacity};
+use openpaintr_core::{CancelToken, Pixel, Pixels, try_vec_with_capacity};
 
 use super::{
     host::{OperationContext, prepare},
@@ -46,8 +46,8 @@ pub struct OperationSession {
     pub operation: Arc<dyn Operation>,
     pub params: ParamBag,
     ctx: OperationContext,
-    /// The active layer when the session started.
-    source: Arc<[Pixel]>,
+    /// The active layer when the session started, shared copy-on-write with the document.
+    source: Pixels,
     selection: Option<Arc<Selection>>,
     /// The whole layer rendered, with its generation and validated parameters.
     rendered: Option<(u64, Vec<Pixel>, ParamBag)>,
@@ -73,6 +73,16 @@ impl OperationSession {
         source: &[Pixel],
         selection: Option<&Selection>,
     ) -> Self {
+        Self::from_pixels(operation, ctx, Pixels::from(source.to_vec()), selection)
+    }
+
+    /// Creates a session sharing `source` without copying the layer buffer.
+    pub fn from_pixels(
+        operation: Arc<dyn Operation>,
+        ctx: OperationContext,
+        source: Pixels,
+        selection: Option<&Selection>,
+    ) -> Self {
         let mut params = operation.schema().defaults();
         for control in operation.schema().controls() {
             if matches!(control.kind, ControlKind::Seed { .. }) {
@@ -83,7 +93,7 @@ impl OperationSession {
             operation,
             params,
             ctx,
-            source: Arc::from(source),
+            source,
             selection: selection.cloned().map(Arc::new),
             rendered: None,
             spare: None,
@@ -680,5 +690,25 @@ mod tests {
             .and_then(|s| s.downcast_ref::<openpaintr_core::Diagnostic>())
             .expect("localized diagnostic");
         assert_eq!(diagnostic.key(), "operation-failed");
+    }
+
+    #[test]
+    fn from_pixels_shares_layer_buffer_without_copying() {
+        let op = crate::operations::Registry::builtin()
+            .get("openpaintr.invert_colors")
+            .expect("invert")
+            .clone();
+        let shared = Pixels::from(vec![Pixel([10, 20, 30, 255]); 16]);
+        let ctx = OperationContext {
+            size: (4, 4),
+            dpi_x: 96.0,
+            dpi_y: 96.0,
+            primary: Pixel::default(),
+            secondary: Pixel::default(),
+            selection_bounds: None,
+            seed: 0,
+        };
+        let session = OperationSession::from_pixels(op, ctx, shared.clone(), None);
+        assert!(session.source.shares_buffer(&shared));
     }
 }
