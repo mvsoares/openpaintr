@@ -35,7 +35,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            pkg-config libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev
+            desktop-file-utils pkg-config libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev
 
       - name: Install the Rust toolchain
         id: rust
@@ -63,7 +63,12 @@ jobs:
         run: cargo test --locked --workspace
 
       - name: Test the CLI-only build
-        run: cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-codecs -p openpaintr-core
+        run: cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-engine -p openpaintr-codecs -p openpaintr-core -p openpaintr-platform
+
+      - name: Validate desktop and MIME metadata
+        run: |
+          desktop-file-validate packaging/openpaintr.desktop
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('packaging/openpaintr.xml')"
 
   plugin-sdk:
     name: Plugin SDK and test packages
@@ -136,7 +141,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            pkg-config libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev
+            desktop-file-utils pkg-config libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev
 
       - name: Install the Rust toolchain
         id: rust
