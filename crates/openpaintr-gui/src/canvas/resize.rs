@@ -284,7 +284,7 @@ impl App {
                 .double_clicked_in(ui.ctx(), Scope::CanvasCorner)
                 .and_then(|(_, act)| {
                     (act == MouseAction::CanvasCornerResize)
-                        .then(|| ui.input(|input| input.modifiers.ctrl))
+                        .then(|| ui.input(|input| input.modifiers.ctrl || input.modifiers.command))
                 })
         } else {
             None

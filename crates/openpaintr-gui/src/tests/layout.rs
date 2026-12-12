@@ -1236,3 +1236,41 @@ fn color_swatch_overlap_hits_foreground_and_fullscreen_restore_clears_state() ->
     assert!(!drv.app.fullscreen);
     Ok(())
 }
+
+#[test]
+fn open_paths_preserves_notice_action_and_clear_notice_drops_it() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("sample.png");
+    let doc = Document::new(8, 8)?;
+    let bytes = openpaintr_engine::files::SaveFormat::new(&Registry::builtin(), "openpaintr.png")?
+        .encode(&doc)?;
+    std::fs::write(&file, bytes)?;
+
+    let mut drv = TestDriver::new(Document::new(16, 16)?);
+    drv.step();
+    let action = crate::frame::NoticeAction {
+        label_key: "show-details",
+        command: crate::frame::NoticeCommand::Command(Command::AddLayer),
+    };
+    drv.app
+        .show_notice("Startup warning".into(), false, Some(action));
+    let ctx = drv.ctx.clone();
+    drv.app.open_paths(&ctx, vec![file], true);
+    assert_eq!(
+        drv.app.notice,
+        Some(("Startup warning".to_owned(), false)),
+        "preserve_existing must retain the existing notice"
+    );
+    assert_eq!(
+        drv.app.notice_action,
+        Some(action),
+        "preserve_existing must also retain the existing notice action link"
+    );
+
+    drv.app.show_notice("Replacement".into(), false, None);
+    assert!(drv.app.notice_action.is_none());
+    drv.app.clear_notice();
+    assert!(drv.app.notice.is_none());
+    assert!(drv.app.notice_action.is_none());
+    Ok(())
+}

@@ -53,7 +53,6 @@ fn arrow_key_dir(input: &egui::InputState) -> (i64, i64) {
 }
 
 impl App {
-    #[allow(dead_code)]
     pub(super) fn show_notice(
         &mut self,
         message: String,
@@ -133,12 +132,7 @@ impl App {
         };
         let loaded = match receiver.try_recv() {
             Ok(loaded) => loaded,
-            Err(TryRecvError::Empty) => {
-                // Nothing else repaints an idle window, so keep frames coming
-                // until the packages arrive.
-                ctx.request_repaint();
-                return;
-            }
+            Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => {
                 self.plugin_loader = None;
                 return;
@@ -151,31 +145,40 @@ impl App {
             .problems
             .iter()
             .map(|problem| match problem {
-                Problem::Package { path, error } => {
-                    i18n::format("plugin-load-error", &[path, &i18n::error_message(error)])
-                }
-                Problem::Entry { id, error } => {
-                    i18n::format("plugin-entry-rejected", &[id, &i18n::error_message(error)])
-                }
+                Problem::Package { path, error } => i18n::format_logical(
+                    "plugin-load-error",
+                    &[path, &i18n::logical_error_message(error)],
+                ),
+                Problem::Entry { id, error } => i18n::format_logical(
+                    "plugin-entry-rejected",
+                    &[id, &i18n::logical_error_message(error)],
+                ),
             })
             .collect();
         if !messages.is_empty() {
-            self.show_error(messages.join("\n"));
+            self.show_error(i18n::display(&messages.join(" · ")).into_owned());
         }
         ctx.request_repaint();
     }
 
     fn apply_pending_operations(&mut self) {
         if let Some(next) = self.pending_operations.take() {
+            let actions = super::shortcuts::OperationAction::from_registry(&next);
+            self.shortcuts.register_actions(actions.clone());
+            if let Some(dialog) = self.shortcut_dialog.as_mut() {
+                dialog.register_actions(actions);
+            }
             self.operations = next;
         }
     }
 
     pub(super) fn ui_frame(&mut self, ctx: &egui::Context) {
-        #[cfg(feature = "plugins")]
-        self.poll_plugin_load(ctx);
-        self.apply_pending_operations();
-        self.locale.with(|| self.localized_frame(ctx));
+        self.locale.with(|| {
+            #[cfg(feature = "plugins")]
+            self.poll_plugin_load(ctx);
+            self.apply_pending_operations();
+            self.localized_frame(ctx);
+        });
     }
 
     fn localized_frame(&mut self, ctx: &egui::Context) {
@@ -288,7 +291,7 @@ impl App {
             .and_then(ActiveSession::as_canvas_resize)
             .map(|cr| cr.prev_ctrl)
         {
-            let cur_ctrl = ctx.input(|input| input.modifiers.ctrl);
+            let cur_ctrl = ctx.input(|input| input.modifiers.ctrl || input.modifiers.command);
             let ctrl_just_pressed = !prev_ctrl && cur_ctrl;
             if let Some(cr) = self
                 .tab_mut()
@@ -806,7 +809,9 @@ impl App {
         }
         self.preferences_dialog(ctx);
         if let Some(mut dialog) = self.shortcut_dialog.take()
-            && !self.shortcuts.settings(ctx, &mut dialog)
+            && !self
+                .shortcuts
+                .settings(ctx, &mut dialog, &self.plugin_texts)
         {
             self.shortcut_dialog = Some(dialog);
         }

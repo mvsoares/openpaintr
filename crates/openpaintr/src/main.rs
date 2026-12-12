@@ -88,6 +88,63 @@ mod tests {
             openpaintr_cli::gui_files(&[OsString::from("info"), image.as_os_str().to_os_string()]),
             None
         );
+        assert_eq!(
+            openpaintr_cli::gui_files(&[
+                OsString::from("convet"),
+                image.as_os_str().to_os_string(),
+                OsString::from("out.png"),
+            ]),
+            None,
+            "misspelled CLI subcommand before an existing file must not launch GUI"
+        );
+        assert_eq!(
+            openpaintr_cli::gui_files(&[
+                image.as_os_str().to_os_string(),
+                OsString::from("--help")
+            ]),
+            None,
+            "CLI option after an existing file must not launch GUI"
+        );
+        assert_eq!(
+            openpaintr_cli::gui_files(&[
+                OsString::from("gui"),
+                image.as_os_str().to_os_string(),
+                OsString::from("--help"),
+            ]),
+            None,
+            "CLI option after gui subcommand must not launch GUI"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn desktop_entry_declares_supported_image_mime_types() -> io::Result<()> {
+        let desktop = fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../packaging/openpaintr.desktop"),
+        )?;
+        let mime_line = desktop
+            .lines()
+            .find(|line| line.starts_with("MimeType="))
+            .expect("MimeType line in openpaintr.desktop");
+        for mime in [
+            "application/x-paintnet",
+            "image/png",
+            "image/jpeg",
+            "image/bmp",
+            "image/tiff",
+            "image/gif",
+            "image/x-tga",
+            "image/webp",
+            "image/x-dds",
+            "image/jxl",
+            "image/jxr",
+        ] {
+            assert!(
+                mime_line.contains(mime),
+                "openpaintr.desktop missing MIME type {mime}: {mime_line}"
+            );
+        }
         Ok(())
     }
 

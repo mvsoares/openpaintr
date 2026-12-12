@@ -29,7 +29,7 @@ jobs:
         include:
           - runner: macos-latest
             target: aarch64-apple-darwin
-          - runner: macos-13
+          - runner: macos-15-intel
             target: x86_64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,7 +47,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: preview-${{ runner.os }}-${{ matrix.target }}-${{ steps.rust.outputs.release }}-${{ hashFiles('Cargo.lock') }}
+          key: preview-${{ runner.os }}-${{ matrix.target }}-${{ steps.rust.outputs.release }}-${{ hashFiles('Cargo.lock', 'sdk/**/Cargo.lock') }}
           restore-keys: preview-${{ runner.os }}-${{ matrix.target }}-${{ steps.rust.outputs.release }}-
 
       - name: Build

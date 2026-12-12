@@ -60,7 +60,7 @@ impl App {
     }
 
     pub(super) fn save_settings(&mut self) {
-        self.notice = None;
+        self.clear_notice();
         let error = self.locale.with(|| {
             self.settings
                 .save()

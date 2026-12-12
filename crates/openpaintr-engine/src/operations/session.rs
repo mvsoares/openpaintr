@@ -24,10 +24,18 @@ use crate::{
 
 enum WorkerDone {
     Finished {
+        input: ParamBag,
         result: io::Result<(Vec<Pixel>, ParamBag)>,
         spare: Option<Vec<Pixel>>,
     },
     Cancelled(Vec<Pixel>),
+}
+
+struct Rendered {
+    generation: u64,
+    pixels: Vec<Pixel>,
+    input: ParamBag,
+    validated: ParamBag,
 }
 
 fn seed_in_params(schema: &UiSchema, params: &ParamBag) -> Option<u64> {
@@ -49,8 +57,9 @@ pub struct OperationSession {
     /// The active layer when the session started, shared copy-on-write with the document.
     source: Pixels,
     selection: Option<Arc<Selection>>,
-    /// The whole layer rendered, with its generation and validated parameters.
-    rendered: Option<(u64, Vec<Pixel>, ParamBag)>,
+    /// The whole layer rendered, with its generation, input parameters, and
+    /// validated parameters.
+    rendered: Option<Rendered>,
     /// A spare buffer equal in length to `source`, recycled across renders to
     /// avoid reallocating the whole layer when sliders move.
     spare: Option<Vec<Pixel>>,
@@ -134,10 +143,21 @@ impl OperationSession {
     /// the first render arrives.
     pub fn region(&self, size: Point, region: Bounds) -> io::Result<Vec<Pixel>> {
         let layer = match &self.rendered {
-            Some((_, pixels, _)) if self.preview => pixels.as_slice(),
+            Some(rendered) if self.preview => rendered.pixels.as_slice(),
             _ => &self.source,
         };
         crop(layer, size, region)
+    }
+
+    /// Marks any cached or in-flight render as stale without starting a new
+    /// background render (for example when committing immediately after a
+    /// same-frame parameter change).
+    pub fn invalidate(&mut self) {
+        self.generation += 1;
+        self.pending = false;
+        if let Some((_, cancel, _)) = &self.running {
+            cancel.cancel();
+        }
     }
 
     /// Renders the current parameters: at once when nothing is rendering,
@@ -187,7 +207,7 @@ impl OperationSession {
                 let done = run_worker(
                     operation.as_ref(),
                     ctx,
-                    &params,
+                    params,
                     &source,
                     selection.as_deref(),
                     spare,
@@ -225,17 +245,26 @@ impl OperationSession {
                         WorkerDone::Cancelled(buf) => {
                             self.recycle(buf);
                         }
-                        WorkerDone::Finished { result, spare } => {
+                        WorkerDone::Finished {
+                            input,
+                            result,
+                            spare,
+                        } => {
                             if let Some(buf) = spare {
                                 self.recycle(buf);
                             }
                             if generation == self.generation {
                                 match result {
                                     Ok((pixels, validated)) => {
-                                        if let Some((_, old, _)) = self.rendered.take() {
-                                            self.recycle(old);
+                                        if let Some(old) = self.rendered.take() {
+                                            self.recycle(old.pixels);
                                         }
-                                        self.rendered = Some((generation, pixels, validated));
+                                        self.rendered = Some(Rendered {
+                                            generation,
+                                            pixels,
+                                            input,
+                                            validated,
+                                        });
                                         self.error = None;
                                         changed = true;
                                     }
@@ -275,12 +304,13 @@ impl OperationSession {
     pub fn take_finished(&mut self) -> Option<(Vec<Pixel>, ParamBag)> {
         let current_seed = self.seed();
         match self.rendered.take() {
-            Some((generation, pixels, params))
-                if generation == self.generation
+            Some(rendered)
+                if rendered.generation == self.generation
+                    && rendered.input == self.params
                     && self.ctx.seed == current_seed
                     && !self.rendering() =>
             {
-                Some((pixels, params))
+                Some((rendered.pixels, rendered.validated))
             }
             other => {
                 self.rendered = other;
@@ -301,13 +331,13 @@ impl Drop for OperationSession {
 fn run_worker(
     operation: &dyn Operation,
     ctx: OperationContext,
-    params: &ParamBag,
+    params: ParamBag,
     source: &[Pixel],
     selection: Option<&Selection>,
     spare: Option<Vec<Pixel>>,
     cancel: &CancelToken,
 ) -> WorkerDone {
-    let prepared = match prepare(operation, ctx, params, source, selection, cancel) {
+    let prepared = match prepare(operation, ctx, &params, source, selection, cancel) {
         Ok(prepared) => prepared,
         Err(error) => {
             if cancel.is_cancelled()
@@ -316,6 +346,7 @@ fn run_worker(
                 return WorkerDone::Cancelled(buf);
             }
             return WorkerDone::Finished {
+                input: params,
                 result: Err(error),
                 spare,
             };
@@ -333,6 +364,7 @@ fn run_worker(
             }
             Err(error) => {
                 return WorkerDone::Finished {
+                    input: params,
                     result: Err(error),
                     spare: None,
                 };
@@ -346,6 +378,7 @@ fn run_worker(
             return WorkerDone::Cancelled(out);
         }
         return WorkerDone::Finished {
+            input: params,
             result: Err(error),
             spare: Some(out),
         };
@@ -354,6 +387,7 @@ fn run_worker(
         return WorkerDone::Cancelled(out);
     }
     WorkerDone::Finished {
+        input: params,
         result: Ok((out, prepared.params)),
         spare: None,
     }
@@ -710,5 +744,46 @@ mod tests {
         };
         let session = OperationSession::from_pixels(op, ctx, shared.clone(), None);
         assert!(session.source.shares_buffer(&shared));
+    }
+
+    #[test]
+    fn take_finished_rejects_stale_render_after_param_mutation_or_invalidate() -> io::Result<()> {
+        let op = Arc::new(DelayOp::new(Duration::ZERO));
+        let size = (4, 4);
+        let source = vec![Pixel([1, 2, 3, 255]); 16];
+        let ctx = OperationContext {
+            size,
+            dpi_x: 96.0,
+            dpi_y: 96.0,
+            primary: Pixel::default(),
+            secondary: Pixel::default(),
+            selection_bounds: None,
+            seed: 0,
+        };
+        let mut session = OperationSession::new(op, ctx, &source, None);
+        let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        session.start_render(notify.clone());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while session.rendering() {
+            let _ = session.poll(notify.clone());
+            assert!(Instant::now() < deadline, "render timed out");
+            thread::sleep(Duration::from_millis(1));
+        }
+
+        // Mutating params without starting a new render makes cached output stale.
+        session.params.set("value", ParamValue::Int(99));
+        assert!(
+            session.take_finished().is_none(),
+            "stale render must not be taken after params changed"
+        );
+
+        // Restoring params and calling invalidate() also rejects the cached output.
+        session.params.set("value", ParamValue::Int(10));
+        session.invalidate();
+        assert!(
+            session.take_finished().is_none(),
+            "invalidated render must not be taken"
+        );
+        Ok(())
     }
 }

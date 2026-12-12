@@ -40,6 +40,10 @@ const SECONDARY: Pixel = Pixel([255, 255, 255, 255]);
 /// The name flattening gives the layer, as in the English interface.
 const MERGED_LAYER: &str = "Merged image";
 
+fn looks_like_option(arg: &OsString) -> bool {
+    arg.to_string_lossy().starts_with('-') && !Path::new(arg).is_file()
+}
+
 /// Returns the files to open in the graphical editor if `args` (the program
 /// name excluded) launches the editor, or `None` if `args` belongs to the
 /// command line.
@@ -49,10 +53,9 @@ pub fn gui_files(args: &[OsString]) -> Option<Vec<PathBuf>> {
     }
     if args[0] == "gui" {
         let rest = &args[1..];
-        return rest
-            .iter()
-            .any(|arg| Path::new(arg).is_file())
-            .then(|| rest.iter().map(PathBuf::from).collect());
+        return (rest.iter().any(|arg| Path::new(arg).is_file())
+            && !rest.iter().any(looks_like_option))
+        .then(|| rest.iter().map(PathBuf::from).collect());
     }
     let first = args[0].to_string_lossy();
     let is_command = first.starts_with('-')
@@ -60,7 +63,7 @@ pub fn gui_files(args: &[OsString]) -> Option<Vec<PathBuf>> {
         || Cli::command()
             .get_subcommands()
             .any(|sub| sub.get_name() == first.as_ref());
-    if !is_command && args.iter().any(|arg| Path::new(arg).is_file()) {
+    if !is_command && Path::new(&args[0]).is_file() && !args[1..].iter().any(looks_like_option) {
         return Some(args.iter().map(PathBuf::from).collect());
     }
     None

@@ -301,26 +301,32 @@ pub fn blend_name_logical(mode: BlendMode) -> &'static str {
     logical_text(mode.translation_key())
 }
 
+#[cfg(test)]
 fn format_diagnostic_text(template: &str, args: &[(&'static str, String)]) -> String {
     let logical = openpaintr_core::Diagnostic::format_template(template, args);
     display(&logical).into_owned()
 }
 
-pub fn error_message(error: &io::Error) -> String {
+pub fn logical_error_message(error: &io::Error) -> String {
     error
         .get_ref()
         .and_then(|source| source.downcast_ref::<openpaintr_core::Diagnostic>())
         .map_or_else(
             || error.to_string(),
             |diagnostic| {
+                let template = logical_text(diagnostic.key());
                 let args = diagnostic.args();
                 if args.is_empty() {
-                    text(diagnostic.key()).to_owned()
+                    template.to_owned()
                 } else {
-                    format_diagnostic_text(logical_text(diagnostic.key()), args)
+                    openpaintr_core::Diagnostic::format_template(template, args)
                 }
             },
         )
+}
+
+pub fn error_message(error: &io::Error) -> String {
+    display(&logical_error_message(error)).into_owned()
 }
 
 #[cfg(test)]

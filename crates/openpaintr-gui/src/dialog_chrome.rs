@@ -58,6 +58,14 @@ impl<'a> Button<'a> {
     }
 }
 
+fn focus_blocks_enter(ctx: &egui::Context) -> bool {
+    ctx.memory(|memory| {
+        memory.focused().is_some_and(|id| {
+            id != egui::Id::new(super::LAYERS_ID) && id != egui::Id::new(super::CANVAS_ID)
+        })
+    })
+}
+
 impl Chrome {
     /// Starts the dialog `name`, at least `min_width` wide.
     pub fn new(ui: &mut egui::Ui, name: &'static str, min_width: f32) -> Self {
@@ -85,7 +93,7 @@ impl Chrome {
         } else {
             Theme::Light
         };
-        let had_focus = ui.ctx().memory(|memory| memory.focused().is_some());
+        let had_focus = focus_blocks_enter(ui.ctx());
         Self {
             id,
             name,
@@ -177,7 +185,7 @@ impl Chrome {
                     if clicked.is_none()
                         && armed
                         && !self.had_focus
-                        && ui.ctx().memory(|memory| memory.focused().is_none())
+                        && !focus_blocks_enter(ui.ctx())
                         && !egui::Popup::is_any_open(ui.ctx())
                         && let Some(primary) = buttons
                             .iter()

@@ -283,8 +283,11 @@ impl App {
         };
         self.finish_opacity();
         let descriptor = operation.descriptor();
-        let label =
-            super::editor::HistoryLabel::operation(descriptor.label_key.as_ref(), descriptor.kind);
+        let label = super::editor::HistoryLabel::for_operation(
+            descriptor.id.as_str(),
+            descriptor.label_key.as_ref(),
+            descriptor.kind,
+        );
         let result = self.tab_mut().editor.commit_layer_preview(after, label);
         if result.is_ok() {
             self.remember(operation.as_ref(), &validated, seed);
@@ -365,8 +368,9 @@ impl App {
                     .map(|entry| entry.descriptor().id.as_str().to_owned())
                     .unwrap_or_default();
                 let key = super::plugin_text::category_key(&category);
+                let logical = self.plugin_texts.logical(&sample, &key);
                 let label = self.plugin_texts.text(&sample, &key);
-                let rank = super::plugin_text::category_rank(&category, &label);
+                let rank = super::plugin_text::category_rank(&category, &logical);
                 (rank, category, label)
             })
             .collect();
@@ -401,18 +405,20 @@ impl App {
         let descriptor = entry.descriptor();
         let label = self
             .plugin_texts
-            .text(descriptor.id.as_str(), &descriptor.label_key);
+            .logical(descriptor.id.as_str(), &descriptor.label_key);
         (descriptor.order, label.to_lowercase())
     }
 
     fn operation_item(&mut self, ui: &mut egui::Ui, operation: &dyn Operation) {
         let descriptor = operation.descriptor();
-        let label = self
+        let logical = self
             .plugin_texts
-            .text(descriptor.id.as_str(), &descriptor.label_key);
+            .logical(descriptor.id.as_str(), &descriptor.label_key);
         let label = match descriptor.dialog {
-            DialogKind::None => label,
-            DialogKind::Schema | DialogKind::Native(_) => super::plugin_text::with_ellipsis(&label),
+            DialogKind::None => i18n::display(&logical).into_owned(),
+            DialogKind::Schema | DialogKind::Native(_) => {
+                i18n::display(&super::plugin_text::with_ellipsis(&logical)).into_owned()
+            }
         };
         let hint = self.shortcuts.operation_hint(&descriptor.id);
         if ui
@@ -518,6 +524,9 @@ fn operation_dialog_in_package(
     });
     let (changed, ok, cancel, redraw) = response.inner;
     if ok {
+        if changed {
+            session.invalidate();
+        }
         DialogResponse::Commit
     } else if cancel || escaped(&response) {
         DialogResponse::Cancel
@@ -621,13 +630,14 @@ fn number_row(
     let label = match &control.kind {
         ControlKind::Angle { .. } if !control.label_key.is_empty() => i18n::format(
             "angle-label",
-            &[&plugin_text::entry_text(&control.label_key)],
+            &[&plugin_text::entry_logical(&control.label_key)],
         ),
         _ => plugin_text::entry_text(&control.label_key),
     };
+    let row_width = ui.available_width().clamp(160.0, NUMBER_ROW_WIDTH);
     let row = |ui: &mut egui::Ui, add_value: &mut dyn FnMut(&mut egui::Ui)| {
         ui.allocate_ui_with_layout(
-            egui::vec2(NUMBER_ROW_WIDTH, ui.spacing().interact_size.y),
+            egui::vec2(row_width, ui.spacing().interact_size.y),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.label(egui::RichText::new(label.as_str()).strong());
@@ -635,7 +645,7 @@ fn number_row(
             },
         );
     };
-    let slider_width = |ui: &mut egui::Ui| ui.spacing_mut().slider_width = NUMBER_ROW_WIDTH;
+    let slider_width = |ui: &mut egui::Ui| ui.spacing_mut().slider_width = row_width;
     ui.push_id(control.key.as_ref(), |ui| {
         match (&control.kind, &mut *value) {
             (
@@ -727,12 +737,18 @@ fn control_ui(ui: &mut egui::Ui, control: &ControlSpec, params: &mut ParamBag) -
                     ui.checkbox(checked, plugin_text::entry_text(&control.label_key));
                 }
                 (ControlKind::Choice { option_keys, .. }, ParamValue::Choice(index)) => {
-                    let selected = option_keys.get(*index as usize).map_or("", |key| tr(key));
+                    let selected = option_keys
+                        .get(*index as usize)
+                        .map_or_else(String::new, |key| plugin_text::entry_text(key));
                     egui::ComboBox::from_id_salt(control.key.as_ref())
                         .selected_text(selected)
                         .show_ui(ui, |ui| {
                             for (option, key) in option_keys.iter().enumerate() {
-                                ui.selectable_value(index, option as u32, tr(key));
+                                ui.selectable_value(
+                                    index,
+                                    option as u32,
+                                    plugin_text::entry_text(key),
+                                );
                             }
                         });
                 }

@@ -181,7 +181,7 @@ fn blue_noise_matrix(n: usize, seed: u64) -> Vec<u16> {
     let mut rng_state = splitmix64(seed ^ (n as u64));
     for i in 0..init_ones {
         rng_state = splitmix64(rng_state);
-        let j = i + (rng_state as usize) % (len - i);
+        let j = i + (rng_state % (len - i) as u64) as usize;
         perm.swap(i, j);
     }
 

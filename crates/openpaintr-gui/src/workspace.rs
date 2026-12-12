@@ -138,7 +138,7 @@ impl App {
         tab.editor.finish_stroke();
         tab.pan_gesture = None;
         self.active_tab = index;
-        self.notice = None;
+        self.clear_notice();
     }
 
     pub(super) fn cycle_tab(&mut self, delta: isize) {
@@ -184,7 +184,7 @@ impl App {
             self.tabs.push(tab);
             self.active_tab = self.tabs.len() - 1;
         }
-        self.notice = None;
+        self.clear_notice();
     }
 
     pub(super) fn close_tab_at(&mut self, index: usize) {
@@ -193,7 +193,7 @@ impl App {
                 Ok(document) => {
                     self.tabs[0] = DocumentTab::new(document, String::new(), None);
                     self.active_tab = 0;
-                    self.notice = None;
+                    self.clear_notice();
                 }
                 Err(error) => self.report(Err(error), ""),
             }
@@ -205,7 +205,7 @@ impl App {
         } else if index < self.active_tab {
             self.active_tab -= 1;
         }
-        self.notice = None;
+        self.clear_notice();
     }
 
     pub(super) fn finish_empty_close(&mut self, ctx: &egui::Context, scope: CloseScope) {

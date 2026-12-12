@@ -281,7 +281,7 @@ impl ToolController for PaintTool {
                                         app.tool_settings.diameter,
                                     ))
                                 } else {
-                                    app.notice = Some((
+                                    app.show_notice(
                                         i18n::format(
                                             "clone-source-hint",
                                             &[&app
@@ -289,7 +289,8 @@ impl ToolController for PaintTool {
                                                 .mouse_hint(MouseAction::CloneSetAnchor)],
                                         ),
                                         false,
-                                    ));
+                                        None,
+                                    );
                                     None
                                 }
                             }

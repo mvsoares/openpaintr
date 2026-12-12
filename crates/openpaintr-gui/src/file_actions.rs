@@ -349,15 +349,25 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        let mut preserved = preserve_existing.then(|| self.notice.clone()).flatten();
+        let mut preserved = preserve_existing
+            .then(|| {
+                self.notice
+                    .clone()
+                    .map(|notice| (notice, self.notice_action))
+            })
+            .flatten();
         for path in paths {
             self.open_path(ctx, path);
-            if matches!(self.notice, Some((_, true))) && !matches!(preserved, Some((_, true))) {
-                preserved = self.notice.clone();
+            if matches!(self.notice, Some((_, true))) && !matches!(preserved, Some(((_, true), _)))
+            {
+                preserved = self
+                    .notice
+                    .clone()
+                    .map(|notice| (notice, self.notice_action));
             }
         }
-        if let Some(notice) = preserved {
-            self.notice = Some(notice);
+        if let Some(((message, is_error), action)) = preserved {
+            self.show_notice(message, is_error, action);
         }
     }
 
@@ -424,7 +434,7 @@ impl App {
         let imported = result.is_ok();
         self.finish_geometry(result);
         if imported && !lost.is_empty() {
-            self.notice = Some((i18n::display(&lost).into_owned(), false));
+            self.show_notice(i18n::display(&lost).into_owned(), false, None);
         }
     }
 

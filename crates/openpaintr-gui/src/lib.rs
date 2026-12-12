@@ -277,7 +277,7 @@ impl App {
             pending_operations: None,
             plugin_texts: plugin_text::PluginTexts::default(),
             #[cfg(feature = "plugins")]
-            plugin_loader: (!cfg!(test)).then(plugins_loader::spawn),
+            plugin_loader: (!cfg!(test)).then(|| plugins_loader::spawn(ctx.clone())),
             last_operation: None,
             layer_dialog: None,
             show_file_dialog: file_dialog::system(),
@@ -332,16 +332,15 @@ impl App {
         }
     }
 
+    pub(crate) fn clear_notice(&mut self) {
+        self.notice = None;
+        self.notice_action = None;
+    }
+
     fn report(&mut self, result: io::Result<()>, success: &str) {
         match result {
-            Ok(()) if success.is_empty() => {
-                self.notice = None;
-                self.notice_action = None;
-            }
-            Ok(()) => {
-                self.notice = Some((success.into(), false));
-                self.notice_action = None;
-            }
+            Ok(()) if success.is_empty() => self.clear_notice(),
+            Ok(()) => self.show_notice(success.into(), false, None),
             Err(error) => self.show_error(i18n::error_message(&error)),
         }
     }
@@ -349,9 +348,7 @@ impl App {
     /// Alerts the user: shows an error in the status bar and flashes it. Every
     /// error goes through here.
     pub(crate) fn show_error(&mut self, message: String) {
-        self.notice = Some((message, true));
-        self.notice_action = None;
-        self.error_flash = Some(flash::Flash::default());
+        self.show_notice(message, true, None);
     }
 
     fn combine_selector(&mut self, ui: &mut egui::Ui) {

@@ -15,7 +15,15 @@ use std::{
 };
 
 fn starts_editor(args: &[OsString]) -> bool {
-    openpaintr_cli::gui_files(args).is_some()
+    #[cfg(feature = "gui")]
+    {
+        openpaintr_cli::gui_files(args).is_some()
+    }
+    #[cfg(not(feature = "gui"))]
+    {
+        let _ = args;
+        false
+    }
 }
 
 fn main() -> ExitCode {
@@ -70,13 +78,26 @@ mod tests {
         let image = scratch.0.join("photo.png");
         fs::write(&image, b"png")?;
 
-        assert!(super::starts_editor(&[]));
-        assert!(super::starts_editor(&[OsString::from("gui")]));
-        assert!(super::starts_editor(&[image.as_os_str().to_os_string()]));
-        assert!(super::starts_editor(&[
-            OsString::from("gui"),
-            image.as_os_str().to_os_string(),
-        ]));
+        #[cfg(feature = "gui")]
+        {
+            assert!(super::starts_editor(&[]));
+            assert!(super::starts_editor(&[OsString::from("gui")]));
+            assert!(super::starts_editor(&[image.as_os_str().to_os_string()]));
+            assert!(super::starts_editor(&[
+                OsString::from("gui"),
+                image.as_os_str().to_os_string(),
+            ]));
+        }
+        #[cfg(not(feature = "gui"))]
+        {
+            assert!(!super::starts_editor(&[]));
+            assert!(!super::starts_editor(&[OsString::from("gui")]));
+            assert!(!super::starts_editor(&[image.as_os_str().to_os_string()]));
+            assert!(!super::starts_editor(&[
+                OsString::from("gui"),
+                image.as_os_str().to_os_string(),
+            ]));
+        }
         assert!(!super::starts_editor(&[
             OsString::from("gui"),
             OsString::from("extra"),

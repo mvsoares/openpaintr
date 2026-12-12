@@ -617,8 +617,11 @@ pub fn apply_to_editor(
         editor.selection.as_ref(),
         cancel,
     )?;
-    let label =
-        crate::editor::HistoryLabel::operation(descriptor.label_key.as_ref(), descriptor.kind);
+    let label = crate::editor::HistoryLabel::for_operation(
+        descriptor.id.as_str(),
+        descriptor.label_key.as_ref(),
+        descriptor.kind,
+    );
     let changed = editor.commit_layer_preview(after, label)?;
     Ok(
         (changed && descriptor.supports_repeat).then(|| LastOperation {

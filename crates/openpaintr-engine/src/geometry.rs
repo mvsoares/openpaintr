@@ -67,7 +67,7 @@ impl Orthogonal {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Affine {
     pub center: (f64, f64),
     pub shift: (f64, f64),

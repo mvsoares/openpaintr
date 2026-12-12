@@ -11,13 +11,14 @@ use crate::{
     selection::{Bounds, Point, Selection, bounds_size},
 };
 
-/// Owned label and optional operation kind recorded when a history entry is
-/// created, so its text and icon no longer depend on the live operation
-/// registry.
+/// Owned label, optional operation kind, and optional operation id recorded
+/// when a history entry is created, so its text and icon no longer depend on
+/// the live operation registry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryLabel {
     pub label: String,
     pub kind: Option<OperationKind>,
+    pub operation: Option<String>,
 }
 
 impl HistoryLabel {
@@ -26,6 +27,7 @@ impl HistoryLabel {
         Self {
             label: label.into(),
             kind: None,
+            operation: None,
         }
     }
 
@@ -35,6 +37,21 @@ impl HistoryLabel {
         Self {
             label: label.into(),
             kind: Some(kind),
+            operation: None,
+        }
+    }
+
+    /// A history label for a specific operation entry, preserving its
+    /// operation identifier so plugin catalogs can translate `label`.
+    pub fn for_operation(
+        operation: impl Into<String>,
+        label: impl Into<String>,
+        kind: OperationKind,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            kind: Some(kind),
+            operation: Some(operation.into()),
         }
     }
 

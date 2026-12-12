@@ -229,11 +229,16 @@ impl App {
             self.set_locale(ctx, preferences.locale);
         }
         if chosen != self.settings {
-            let locale_notice = self.notice.clone();
+            let locale_notice = self
+                .notice
+                .clone()
+                .map(|notice| (notice, self.notice_action));
             self.settings = chosen;
             self.save_settings();
-            if self.notice.is_none() {
-                self.notice = locale_notice;
+            if self.notice.is_none()
+                && let Some(((message, is_error), action)) = locale_notice
+            {
+                self.show_notice(message, is_error, action);
             }
         }
         ctx.request_repaint();
@@ -246,7 +251,7 @@ impl App {
             self.font_catalog = FontCatalog::preferring(locale.prefers_simplified_chinese());
         }
         self.locale = locale;
-        self.notice = None;
+        self.clear_notice();
         let error = locale.with(|| {
             locale
                 .save()
