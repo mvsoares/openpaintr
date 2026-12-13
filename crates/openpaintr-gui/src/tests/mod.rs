@@ -154,6 +154,7 @@ mod preferences;
 mod save_as;
 mod selection;
 mod text_placement;
+mod themes;
 mod tools;
 mod workflows;
 

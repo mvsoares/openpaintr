@@ -28,7 +28,7 @@ impl App {
 
     /// Contextual options for the active tool when no editing session is open.
     pub(super) fn tool_options(&mut self, ui: &mut egui::Ui, compact: bool, wrap_wand: bool) {
-        let theme = self.settings.theme;
+        let theme = self.active_appearance().theme;
         ui.label(theme.muted_label(tr("tool-field")));
         let mut controller = tools::controller(self.tool);
         tool_icons::paint_small_tool(ui, controller.tool());
@@ -45,7 +45,7 @@ impl App {
         size_key: &str,
         hardness_key: &str,
     ) {
-        let theme = self.settings.theme;
+        let theme = self.active_appearance().theme;
         labeled_slider(
             ui,
             theme,
@@ -87,7 +87,7 @@ impl App {
     }
 
     pub(super) fn tolerance_options(&mut self, ui: &mut egui::Ui, id_salt: &str) {
-        let theme = self.settings.theme;
+        let theme = self.active_appearance().theme;
         labeled_slider(
             ui,
             theme,
@@ -390,11 +390,7 @@ pub(crate) fn shape_grid_ui(ui: &mut egui::Ui, kind: &mut ShapeKind) -> bool {
     const TILE_SIZE: f32 = 34.0;
     const PREVIEW_SIZE: f32 = 22.0;
 
-    let theme = if ui.visuals().dark_mode {
-        Theme::Dark
-    } else {
-        Theme::Light
-    };
+    let theme = crate::theme::ResolvedAppearance::active(ui.ctx()).theme;
 
     let mut changed = false;
     ui.set_min_width(COLS as f32 * (TILE_SIZE + 4.0) + 8.0);
