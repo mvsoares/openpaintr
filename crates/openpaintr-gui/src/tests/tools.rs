@@ -5,6 +5,7 @@ use super::*;
 #[test]
 fn dragging_a_shape_uploads_only_what_it_covers() -> io::Result<()> {
     let mut driver = TestDriver::new(Document::new(2048, 1440)?);
+    driver.app.tab_mut().zoom = Some(1.0);
     driver.step();
     let mut session = ShapeSession::new(
         vec2(100.0, 100.0),
@@ -48,6 +49,174 @@ fn dragging_a_shape_uploads_only_what_it_covers() -> io::Result<()> {
     // Ending the session redraws the canvas.
     driver.app.tab_mut().session = None;
     assert_eq!(uploads(&mut driver), [[2048, 1440]]);
+    Ok(())
+}
+
+#[test]
+fn zoomed_out_shape_drag_uses_mipmapped_incremental_uploads() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(2048, 1440)?);
+    driver.app.tab_mut().zoom = Some(0.25);
+    driver.step();
+    assert_eq!(driver.app.tab().image_mip_level, 2);
+    assert_eq!(
+        driver.app.tab().image.as_ref().expect("texture").size(),
+        [512, 360]
+    );
+
+    let mut session = ShapeSession::new(
+        vec2(100.0, 100.0),
+        vec2(160.0, 140.0),
+        Pixel([200, 0, 0, 255]),
+        Pixel([0, 200, 0, 255]),
+        ShapeParams {
+            thickness: 3,
+            ..ShapeParams::default()
+        },
+    );
+    let uploads = |driver: &mut TestDriver| -> Vec<[usize; 2]> {
+        driver.app.tab_mut().editor.mark_full_refresh();
+        let output = driver.step();
+        let texture = driver.app.tab().image.as_ref().expect("texture").id();
+        output
+            .textures_delta
+            .set
+            .iter()
+            .filter(|(id, _)| *id == texture)
+            .map(|(_, delta)| delta.image.size())
+            .collect()
+    };
+    driver.app.tab_mut().session = Some(ActiveSession::Shape(session.clone()));
+    assert_eq!(uploads(&mut driver), [[512, 360]]);
+    session.nudge(12.0, 4.0);
+    driver.app.tab_mut().session = Some(ActiveSession::Shape(session));
+    let sizes = uploads(&mut driver);
+    assert_eq!(sizes.len(), 1);
+    let [width, height] = sizes[0];
+    assert!(
+        (16..=28).contains(&width) && (10..=20).contains(&height),
+        "expected mip-aligned partial upload, got {width} x {height}"
+    );
+    Ok(())
+}
+
+#[test]
+fn canvas_texture_filter_adapts_to_physical_scale_and_avoids_premul_halos() -> io::Result<()> {
+    use crate::canvas::refresh::{
+        NEAREST_MAGNIFICATION_THRESHOLD, canvas_texture_options, desired_mip_level,
+        downsample_box_premul, sanitize_scale_factor,
+    };
+    use eframe::egui::TextureFilter;
+
+    // 100% zoom on 1x, 1.5x, and 2x HiDPI displays uses Linear magnification,
+    // and never sets GPU mipmap_mode (which would trigger full-canvas
+    // glGenerateMipmap on incremental partial uploads under glow).
+    for scale in [0.25_f32, 0.75, 1.0, 1.25, 1.5, 2.0, 2.99] {
+        let opts = canvas_texture_options(scale);
+        assert_eq!(opts.magnification, TextureFilter::Linear, "scale {scale}");
+        assert_eq!(opts.mipmap_mode, None, "scale {scale}");
+    }
+    // High magnification switches to crisp Nearest for pixel inspection.
+    let high_opts = canvas_texture_options(NEAREST_MAGNIFICATION_THRESHOLD);
+    assert_eq!(high_opts.magnification, TextureFilter::Nearest);
+    assert_eq!(high_opts.mipmap_mode, None);
+    assert_eq!(
+        canvas_texture_options(4.0).magnification,
+        TextureFilter::Nearest
+    );
+    assert_eq!(sanitize_scale_factor(0.75), 0.75);
+    assert_eq!(sanitize_scale_factor(1.5), 1.5);
+    assert_eq!(sanitize_scale_factor(0.0), 1.0);
+    assert_eq!(sanitize_scale_factor(-1.0), 1.0);
+    assert_eq!(sanitize_scale_factor(f32::NAN), 1.0);
+    assert_eq!(sanitize_scale_factor(f32::INFINITY), 1.0);
+    assert_eq!(desired_mip_level(0.0, 2048, 1440), 0);
+    assert_eq!(desired_mip_level(-0.25, 2048, 1440), 0);
+    assert_eq!(desired_mip_level(f32::NAN, 2048, 1440), 0);
+    assert_eq!(desired_mip_level(0.5, 2048, 1440), 0);
+    assert_eq!(desired_mip_level(0.49, 2048, 1440), 1);
+    assert_eq!(desired_mip_level(0.25, 2048, 1440), 2);
+    assert_eq!(downsample_box_premul(&[], 0, 0, 2).size, [0, 0]);
+
+    // Premultiplied box downsampling of one bright white pixel next to three
+    // transparent black pixels must keep white RGB without dark fringe bleed.
+    let pixels = [
+        Pixel([255, 255, 255, 255]),
+        Pixel([0, 0, 0, 0]),
+        Pixel([0, 0, 0, 0]),
+        Pixel([0, 0, 0, 0]),
+    ];
+    let down = downsample_box_premul(&pixels, 2, 2, 2);
+    assert_eq!(down.size, [1, 1]);
+    let [r, g, b, a] = down.pixels[0].to_srgba_unmultiplied();
+    assert_eq!((r, g, b), (255, 255, 255));
+    assert!((63..=65).contains(&a), "expected ~25% alpha, got {a}");
+
+    // Crossing the magnification threshold without dirtying pixels updates
+    // sampler options via a 1x1 partial delta (no full-canvas re-upload).
+    let mut driver = TestDriver::new(Document::new(64, 64)?);
+    driver.app.tab_mut().zoom = Some(1.5);
+    driver.step();
+    assert_eq!(
+        driver.app.tab().image_options.map(|o| o.magnification),
+        Some(TextureFilter::Linear)
+    );
+    driver.app.tab_mut().zoom = Some(4.0);
+    let output = driver.step();
+    assert_eq!(
+        driver.app.tab().image_options.map(|o| o.magnification),
+        Some(TextureFilter::Nearest)
+    );
+    let texture = driver.app.tab().image.as_ref().expect("texture").id();
+    let delta_sizes: Vec<[usize; 2]> = output
+        .textures_delta
+        .set
+        .iter()
+        .filter(|(id, _)| *id == texture)
+        .map(|(_, d)| d.image.size())
+        .collect();
+    assert_eq!(delta_sizes, vec![[1, 1]]);
+    Ok(())
+}
+
+#[test]
+fn dragging_a_shape_refreshes_texture_on_the_same_frame() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(128, 128)?);
+    driver.app.tab_mut().zoom = Some(1.0);
+    driver.app.activate_tool(Tool::DrawShape);
+    for _ in 0..2 {
+        driver.step();
+    }
+    let canvas_min = driver
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect
+        .min;
+    let start = canvas_min + vec2(20.0, 20.0);
+    let end = canvas_min + vec2(80.0, 70.0);
+    driver.run(
+        egui::Modifiers::NONE,
+        vec![
+            egui::Event::PointerMoved(start),
+            egui::Event::PointerButton {
+                pos: start,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let drag_output = driver.run(egui::Modifiers::NONE, vec![egui::Event::PointerMoved(end)]);
+    let texture = driver.app.tab().image.as_ref().expect("texture").id();
+    let updated = drag_output
+        .textures_delta
+        .set
+        .iter()
+        .any(|(id, _)| *id == texture);
+    assert!(
+        updated,
+        "dragging a shape must upload the updated preview in the same frame"
+    );
     Ok(())
 }
 

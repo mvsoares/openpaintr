@@ -784,7 +784,6 @@ impl App {
                 self.workspace_tabs(ui);
                 ui.add_space(2.0);
                 self.poll_operation_preview(ctx);
-                self.refresh_image(ctx);
                 let zoom = self.canvas(ui);
                 if zoom != self.tab().display_zoom {
                     self.tab_mut().display_zoom = zoom;

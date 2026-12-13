@@ -151,7 +151,7 @@ pub(crate) fn paint_selection_overlay(
         (to.x.ceil() as u32).min(size.0),
         (to.y.ceil() as u32).min(size.1),
     );
-    let stride = (2.0 / zoom).ceil().max(1.0) as u32;
+    let stride = (1.0 / zoom).ceil().max(1.0) as u32;
 
     match &selection.region {
         Region::Shape(shape, (min, max)) => {
@@ -159,7 +159,6 @@ pub(crate) fn paint_selection_overlay(
                 canvas.min + zoom * vec2(min.0 as f32, min.1 as f32),
                 canvas.min + zoom * vec2(max.0 as f32 + 1.0, max.1 as f32 + 1.0),
             );
-            let stride = (1.0 / zoom).ceil().max(1.0) as u32;
             if selection.inverted {
                 paint_selection_coverage(painter, canvas, zoom, (start, end), stride, selection);
             } else if *shape == Shape::Rectangle {

@@ -11,7 +11,9 @@ use super::thumbnails::Thumbnails;
 use super::view::View;
 use super::{App, DEFAULT_SIZE, i18n, tool_icons};
 use eframe::egui;
-use eframe::egui::{Color32, PointerButton, Rect, RichText, TextureHandle, Vec2, pos2, vec2};
+use eframe::egui::{
+    Color32, PointerButton, Rect, RichText, TextureHandle, TextureOptions, Vec2, pos2, vec2,
+};
 use openpaintr_core::Document;
 use openpaintr_core::LayerMeta;
 use openpaintr_engine::files::SaveFormat;
@@ -76,6 +78,10 @@ pub(super) struct DocumentTab {
     pub(super) clone_offset: Option<(i64, i64)>,
     pub(super) zoom_drag: Option<(PointerButton, egui::Pos2, Vec2, f32, bool)>,
     pub(super) image: Option<TextureHandle>,
+    pub(super) image_options: Option<TextureOptions>,
+    pub(super) image_corner: Option<Color32>,
+    pub(super) image_mip_level: u32,
+    pub(super) image_source_size: Point,
     pub(super) thumbnails: Thumbnails,
     /// What the texture shows while a session previews the active layer.
     pub(super) preview: PreviewState,
@@ -526,6 +532,10 @@ impl DocumentTab {
             clone_offset: None,
             zoom_drag: None,
             image: None,
+            image_options: None,
+            image_corner: None,
+            image_mip_level: 0,
+            image_source_size: (0, 0),
             thumbnails: Thumbnails::default(),
             preview: PreviewState::default(),
             activated: 0,
