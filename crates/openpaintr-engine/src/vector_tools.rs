@@ -1,5 +1,4 @@
 use super::render_settings::AaMode;
-use std::collections::HashMap;
 use std::ops::Range;
 
 use emath::{Vec2, vec2};
@@ -774,27 +773,113 @@ pub fn rasterize_path_analytical(
     mask
 }
 
+/// Compact row-indexed (CSR) storage for ambiguous boundary pixels (`0 < f < 255`
+/// and `0 < s < 255`), avoiding per-row heap allocations and `HashMap` hashing.
+#[derive(Default)]
+struct AmbiguousRows {
+    y_start: u32,
+    y_end: u32,
+    max_non_empty_y: u32,
+    row_offsets: Vec<u32>,
+    xs: Vec<u32>,
+    weights: Vec<[u16; 3]>,
+}
+
+impl AmbiguousRows {
+    fn collect(fill: &CoverageMask<u8>, stroke: &CoverageMask<u8>) -> Self {
+        let Some(((_, y_start), (_, y_last))) = stroke.bounds() else {
+            return Self::default();
+        };
+        let y_end = y_last.saturating_add(1);
+        let num_rows = (y_end - y_start) as usize;
+        let Ok(mut row_offsets) = openpaintr_core::try_vec_filled(num_rows + 1, 0_u32) else {
+            return Self::default();
+        };
+        let mut xs = Vec::new();
+        let mut max_non_empty_y = y_start;
+        // `stroke.pixels()` yields ascending `y` and ascending `x` within each row,
+        // keeping every row slice of `xs` sorted for `partition_point` / `binary_search`.
+        for (pt, s) in stroke.pixels() {
+            if (1..255).contains(&s) {
+                let f = fill.get(pt);
+                if (1..255).contains(&f) {
+                    if xs.try_reserve(1).is_err() {
+                        return Self::default();
+                    }
+                    xs.push(pt.0);
+                    let row_idx = (pt.1 - y_start) as usize;
+                    row_offsets[row_idx + 1] += 1;
+                    max_non_empty_y = pt.1;
+                }
+            }
+        }
+        if xs.is_empty() {
+            return Self::default();
+        }
+        for i in 1..row_offsets.len() {
+            row_offsets[i] += row_offsets[i - 1];
+        }
+        Self {
+            y_start,
+            y_end,
+            max_non_empty_y,
+            row_offsets,
+            xs,
+            weights: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.xs.is_empty()
+    }
+
+    #[inline]
+    fn row_range(&self, py: u32) -> Range<usize> {
+        if py < self.y_start || py >= self.y_end {
+            return 0..0;
+        }
+        let idx = (py - self.y_start) as usize;
+        self.row_offsets[idx] as usize..self.row_offsets[idx + 1] as usize
+    }
+
+    #[inline]
+    fn get_weights(&self, (x, y): Point) -> Option<[u16; 3]> {
+        if self.weights.is_empty() {
+            return None;
+        }
+        let range = self.row_range(y);
+        let pos = self.xs[range.clone()].binary_search(&x).ok()?;
+        Some(self.weights[range.start + pos])
+    }
+}
+
 /// Samples 4x4 analytical subpixel coverages only for the sparse pixels indexed
-/// in `by_row` (where each row's `(px, slot)` list is sorted ascending by `px`).
+/// in `rows`.
 fn sample_subpixels_4x(
     path_4x: &mut GfxPath,
     rule: u32,
     size: Point,
-    by_row: &HashMap<u32, Vec<(u32, usize)>>,
-    count: usize,
+    rows: &AmbiguousRows,
 ) -> Option<Vec<[u8; 16]>> {
-    if size.0 == 0 || size.1 == 0 || path_4x.is_empty() || count == 0 {
+    if size.0 == 0 || size.1 == 0 || path_4x.is_empty() || rows.is_empty() {
         return None;
     }
-    let mut out = openpaintr_core::try_vec_filled(count, [0_u8; 16]).ok()?;
+    let mut out = openpaintr_core::try_vec_filled(rows.xs.len(), [0_u8; 16]).ok()?;
     let mut ras = Raster::default();
     path_4x.fill_lines(&mut ras);
+    let clip_y = rows
+        .max_non_empty_y
+        .saturating_add(1)
+        .min(size.1)
+        .saturating_mul(4)
+        .min(i32::MAX as u32) as i32;
     ras.fill_rows(
         [
             0,
             0,
             size.0.saturating_mul(4).min(i32::MAX as u32) as i32,
-            size.1.saturating_mul(4).min(i32::MAX as u32) as i32,
+            clip_y,
         ],
         rule,
         &mut |sub_y, sub_x, covs| {
@@ -805,18 +890,21 @@ fn sample_subpixels_4x(
                 return;
             };
             let py = sy >> 2;
-            let Some(entries) = by_row.get(&py) else {
+            let range = rows.row_range(py);
+            if range.is_empty() {
                 return;
-            };
+            }
+            let row_xs = &rows.xs[range.clone()];
             let sx_end = sx0.saturating_add(covs.len() as u32);
             let px_start = sx0 >> 2;
             let px_end = (sx_end - 1) >> 2;
             let sub_row = ((sy & 3) * 4) as usize;
-            let start = entries.partition_point(|&(x, _)| x < px_start);
-            for &(px, slot) in &entries[start..] {
+            let start = row_xs.partition_point(|&x| x < px_start);
+            for (offset, &px) in row_xs[start..].iter().enumerate() {
                 if px > px_end {
                     break;
                 }
+                let slot = range.start + start + offset;
                 let p_sx0 = px << 2;
                 let from = p_sx0.max(sx0);
                 let to = (p_sx0 + 4).min(sx_end);
@@ -1151,22 +1239,8 @@ impl ShapeSession {
                     // or fill bleed. Refine only that sparse boundary set using 4x
                     // analytical subpixels (at 4x, stroke half-width >= 2.0 > sqrt(2),
                     // so per-subpixel `max(f, s)` is geometrically exact).
-                    // `stroke.pixels()` yields ascending `x` per row, keeping each
-                    // `by_row` entry sorted for `partition_point`.
-                    let mut by_row: HashMap<u32, Vec<(u32, usize)>> = HashMap::new();
-                    let mut ambiguous: Vec<Point> = Vec::new();
-                    for (pt, s) in stroke.pixels() {
-                        if (1..255).contains(&s) {
-                            let f = fill.get(pt);
-                            if (1..255).contains(&f) {
-                                let slot = ambiguous.len();
-                                ambiguous.push(pt);
-                                by_row.entry(pt.1).or_default().push((pt.0, slot));
-                            }
-                        }
-                    }
-                    let mut refined: HashMap<Point, [u16; 3]> = HashMap::new();
-                    if !ambiguous.is_empty() {
+                    let mut rows = AmbiguousRows::collect(&fill, &stroke);
+                    if !rows.is_empty() {
                         let mut path_4x = shape_paths::build_gfx_path(
                             self.params.kind,
                             self.bounds,
@@ -1183,38 +1257,39 @@ impl ShapeSession {
                             LCAP_ROUND,
                             LCAP_ROUND,
                         );
-                        if let Some(fill_subs) = sample_subpixels_4x(
-                            &mut path_4x,
-                            RULE_EVENODD,
-                            size,
-                            &by_row,
-                            ambiguous.len(),
-                        ) {
+                        if let Some(fill_subs) =
+                            sample_subpixels_4x(&mut path_4x, RULE_EVENODD, size, &rows)
+                        {
                             dash_stroke(&mut path_4x, &style_4x);
-                            if let Some(stroke_subs) = sample_subpixels_4x(
-                                &mut path_4x,
-                                RULE_NONZERO,
-                                size,
-                                &by_row,
-                                ambiguous.len(),
-                            ) && refined.try_reserve(ambiguous.len()).is_ok()
+                            if let Some(stroke_subs) =
+                                sample_subpixels_4x(&mut path_4x, RULE_NONZERO, size, &rows)
+                                && let Ok(mut weights) =
+                                    openpaintr_core::try_vec_filled(rows.xs.len(), [0_u16; 3])
                             {
-                                for (slot, &pt) in ambiguous.iter().enumerate() {
-                                    let mut f_only = 0_u32;
-                                    let mut overlap = 0_u32;
-                                    let mut s_only = 0_u32;
-                                    for k in 0..16 {
-                                        let fs = u32::from(fill_subs[slot][k]);
-                                        let ss = u32::from(stroke_subs[slot][k]);
-                                        f_only += fs.saturating_sub(ss);
-                                        overlap += fs.min(ss);
-                                        s_only += ss.saturating_sub(fs);
+                                for row_idx in 0..(rows.y_end - rows.y_start) as usize {
+                                    let py = rows.y_start + row_idx as u32;
+                                    let start = rows.row_offsets[row_idx] as usize;
+                                    let end = rows.row_offsets[row_idx + 1] as usize;
+                                    for slot in start..end {
+                                        let pt = (rows.xs[slot], py);
+                                        let mut f_only = 0_u32;
+                                        let mut overlap = 0_u32;
+                                        let mut s_only = 0_u32;
+                                        for k in 0..16 {
+                                            let fs = u32::from(fill_subs[slot][k]);
+                                            let ss = u32::from(stroke_subs[slot][k]);
+                                            f_only += fs.saturating_sub(ss);
+                                            overlap += fs.min(ss);
+                                            s_only += ss.saturating_sub(fs);
+                                        }
+                                        let u =
+                                            ((f_only + overlap + s_only + 8) / 16).min(255) as u8;
+                                        union.set(pt, u);
+                                        weights[slot] =
+                                            [f_only as u16, overlap as u16, s_only as u16];
                                     }
-                                    let u = ((f_only + overlap + s_only + 8) / 16).min(255) as u8;
-                                    union.set(pt, u);
-                                    refined
-                                        .insert(pt, [f_only as u16, overlap as u16, s_only as u16]);
                                 }
+                                rows.weights = weights;
                             }
                         }
                     }
@@ -1231,14 +1306,16 @@ impl ShapeSession {
                                 if s == 0 {
                                     fill_px
                                 } else {
-                                    let (f_only, overlap, s_only) =
-                                        if let Some(&[fo, ov, so]) = refined.get(&pt) {
-                                            (u32::from(fo), u32::from(ov), u32::from(so))
-                                        } else {
-                                            let f = u32::from(f);
-                                            let s = u32::from(s);
-                                            (f.saturating_sub(s), f.min(s), s.saturating_sub(f))
-                                        };
+                                    let (f_only, overlap, s_only) = if (1..255).contains(&f)
+                                        && (1..255).contains(&s)
+                                        && let Some([fo, ov, so]) = rows.get_weights(pt)
+                                    {
+                                        (u32::from(fo), u32::from(ov), u32::from(so))
+                                    } else {
+                                        let f = u32::from(f);
+                                        let s = u32::from(s);
+                                        (f.saturating_sub(s), f.min(s), s.saturating_sub(f))
+                                    };
                                     composite_fill_and_outline_weights(
                                         fill_px, outline, f_only, overlap, s_only, blend,
                                     )

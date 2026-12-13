@@ -100,6 +100,42 @@ pub(crate) fn align_bounds((min, max): Bounds, stride: u32, (width, height): (u3
     )
 }
 
+/// Premultiplied-alpha box average over a single `x0..x1` × `y0..y1` block.
+#[inline]
+fn box_premul_block(
+    pixels: &[Pixel],
+    rect_w: usize,
+    x0: usize,
+    x1: usize,
+    y0: usize,
+    y1: usize,
+) -> Color32 {
+    let mut sum_r = 0_u64;
+    let mut sum_g = 0_u64;
+    let mut sum_b = 0_u64;
+    let mut sum_a = 0_u64;
+    let count = ((y1 - y0) * (x1 - x0)) as u64;
+    for y in y0..y1 {
+        let row = &pixels[y * rect_w + x0..y * rect_w + x1];
+        for px in row {
+            let a = u64::from(px.0[3]);
+            sum_a += a;
+            sum_r += u64::from(px.0[0]) * a;
+            sum_g += u64::from(px.0[1]) * a;
+            sum_b += u64::from(px.0[2]) * a;
+        }
+    }
+    if sum_a == 0 {
+        return Color32::TRANSPARENT;
+    }
+    let out_a = ((sum_a + count / 2) / count) as u8;
+    let half = sum_a / 2;
+    let r = ((sum_r + half) / sum_a) as u8;
+    let g = ((sum_g + half) / sum_a) as u8;
+    let b = ((sum_b + half) / sum_a) as u8;
+    Color32::from_rgba_unmultiplied(r, g, b, out_a)
+}
+
 /// Premultiplied-alpha box filter downsampling by `stride` (a power of two).
 pub(crate) fn downsample_box_premul(
     pixels: &[Pixel],
@@ -112,39 +148,94 @@ pub(crate) fn downsample_box_premul(
     }
     let mip_w = rect_w.div_ceil(stride).max(1);
     let mip_h = rect_h.div_ceil(stride).max(1);
-    let mut out = Vec::with_capacity(mip_w * mip_h);
-    for my in 0..mip_h {
-        let y0 = my * stride;
-        let y1 = (y0 + stride).min(rect_h);
-        for mx in 0..mip_w {
-            let x0 = mx * stride;
-            let x1 = (x0 + stride).min(rect_w);
-            let mut sum_r = 0_u64;
-            let mut sum_g = 0_u64;
-            let mut sum_b = 0_u64;
-            let mut sum_a = 0_u64;
-            let count = ((y1 - y0) * (x1 - x0)) as u64;
-            for y in y0..y1 {
-                let row = &pixels[y * rect_w + x0..y * rect_w + x1];
-                for px in row {
-                    let a = u64::from(px.0[3]);
-                    sum_a += a;
-                    sum_r += u64::from(px.0[0]) * a;
-                    sum_g += u64::from(px.0[1]) * a;
-                    sum_b += u64::from(px.0[2]) * a;
+    let mut out = vec![Color32::TRANSPARENT; mip_w * mip_h];
+    if stride == 2 {
+        let full_pairs = rect_w / 2;
+        openpaintr_core::for_each_row(&mut out, mip_w, |my, out_row| {
+            let y0 = my * 2;
+            if y0 + 1 < rect_h {
+                let row0 = &pixels[y0 * rect_w..(y0 + 1) * rect_w];
+                let row1 = &pixels[(y0 + 1) * rect_w..(y0 + 2) * rect_w];
+                for (mx, dst) in out_row[..full_pairs].iter_mut().enumerate() {
+                    let x = mx * 2;
+                    let p0 = row0[x].0;
+                    let p1 = row0[x + 1].0;
+                    let p2 = row1[x].0;
+                    let p3 = row1[x + 1].0;
+                    let and_a = p0[3] & p1[3] & p2[3] & p3[3];
+                    if and_a == 255 {
+                        let r = ((u32::from(p0[0])
+                            + u32::from(p1[0])
+                            + u32::from(p2[0])
+                            + u32::from(p3[0])
+                            + 2)
+                            >> 2) as u8;
+                        let g = ((u32::from(p0[1])
+                            + u32::from(p1[1])
+                            + u32::from(p2[1])
+                            + u32::from(p3[1])
+                            + 2)
+                            >> 2) as u8;
+                        let b = ((u32::from(p0[2])
+                            + u32::from(p1[2])
+                            + u32::from(p2[2])
+                            + u32::from(p3[2])
+                            + 2)
+                            >> 2) as u8;
+                        *dst = Color32::from_rgb(r, g, b);
+                    } else if (p0[3] | p1[3] | p2[3] | p3[3]) == 0 {
+                        *dst = Color32::TRANSPARENT;
+                    } else {
+                        let a0 = u32::from(p0[3]);
+                        let a1 = u32::from(p1[3]);
+                        let a2 = u32::from(p2[3]);
+                        let a3 = u32::from(p3[3]);
+                        let sum_a = a0 + a1 + a2 + a3;
+                        let out_a = ((sum_a + 2) >> 2) as u8;
+                        let half = sum_a >> 1;
+                        let r = ((u32::from(p0[0]) * a0
+                            + u32::from(p1[0]) * a1
+                            + u32::from(p2[0]) * a2
+                            + u32::from(p3[0]) * a3
+                            + half)
+                            / sum_a) as u8;
+                        let g = ((u32::from(p0[1]) * a0
+                            + u32::from(p1[1]) * a1
+                            + u32::from(p2[1]) * a2
+                            + u32::from(p3[1]) * a3
+                            + half)
+                            / sum_a) as u8;
+                        let b = ((u32::from(p0[2]) * a0
+                            + u32::from(p1[2]) * a1
+                            + u32::from(p2[2]) * a2
+                            + u32::from(p3[2]) * a3
+                            + half)
+                            / sum_a) as u8;
+                        *dst = Color32::from_rgba_unmultiplied(r, g, b, out_a);
+                    }
+                }
+                if full_pairs < mip_w {
+                    out_row[full_pairs] =
+                        box_premul_block(pixels, rect_w, rect_w - 1, rect_w, y0, y0 + 2);
+                }
+            } else {
+                for (mx, dst) in out_row.iter_mut().enumerate() {
+                    let x0 = mx * 2;
+                    let x1 = (x0 + 2).min(rect_w);
+                    *dst = box_premul_block(pixels, rect_w, x0, x1, y0, rect_h);
                 }
             }
-            let out_a = ((sum_a + count / 2) / count) as u8;
-            if sum_a == 0 {
-                out.push(Color32::TRANSPARENT);
-            } else {
-                let half = sum_a / 2;
-                let r = ((sum_r + half) / sum_a) as u8;
-                let g = ((sum_g + half) / sum_a) as u8;
-                let b = ((sum_b + half) / sum_a) as u8;
-                out.push(Color32::from_rgba_unmultiplied(r, g, b, out_a));
+        });
+    } else {
+        openpaintr_core::for_each_row(&mut out, mip_w, |my, out_row| {
+            let y0 = my * stride;
+            let y1 = (y0 + stride).min(rect_h);
+            for (mx, dst) in out_row.iter_mut().enumerate() {
+                let x0 = mx * stride;
+                let x1 = (x0 + stride).min(rect_w);
+                *dst = box_premul_block(pixels, rect_w, x0, x1, y0, y1);
             }
-        }
+        });
     }
     ColorImage::new([mip_w, mip_h], out)
 }

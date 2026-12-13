@@ -151,6 +151,57 @@ fn canvas_texture_filter_adapts_to_physical_scale_and_avoids_premul_halos() -> i
     assert_eq!((r, g, b), (255, 255, 255));
     assert!((63..=65).contains(&a), "expected ~25% alpha, got {a}");
 
+    // Specialized stride=2 and parallel general paths must match a scalar
+    // premultiplied reference bit-for-bit across opaque, transparent, mixed
+    // alpha, and odd dimensions.
+    for (w, h, stride) in [(8_usize, 6_usize, 2_usize), (7, 5, 2), (7, 5, 4)] {
+        let src: Vec<Pixel> = (0..w * h)
+            .map(|i| match i % 5 {
+                0 => Pixel([255, 10, 20, 255]),
+                1 => Pixel([15, 240, 30, 255]),
+                2 => Pixel([0, 0, 0, 0]),
+                3 => Pixel([120, 180, 210, 137]),
+                _ => Pixel([40, 60, 80, 255]),
+            })
+            .collect();
+        let actual = downsample_box_premul(&src, w, h, stride);
+        let mip_w = w.div_ceil(stride);
+        let mip_h = h.div_ceil(stride);
+        assert_eq!(actual.size, [mip_w, mip_h]);
+        for my in 0..mip_h {
+            for mx in 0..mip_w {
+                let (mut sr, mut sg, mut sb, mut sa, mut cnt) = (0_u64, 0, 0, 0, 0);
+                for y in my * stride..(my * stride + stride).min(h) {
+                    for x in mx * stride..(mx * stride + stride).min(w) {
+                        let px = src[y * w + x].0;
+                        let a = u64::from(px[3]);
+                        sa += a;
+                        sr += u64::from(px[0]) * a;
+                        sg += u64::from(px[1]) * a;
+                        sb += u64::from(px[2]) * a;
+                        cnt += 1;
+                    }
+                }
+                let half = sa / 2;
+                let expected = if let Some(r) = (sr + half).checked_div(sa) {
+                    Color32::from_rgba_unmultiplied(
+                        r as u8,
+                        ((sg + half) / sa) as u8,
+                        ((sb + half) / sa) as u8,
+                        ((sa + cnt / 2) / cnt) as u8,
+                    )
+                } else {
+                    Color32::TRANSPARENT
+                };
+                assert_eq!(
+                    actual.pixels[my * mip_w + mx],
+                    expected,
+                    "mismatch at ({mx}, {my}) for {w}x{h} stride={stride}"
+                );
+            }
+        }
+    }
+
     // Crossing the magnification threshold without dirtying pixels updates
     // sampler options via a 1x1 partial delta (no full-canvas re-upload).
     let mut driver = TestDriver::new(Document::new(64, 64)?);
