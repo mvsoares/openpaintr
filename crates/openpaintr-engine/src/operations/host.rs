@@ -6,7 +6,7 @@ use std::{
     io,
     sync::{
         Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
@@ -22,7 +22,7 @@ use crate::{
     editor::Editor,
     engine_messages::{
         CARRY_TOO_LARGE, INVALID_OPERATION, INVALID_PREVIEW_SIZE, MISSING_ACTIVE_LAYER,
-        SOURCE_TOO_LARGE, failed, invalid_input,
+        REDUCTION_TOO_LARGE, SOURCE_TOO_LARGE, failed, invalid_input,
     },
     selection::{Bounds, Point, Selection},
 };
@@ -43,6 +43,15 @@ pub const MAX_SOURCE_RECTS: usize = 4096;
 
 /// Maximum carry bytes passed from one ordered strip to the next.
 pub const MAX_CARRY_BYTES: usize = 64 * 1024 * 1024;
+
+/// Maximum bytes returned by a single `reduce_tile` call.
+pub const MAX_PARTIAL_BYTES: usize = 4 * 1024 * 1024;
+
+/// Maximum aggregate bytes kept across all tile partials before `finish`.
+pub const MAX_TOTAL_PARTIALS_BYTES: usize = 64 * 1024 * 1024;
+
+/// Maximum bytes returned by `Reduction::finish`.
+pub const MAX_REDUCTION_BYTES: usize = 16 * 1024 * 1024;
 
 /// What an operation knows of the document.
 #[derive(Clone, Debug, PartialEq)]
@@ -215,6 +224,8 @@ pub fn prepare<'a>(
             let tile_list: Vec<_> = tiles(area).collect();
             let mut slots: Vec<Option<Vec<u8>>> = vec![None; tile_list.len()];
             let abort = AtomicBool::new(false);
+            let run_cancel = cancel.child();
+            let total_partials = AtomicUsize::new(0);
             let failure = Mutex::new(None);
             for_each_item_with(
                 &mut slots,
@@ -224,7 +235,7 @@ pub fn prepare<'a>(
                         return;
                     }
                     let (origin, size) = tile_list[index];
-                    let outcome = cancel.check().and_then(|()| {
+                    let outcome = run_cancel.check().and_then(|()| {
                         read_tile(source, ctx.size, origin, size, plan, input)?;
                         let view = TileView {
                             origin,
@@ -243,16 +254,35 @@ pub fn prepare<'a>(
                             }
                         }
                         let coverage = selection.map(|_| coverage.as_slice());
-                        reduction.reduce_tile(&ctx, &params, &view, coverage, cancel)
+                        let partial =
+                            reduction.reduce_tile(&ctx, &params, &view, coverage, &run_cancel)?;
+                        if partial.len() > MAX_PARTIAL_BYTES {
+                            return Err(invalid_input(REDUCTION_TOO_LARGE));
+                        }
+                        let reserved = total_partials.try_update(
+                            Ordering::Relaxed,
+                            Ordering::Relaxed,
+                            |used| {
+                                used.checked_add(partial.len())
+                                    .filter(|&sum| sum <= MAX_TOTAL_PARTIALS_BYTES)
+                            },
+                        );
+                        if reserved.is_err() {
+                            return Err(invalid_input(REDUCTION_TOO_LARGE));
+                        }
+                        Ok(partial)
                     });
                     match outcome {
                         Ok(partial) => *slot = Some(partial),
                         Err(error) => {
-                            abort.store(true, Ordering::Relaxed);
+                            // Record the root-cause failure before cancelling siblings so
+                            // sibling cancellation errors cannot mask the original error.
                             failure
                                 .lock()
                                 .unwrap_or_else(PoisonError::into_inner)
                                 .get_or_insert(error);
+                            abort.store(true, Ordering::Relaxed);
+                            run_cancel.cancel();
                         }
                     }
                 },
@@ -262,7 +292,11 @@ pub fn prepare<'a>(
             }
             cancel.check()?;
             let partials: Vec<Vec<u8>> = slots.into_iter().flatten().collect();
-            Some(reduction.finish(&ctx, &params, partials, cancel)?)
+            let finished = reduction.finish(&ctx, &params, partials, cancel)?;
+            if finished.len() > MAX_REDUCTION_BYTES {
+                return Err(invalid_input(REDUCTION_TOO_LARGE));
+            }
+            Some(finished)
         }
         (None, Some(_)) => operation.precompute(&ctx, &params)?,
         (_, None) => None,
@@ -302,6 +336,7 @@ impl Prepared<'_> {
         }
         let width = self.ctx.size.0 as usize;
         let abort = AtomicBool::new(false);
+        let run_cancel = cancel.child();
         let failure = Mutex::new(None);
         for_each_row_with(
             out,
@@ -323,17 +358,28 @@ impl Prepared<'_> {
                     if abort.load(Ordering::Relaxed) {
                         return;
                     }
-                    let outcome = cancel.check().and_then(|()| {
+                    let outcome = run_cancel.check().and_then(|()| {
                         self.render_tile(
-                            source, selection, origin, size, input, result, rows, top, cancel,
+                            source,
+                            selection,
+                            origin,
+                            size,
+                            input,
+                            result,
+                            rows,
+                            top,
+                            &run_cancel,
                         )
                     });
                     if let Err(error) = outcome {
-                        abort.store(true, Ordering::Relaxed);
+                        // Record the root-cause failure before cancelling siblings so
+                        // sibling cancellation errors cannot mask the original error.
                         failure
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
                             .get_or_insert(error);
+                        abort.store(true, Ordering::Relaxed);
+                        run_cancel.cancel();
                         return;
                     }
                 }
@@ -1946,5 +1992,315 @@ mod tests {
         .expect_err("cancel during strip 0 must stop before strip 1");
         assert_eq!(diagnostic_key(&err), Some("error.cancelled"));
         assert_eq!(op.strips_run.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn reduction_caps_reject_oversized_partial_total_and_finish() {
+        struct BigReduction {
+            descriptor: OperationDescriptor,
+            schema: UiSchema,
+            partial_len: usize,
+            finish_len: usize,
+        }
+
+        impl Operation for BigReduction {
+            fn descriptor(&self) -> &OperationDescriptor {
+                &self.descriptor
+            }
+
+            fn schema(&self) -> &UiSchema {
+                &self.schema
+            }
+
+            fn reduction(&self) -> Option<&dyn Reduction> {
+                Some(self)
+            }
+
+            fn render_tile(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: Option<&[u8]>,
+                src: &TileView<'_>,
+                out: &mut [Pixel],
+                _: &CancelToken,
+            ) -> io::Result<()> {
+                out.copy_from_slice(src.pixels);
+                Ok(())
+            }
+        }
+
+        impl Reduction for BigReduction {
+            fn reduce_tile(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: &TileView<'_>,
+                _: Option<&[u8]>,
+                _: &CancelToken,
+            ) -> io::Result<Vec<u8>> {
+                Ok(vec![0_u8; self.partial_len])
+            }
+
+            fn finish(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: Vec<Vec<u8>>,
+                _: &CancelToken,
+            ) -> io::Result<Vec<u8>> {
+                Ok(vec![0_u8; self.finish_len])
+            }
+        }
+
+        // 1. Single partial exceeding MAX_PARTIAL_BYTES.
+        let op_partial = BigReduction {
+            descriptor: test_descriptor("test.big-partial"),
+            schema: UiSchema::default(),
+            partial_len: MAX_PARTIAL_BYTES + 1,
+            finish_len: 0,
+        };
+        let err = prepare(
+            &op_partial,
+            ctx((4, 4)),
+            &ParamBag::new(),
+            &[Pixel::default(); 16],
+            None,
+            &CancelToken::new(),
+        )
+        .err()
+        .expect("oversized partial must fail");
+        assert_eq!(diagnostic_key(&err), Some("operation-reduction-too-large"));
+
+        // 2. Total partials across 17 tiles (17 × 4 MiB = 68 MiB > 64 MiB MAX_TOTAL_PARTIALS_BYTES).
+        let op_total = BigReduction {
+            descriptor: test_descriptor("test.big-total"),
+            schema: UiSchema::default(),
+            partial_len: MAX_PARTIAL_BYTES,
+            finish_len: 0,
+        };
+        let total_size = (TILE * 17, 1);
+        let err = prepare(
+            &op_total,
+            ctx(total_size),
+            &ParamBag::new(),
+            &vec![Pixel::default(); (total_size.0 * total_size.1) as usize],
+            None,
+            &CancelToken::new(),
+        )
+        .err()
+        .expect("aggregate partials exceeding budget must fail");
+        assert_eq!(diagnostic_key(&err), Some("operation-reduction-too-large"));
+
+        // 3. Finished reduction exceeding MAX_REDUCTION_BYTES.
+        let op_finish = BigReduction {
+            descriptor: test_descriptor("test.big-finish"),
+            schema: UiSchema::default(),
+            partial_len: 16,
+            finish_len: MAX_REDUCTION_BYTES + 1,
+        };
+        let err = prepare(
+            &op_finish,
+            ctx((4, 4)),
+            &ParamBag::new(),
+            &[Pixel::default(); 16],
+            None,
+            &CancelToken::new(),
+        )
+        .err()
+        .expect("oversized finished reduction must fail");
+        assert_eq!(diagnostic_key(&err), Some("operation-reduction-too-large"));
+    }
+
+    #[test]
+    fn failing_parallel_tile_cancels_sibling_without_cancelling_caller() {
+        struct FailOneCancelSibling {
+            descriptor: OperationDescriptor,
+            schema: UiSchema,
+            sibling_entered: AtomicBool,
+            sibling_saw_cancel: AtomicBool,
+        }
+
+        impl Operation for FailOneCancelSibling {
+            fn descriptor(&self) -> &OperationDescriptor {
+                &self.descriptor
+            }
+
+            fn schema(&self) -> &UiSchema {
+                &self.schema
+            }
+
+            fn render_tile(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: Option<&[u8]>,
+                src: &TileView<'_>,
+                out: &mut [Pixel],
+                cancel: &CancelToken,
+            ) -> io::Result<()> {
+                if src.origin.1 == 0 {
+                    // Wait briefly for a parallel sibling to enter, never deadlocking on 1-core hosts.
+                    let wait = std::time::Instant::now() + std::time::Duration::from_millis(50);
+                    while !self.sibling_entered.load(Ordering::Acquire)
+                        && std::time::Instant::now() < wait
+                    {
+                        std::thread::yield_now();
+                    }
+                    return Err(io::Error::other("tile 0 failed"));
+                }
+                self.sibling_entered.store(true, Ordering::Release);
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                while !cancel.is_cancelled() && std::time::Instant::now() < deadline {
+                    std::thread::yield_now();
+                }
+                if cancel.is_cancelled() {
+                    self.sibling_saw_cancel.store(true, Ordering::Release);
+                    cancel.check()?;
+                }
+                out.copy_from_slice(src.pixels);
+                Ok(())
+            }
+        }
+
+        // 256 × 512 = 131,072 pixels (> MIN_PARALLEL_LEN = 32,768), spanning 2 bands.
+        let size = (TILE, TILE * 2);
+        let source = vec![Pixel::default(); (size.0 * size.1) as usize];
+        let op = FailOneCancelSibling {
+            descriptor: test_descriptor("test.sibling-cancel"),
+            schema: UiSchema::default(),
+            sibling_entered: AtomicBool::new(false),
+            sibling_saw_cancel: AtomicBool::new(false),
+        };
+        let caller_cancel = CancelToken::new();
+        let err = apply(
+            &op,
+            ctx(size),
+            &ParamBag::new(),
+            &source,
+            None,
+            &caller_cancel,
+        )
+        .expect_err("tile 0 failure must fail apply");
+        assert_eq!(err.to_string(), "tile 0 failed");
+        assert!(
+            !caller_cancel.is_cancelled(),
+            "internal sibling abort must not cancel caller's CancelToken"
+        );
+        if op.sibling_entered.load(Ordering::Acquire) {
+            assert!(
+                op.sibling_saw_cancel.load(Ordering::Acquire),
+                "sibling tile running in parallel must observe cancellation promptly"
+            );
+        }
+    }
+
+    #[test]
+    fn failing_parallel_reduction_cancels_sibling_without_cancelling_caller() {
+        struct FailReductionSibling {
+            descriptor: OperationDescriptor,
+            schema: UiSchema,
+            sibling_entered: AtomicBool,
+            sibling_saw_cancel: AtomicBool,
+        }
+
+        impl Operation for FailReductionSibling {
+            fn descriptor(&self) -> &OperationDescriptor {
+                &self.descriptor
+            }
+
+            fn schema(&self) -> &UiSchema {
+                &self.schema
+            }
+
+            fn reduction(&self) -> Option<&dyn Reduction> {
+                Some(self)
+            }
+
+            fn render_tile(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: Option<&[u8]>,
+                src: &TileView<'_>,
+                out: &mut [Pixel],
+                _: &CancelToken,
+            ) -> io::Result<()> {
+                out.copy_from_slice(src.pixels);
+                Ok(())
+            }
+        }
+
+        impl Reduction for FailReductionSibling {
+            fn reduce_tile(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                src: &TileView<'_>,
+                _: Option<&[u8]>,
+                cancel: &CancelToken,
+            ) -> io::Result<Vec<u8>> {
+                if src.origin.0 == 0 && src.origin.1 == 0 {
+                    let wait = std::time::Instant::now() + std::time::Duration::from_millis(50);
+                    while !self.sibling_entered.load(Ordering::Acquire)
+                        && std::time::Instant::now() < wait
+                    {
+                        std::thread::yield_now();
+                    }
+                    return Err(io::Error::other("reduce tile 0 failed"));
+                }
+                self.sibling_entered.store(true, Ordering::Release);
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                while !cancel.is_cancelled() && std::time::Instant::now() < deadline {
+                    std::thread::yield_now();
+                }
+                if cancel.is_cancelled() {
+                    self.sibling_saw_cancel.store(true, Ordering::Release);
+                    cancel.check()?;
+                }
+                Ok(Vec::new())
+            }
+
+            fn finish(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: Vec<Vec<u8>>,
+                _: &CancelToken,
+            ) -> io::Result<Vec<u8>> {
+                Ok(Vec::new())
+            }
+        }
+
+        let size = (TILE * 2, TILE);
+        let source = vec![Pixel::default(); (size.0 * size.1) as usize];
+        let op = FailReductionSibling {
+            descriptor: test_descriptor("test.reduce-sibling-cancel"),
+            schema: UiSchema::default(),
+            sibling_entered: AtomicBool::new(false),
+            sibling_saw_cancel: AtomicBool::new(false),
+        };
+        let caller_cancel = CancelToken::new();
+        let err = prepare(
+            &op,
+            ctx(size),
+            &ParamBag::new(),
+            &source,
+            None,
+            &caller_cancel,
+        )
+        .err()
+        .expect("reduce tile 0 failure must fail prepare");
+        assert_eq!(err.to_string(), "reduce tile 0 failed");
+        assert!(
+            !caller_cancel.is_cancelled(),
+            "internal reduction sibling abort must not cancel caller's CancelToken"
+        );
+        if op.sibling_entered.load(Ordering::Acquire) {
+            assert!(
+                op.sibling_saw_cancel.load(Ordering::Acquire),
+                "sibling reduction tile must observe cancellation promptly"
+            );
+        }
     }
 }
