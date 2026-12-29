@@ -33,9 +33,20 @@ impl ToolController for DrawingTool {
                 }
             }
             Tool::DrawShape => {
+                let theme = app.active_appearance().theme;
                 let mut params = app.tool_settings.shape_params();
-                if App::shape_controls(ui, &mut params) {
+                let prev_outline = app.palette.primary();
+                let prev_fill = app.palette.secondary();
+                let mut outline = prev_outline;
+                let mut fill = prev_fill;
+                if App::shape_controls(ui, theme, &mut params, &mut outline, &mut fill) {
                     app.tool_settings.set_shape_params(params);
+                    if outline != prev_outline {
+                        app.palette.set_primary(outline);
+                    }
+                    if fill != prev_fill {
+                        app.palette.set_secondary(fill);
+                    }
                 }
             }
             _ => {

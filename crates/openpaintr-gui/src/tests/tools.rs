@@ -1618,3 +1618,68 @@ fn brush_hover_draws_circle_zoom_alt_cursor_pan_overscroll_and_resize_outside_cl
     );
     Ok(())
 }
+
+#[test]
+fn shape_session_syncs_colors_on_palette_swap_and_reset() -> io::Result<()> {
+    let mut drv = TestDriver::new(Document::new(32, 32)?);
+    let purple = Pixel([120, 60, 220, 255]);
+    let gold = Pixel([240, 200, 30, 255]);
+    drv.app.palette.set_primary(purple);
+    drv.app.palette.set_secondary(gold);
+    drv.app.tab_mut().session = Some(ActiveSession::Shape(ShapeSession::new(
+        vec2(4.0, 4.0),
+        vec2(24.0, 24.0),
+        purple,
+        gold,
+        ShapeParams::default(),
+    )));
+
+    drv.app.execute_command(&drv.ctx, Command::SwapColors);
+    let colors = drv.app.tab().session.as_ref().and_then(|s| match s {
+        ActiveSession::Shape(s) => Some((s.outline_color, s.fill_color)),
+        _ => None,
+    });
+    assert_eq!(colors, Some((gold, purple)));
+
+    drv.app.execute_command(&drv.ctx, Command::ResetColors);
+    let colors = drv.app.tab().session.as_ref().and_then(|s| match s {
+        ActiveSession::Shape(s) => Some((s.outline_color, s.fill_color)),
+        _ => None,
+    });
+    assert_eq!(
+        colors,
+        Some((drv.app.palette.primary(), drv.app.palette.secondary()))
+    );
+    Ok(())
+}
+
+#[test]
+fn shape_toolbar_hides_controls_unused_by_fill_mode() -> io::Result<()> {
+    let mut drv = TestDriver::new(Document::new(32, 32)?);
+    drv.app.activate_tool(Tool::DrawShape);
+
+    let set_mode = |drv: &mut TestDriver, mode: ShapeFillMode| {
+        let mut params = drv.app.tool_settings.shape_params();
+        params.fill_mode = mode;
+        drv.app.tool_settings.set_shape_params(params);
+        drv.step()
+    };
+
+    let solid = tr("solid-color");
+    let outline_lbl = tr("outline");
+    let fill_lbl = tr("fill");
+
+    let out_both = set_mode(&mut drv, ShapeFillMode::Both);
+    assert!(!text_rects(&out_both, outline_lbl).is_empty());
+    assert!(!text_rects(&out_both, fill_lbl).is_empty());
+    assert!(!text_rects(&out_both, solid).is_empty());
+
+    let out_outline = set_mode(&mut drv, ShapeFillMode::Outline);
+    assert!(text_rects(&out_outline, fill_lbl).is_empty());
+    assert!(text_rects(&out_outline, solid).is_empty());
+
+    let out_fill = set_mode(&mut drv, ShapeFillMode::Fill);
+    assert!(text_rects(&out_fill, outline_lbl).is_empty());
+    assert!(!text_rects(&out_fill, solid).is_empty());
+    Ok(())
+}

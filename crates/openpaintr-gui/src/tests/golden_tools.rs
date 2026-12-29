@@ -499,7 +499,7 @@ CloneStamp cf898d781589fa96\n\
 Recolor 4628fe8a0d7005d8\n\
 Gradient 01041d759c4d944a\n\
 LineCurve 3b2a9f0850537f96\n\
-DrawShape 95f89929360fc8ad\n\
+DrawShape 78b92def9637ac68\n\
 Text 6bdb38771d87e259\n\
 Select(Rectangle) c6933b3fd71071fa\n\
 Select(Ellipse) 70671476a333600f\n\

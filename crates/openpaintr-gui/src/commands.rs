@@ -298,8 +298,8 @@ impl App {
             }
             RotateZoom => self.start_transform(TransformTarget::Layer),
             RepeatOperation => self.repeat_operation(),
-            SwapColors => self.palette.swap(),
-            ResetColors => self.palette.reset(),
+            SwapColors => self.update_palette(super::colors::ColorPalette::swap),
+            ResetColors => self.update_palette(super::colors::ColorPalette::reset),
             Preferences => {
                 self.preferences = Some(super::preferences::Preferences::new(
                     self.settings,

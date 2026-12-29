@@ -618,6 +618,8 @@ impl App {
                 );
             });
 
+        let prev_primary = self.palette.primary();
+        let prev_secondary = self.palette.secondary();
         let ribbon = egui::TopBottomPanel::top("color_ribbon")
             // The content sizes the panel; the first frame already has its height.
             .default_height(colors::RIBBON_CONTENT_HEIGHT + 10.0 + 4.0)
@@ -648,6 +650,7 @@ impl App {
                 .inner
             })
             .inner;
+        self.sync_session_colors(prev_primary, prev_secondary);
         if ribbon.toggle_clicked {
             self.colors_open = !self.colors_open;
             if !self.colors_open {

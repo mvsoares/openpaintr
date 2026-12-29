@@ -30,6 +30,8 @@ impl App {
         let theme = appearance.theme;
         let eraser_active = self.tool == Tool::Eraser;
         let checker = self.checker.clone();
+        let prev_primary = self.palette.primary();
+        let prev_secondary = self.palette.secondary();
         let mut palette_action = PaletteAction::None;
         let area_resp = egui::Area::new(egui::Id::new("color_card_dropdown"))
             .order(egui::Order::Foreground)
@@ -50,6 +52,7 @@ impl App {
                         });
                     });
             });
+        self.sync_session_colors(prev_primary, prev_secondary);
         let popup_rect = area_resp.response.rect;
         self.color_popup_rect = Some(popup_rect);
 

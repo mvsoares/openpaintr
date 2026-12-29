@@ -15,6 +15,7 @@ use super::widgets::translated;
 use super::{App, MAX_BRUSH_DIAMETER, MAX_OUTLINE_THICKNESS, tool_icons, tools};
 use eframe::egui;
 use eframe::egui::RichText;
+use openpaintr_core::Pixel;
 
 impl App {
     /// Applies `update` to the active session, if any, and schedules a full
@@ -25,6 +26,40 @@ impl App {
             update(session);
             tab.editor.mark_full_refresh();
         }
+    }
+
+    /// Runs `update` on the color palette and propagates any primary/secondary
+    /// color changes to an active shape session.
+    pub(super) fn update_palette(&mut self, update: impl FnOnce(&mut super::colors::ColorPalette)) {
+        let prev_primary = self.palette.primary();
+        let prev_secondary = self.palette.secondary();
+        update(&mut self.palette);
+        self.sync_session_colors(prev_primary, prev_secondary);
+    }
+
+    /// Propagates palette color edits (from the color ribbon, popup, swap, or
+    /// reset) into an active shape session so its preview updates live.
+    pub(super) fn sync_session_colors(&mut self, prev_primary: Pixel, prev_secondary: Pixel) {
+        let primary = self.palette.primary();
+        let secondary = self.palette.secondary();
+        if primary == prev_primary && secondary == prev_secondary {
+            return;
+        }
+        let swapped = primary == prev_secondary && secondary == prev_primary;
+        self.update_session(|session| {
+            if let ActiveSession::Shape(s) = session {
+                if swapped {
+                    std::mem::swap(&mut s.outline_color, &mut s.fill_color);
+                } else {
+                    if primary != prev_primary {
+                        s.outline_color = primary;
+                    }
+                    if secondary != prev_secondary {
+                        s.fill_color = secondary;
+                    }
+                }
+            }
+        });
     }
 
     /// Contextual options for the active tool when no editing session is open.
@@ -230,7 +265,13 @@ impl App {
         changed | Self::blend_selector(ui, "line_blend", &mut p.blend)
     }
 
-    pub(super) fn shape_controls(ui: &mut egui::Ui, p: &mut ShapeParams) -> bool {
+    pub(super) fn shape_controls(
+        ui: &mut egui::Ui,
+        theme: Theme,
+        p: &mut ShapeParams,
+        outline_color: &mut Pixel,
+        fill_color: &mut Pixel,
+    ) -> bool {
         let mut changed = shape_picker(ui, &mut p.kind);
         changed |= enum_combo(
             ui,
@@ -240,9 +281,25 @@ impl App {
             &ShapeFillMode::ALL,
             translated(ShapeFillMode::label_key),
         );
-        changed |= ui
-            .add(egui::Slider::new(&mut p.thickness, 1..=MAX_OUTLINE_THICKNESS).suffix(" px"))
-            .changed();
+        match p.fill_mode {
+            ShapeFillMode::Outline => {
+                changed |= shape_color_button(ui, theme, "outline", outline_color);
+            }
+            ShapeFillMode::Fill => {
+                // `ShapeSession::paints` uses `outline_color` as the solid fill
+                // color (and pattern foreground) in `Fill` mode.
+                changed |= shape_color_button(ui, theme, "fill", outline_color);
+            }
+            ShapeFillMode::Both => {
+                changed |= shape_color_button(ui, theme, "outline", outline_color);
+                changed |= shape_color_button(ui, theme, "fill", fill_color);
+            }
+        }
+        if p.fill_mode != ShapeFillMode::Fill {
+            changed |= ui
+                .add(egui::Slider::new(&mut p.thickness, 1..=MAX_OUTLINE_THICKNESS).suffix(" px"))
+                .changed();
+        }
         if p.kind == ShapeKind::RoundedRect {
             changed |= ui
                 .add(
@@ -252,7 +309,9 @@ impl App {
                 )
                 .changed();
         }
-        changed |= Self::pattern_selector(ui, "shape_pattern", &mut p.pattern);
+        if p.fill_mode != ShapeFillMode::Outline {
+            changed |= Self::pattern_selector(ui, "shape_pattern", &mut p.pattern);
+        }
         changed | Self::blend_selector(ui, "shape_blend", &mut p.blend)
     }
 
@@ -295,6 +354,28 @@ impl App {
             translated(TextAlign::label_key),
         );
         changed | Self::blend_selector(ui, "text_blend", &mut p.blend)
+    }
+}
+
+/// A muted label followed by an RGBA color picker button for shape colors.
+fn shape_color_button(ui: &mut egui::Ui, theme: Theme, label_key: &str, pixel: &mut Pixel) -> bool {
+    ui.label(theme.muted_label(tr(label_key)));
+    let [r, g, b, a] = pixel.0;
+    let mut color = egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+    let resp = ui
+        .push_id(label_key, |ui| {
+            egui::color_picker::color_edit_button_srgba(
+                ui,
+                &mut color,
+                egui::color_picker::Alpha::OnlyBlend,
+            )
+        })
+        .inner;
+    if resp.changed() {
+        *pixel = Pixel(color.to_srgba_unmultiplied());
+        true
+    } else {
+        false
     }
 }
 
